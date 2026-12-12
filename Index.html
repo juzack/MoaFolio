@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moafolio 대시보드</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- [성능] 기본 글꼴은 Noto Sans KR 가변 굵기 한 벌만(글꼴 정의 약 95KB, 예전 4종 13굵기 약 910KB).
+       미드나이트(IBM Plex Sans KR)·팝(Gothic A1·Do Hyeon) 글꼴은 그 테마를 쓸 때만 moafolioLoadThemeFont가 받아 온다. -->
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400..900&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.7/Sortable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/morphdom@2.6.2/dist/morphdom-umd.min.js"></script>
+
+  <?!= include('Stylesheet'); ?>
+  <script id="storage-guard">
+    // [오류 방지] 브라우저 저장소(localStorage·sessionStorage)가 막힌 기기(일부 내장 브라우저, 저장 공간 부족, 보안 설정)에서도
+    // 앱이 열리도록, 쓸 수 없으면 이 탭 안에서만 기억하는 임시 저장소로 바꿔 끼운다. 다른 스크립트보다 먼저 실행된다.
+    (function () {
+      function usable(name) {
+        try {
+          var store = window[name];
+          var key = '__moafolio_storage_test';
+          store.setItem(key, '1');
+          store.removeItem(key);
+          return true;
+        } catch (e) {
+          return false;
+        }
+      }
+      function memoryStorage() {
+        var data = {};
+        return {
+          getItem: function (k) { k = String(k); return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+          setItem: function (k, v) { data[String(k)] = String(v); },
+          removeItem: function (k) { delete data[String(k)]; },
+          clear: function () { data = {}; },
+          key: function (i) { var keys = Object.keys(data); return i < keys.length ? keys[i] : null; },
+          get length() { return Object.keys(data).length; }
+        };
+      }
+      ['localStorage', 'sessionStorage'].forEach(function (name) {
+        if (usable(name)) return;
+        try { Object.defineProperty(window, name, { value: memoryStorage(), configurable: true, writable: true }); } catch (e) {}
+      });
+    })();
+  </script>
+  <script id="theme-font-loader">
+    // 테마 전용 글꼴을 처음 필요할 때 한 번만 불러온다.
+    (function () {
+      var THEME_FONT_QUERY = {
+        midnight: 'family=IBM+Plex+Sans+KR:wght@400;500;600;700',
+        pop: 'family=Do+Hyeon&family=Gothic+A1:wght@400;500;700;800'
+      };
+      var loaded = {};
+      window.moafolioLoadThemeFont = function (theme) {
+        var query = THEME_FONT_QUERY[theme];
+        if (!query || loaded[theme]) return;
+        loaded[theme] = true;
+        try {
+          var link = document.createElement('link');
+          link.rel = 'stylesheet';
+          link.href = 'https:\/\/fonts.googleapis.com/css2?' + query + '&display=swap';
+          link.setAttribute('data-theme-font', theme);
+          document.head.appendChild(link);
+        } catch (e) {}
+      };
+    })();
+  </script>
+  <script id="view-prefs-boot">
+    (function () {
+      try {
+        var raw = localStorage.getItem('moafolio_view_prefs');
+        if (!raw) return;
+        var prefs = JSON.parse(raw);
+        if (!prefs || typeof prefs !== 'object') return;
+        if (prefs.brightness === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'midnight');
+          if (window.moafolioLoadThemeFont) window.moafolioLoadThemeFont('midnight');
+        }
+        if (prefs.fontSize === 'large' || prefs.fontSize === 'xlarge') {
+          document.documentElement.setAttribute('data-font-size', prefs.fontSize);
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <!-- [성능] 예전에 Tailwind 런타임(407KB)이 넣어 주던 기본 초기화(preflight)만 그대로 옮겼다.
+       Tailwind 클래스는 쓰지 않으므로 런타임은 불러오지 않는다. Tailwind와 같은 위치(head 끝)에 둔다. -->
+  <style id="base-reset">
+    *, ::before, ::after { box-sizing: border-box; border-width: 0; border-style: solid; border-color: #e5e7eb; }
+    ::before, ::after { --tw-content: ''; }
+    html, :host { line-height: 1.5; -webkit-text-size-adjust: 100%; -moz-tab-size: 4; tab-size: 4; font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"; font-feature-settings: normal; font-variation-settings: normal; -webkit-tap-highlight-color: transparent; }
+    body { margin: 0; line-height: inherit; }
+    hr { height: 0; color: inherit; border-top-width: 1px; }
+    abbr:where([title]) { text-decoration: underline dotted; }
+    h1, h2, h3, h4, h5, h6 { font-size: inherit; font-weight: inherit; }
+    a { color: inherit; text-decoration: inherit; }
+    b, strong { font-weight: bolder; }
+    code, kbd, samp, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-feature-settings: normal; font-variation-settings: normal; font-size: 1em; }
+    small { font-size: 80%; }
+    sub, sup { font-size: 75%; line-height: 0; position: relative; vertical-align: baseline; }
+    sub { bottom: -0.25em; }
+    sup { top: -0.5em; }
+    table { text-indent: 0; border-color: inherit; border-collapse: collapse; }
+    button, input, optgroup, select, textarea { font-family: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-size: 100%; font-weight: inherit; line-height: inherit; letter-spacing: inherit; color: inherit; margin: 0; padding: 0; }
+    button, select { text-transform: none; }
+    button, input:where([type='button']), input:where([type='reset']), input:where([type='submit']) { -webkit-appearance: button; background-color: transparent; background-image: none; }
+    :-moz-focusring { outline: auto; }
+    :-moz-ui-invalid { box-shadow: none; }
+    progress { vertical-align: baseline; }
+    ::-webkit-inner-spin-button, ::-webkit-outer-spin-button { height: auto; }
+    [type='search'] { -webkit-appearance: textfield; outline-offset: -2px; }
+    ::-webkit-search-decoration { -webkit-appearance: none; }
+    ::-webkit-file-upload-button { -webkit-appearance: button; font: inherit; }
+    summary { display: list-item; }
+    blockquote, dl, dd, h1, h2, h3, h4, h5, h6, hr, figure, p, pre { margin: 0; }
+    fieldset { margin: 0; padding: 0; }
+    legend { padding: 0; }
+    ol, ul, menu { list-style: none; margin: 0; padding: 0; }
+    dialog { padding: 0; }
+    textarea { resize: vertical; }
+    input::placeholder, textarea::placeholder { opacity: 1; color: #9ca3af; }
+    button, [role="button"] { cursor: pointer; }
+    :disabled { cursor: default; }
+    img, svg, video, canvas, audio, iframe, embed, object { display: block; vertical-align: middle; }
+    img, video { max-width: 100%; height: auto; }
+    [hidden]:where(:not([hidden="until-found"])) { display: none; }
+  </style>
+</head>
+
+<body>
+  <svg class="logo-svg-definitions" aria-hidden="true" focusable="false">
+    <symbol id="moafolioLogoMark" viewBox="0 0 64 64">
+      <rect x="3" y="3" width="58" height="58" rx="18" fill="var(--logo-mark-background)"></rect>
+      <path d="M14 47V17h8l10 14 10-14h8v30h-9V31L32 44 23 31v16z" fill="var(--logo-mark-letter)"></path>
+      <circle cx="49" cy="14" r="4" fill="var(--logo-mark-accent)"></circle>
+    </symbol>
+  </svg>
+
+  <!-- 비차단 플로팅 미니 업로드 토스트 컨테이너 -->
+  <div id="miniUploadContainer" style="position: fixed; bottom: 24px; right: 24px; z-index: 10000; display: flex; flex-direction: column; gap: 12px; pointer-events: none;"></div>
+
+  <header class="top-header" style="display: none;">
+    <div class="board-header-left">
+      <button type="button" class="board-header-logo-btn" data-action="go-lobby" title="홈(로비)으로 이동" aria-label="Moafolio 로비로 이동">
+        <svg class="app-logo" role="img" aria-label="Moafolio 로고" focusable="false" viewBox="0 0 64 64">
+          <use href="#moafolioLogoMark"></use>
+        </svg>
+      </button>
+      <button type="button" class="board-back-btn" data-action="go-lobby" aria-label="로비로 돌아가기" title="로비로 돌아가기">
+        <span class="ui-icon" data-icon="arrow-left"></span>
+        <span>로비</span>
+      </button>
+      <span class="board-header-sep" aria-hidden="true"></span>
+      <button type="button" class="header-project-wrapper" data-action="edit-board-header" title="클릭하여 프로젝트 설정 변경">
+        <span id="headerProjectTitle">로딩 중...</span>
+        <span class="ui-icon" data-icon="edit" data-size="16" data-class="header-project-edit-icon"></span>
+      </button>
+      <span id="syncIndicator" class="sync-indicator" title="데이터 동기화 상태" aria-label="데이터 동기화 상태"></span>
+    </div>
+
+    <div class="header-controls">
+      <button type="button" id="pendingApprovalBadge" class="pending-approval-badge"
+        data-action="toggle-pending-filter" aria-pressed="false" hidden>
+        <span class="pending-badge-dot" aria-hidden="true"></span>
+        <span id="pendingApprovalBadgeText">승인 대기 0</span>
+        <span id="pendingApprovalBadgeCount" class="pending-badge-count" aria-hidden="true">0</span>
+      </button>
+
+      <div class="view-segmented-control" role="group" aria-label="보기 방식 전환">
+        <button type="button" class="view-seg-btn active" id="btnViewKanban" data-action="change-view" data-view="kanban"
+          aria-pressed="true" aria-label="칸반 보기" title="칸반 보기">
+          <span class="ui-icon" data-icon="kanban"></span>
+          <span class="view-seg-label">칸반</span>
+        </button>
+        <button type="button" class="view-seg-btn" id="btnViewMasonry" data-action="change-view" data-view="masonry"
+          aria-pressed="false" aria-label="담벼락 보기" title="담벼락 보기">
+          <span class="ui-icon" data-icon="masonry"></span>
+          <span class="view-seg-label">담벼락</span>
+        </button>
+        <button type="button" class="view-seg-btn" id="btnViewTimeline" data-action="change-view" data-view="timeline"
+          aria-pressed="false" aria-label="타임라인 보기" title="타임라인 보기">
+          <span class="ui-icon" data-icon="timeline"></span>
+          <span class="view-seg-label">타임라인</span>
+        </button>
+      </div>
+
+      <div class="board-sort-menu-wrap">
+        <button type="button" id="boardSortMenuTrigger" class="board-header-pill-btn"
+          data-action="toggle-sort-menu" aria-haspopup="menu" aria-expanded="false"
+          aria-controls="boardSortMenu" aria-label="정렬 기준 선택" title="정렬 기준">
+          <span class="ui-icon" data-icon="sort"></span>
+          <span id="boardSortCurrentLabel" class="board-sort-label">등록순</span>
+          <span class="ui-icon" data-icon="chevron-down" data-class="lobby-menu-chevron"></span>
+        </button>
+        <div id="boardSortMenu" class="board-header-menu" role="menu" aria-label="정렬 기준" hidden>
+          <button type="button" role="menuitemradio" id="btnSortAsc" class="lobby-card-menu-item board-sort-option active"
+            data-action="change-sort" data-sort="asc" aria-checked="true">등록순</button>
+          <button type="button" role="menuitemradio" id="btnSortDesc" class="lobby-card-menu-item board-sort-option"
+            data-action="change-sort" data-sort="desc" aria-checked="false">최신순</button>
+        </div>
+      </div>
+
+      <button type="button" id="boardSearchToggleBtn" class="board-header-icon-btn board-search-toggle"
+        data-action="toggle-board-search" aria-label="검색 펼치기" aria-expanded="false"
+        aria-controls="boardSearchControls" title="검색">
+        <span class="ui-icon" data-icon="search"></span>
+      </button>
+
+      <button type="button" class="board-header-icon-btn" data-action="open-share" title="이 프로젝트 공유하기" aria-label="공유하기">
+        <span class="ui-icon" data-icon="share"></span>
+      </button>
+
+      <button type="button" id="boardViewPrefsBtn" class="board-header-icon-btn view-prefs-trigger"
+        data-action="toggle-view-prefs" title="보기 설정" aria-label="보기 설정"
+        aria-haspopup="dialog" aria-expanded="false" aria-controls="viewPrefsPopover">
+        <span class="ui-icon" data-icon="eye"></span>
+      </button>
+
+      <div id="boardTeacherControls" class="lobby-menu board-teacher-menu-wrap" hidden>
+        <button type="button" id="boardTeacherMenuTrigger" class="lobby-menu-trigger board-teacher-trigger"
+          data-action="toggle-board-teacher-menu" aria-haspopup="menu" aria-expanded="false"
+          aria-controls="boardTeacherMenu" aria-label="교사 메뉴">
+          <span class="ui-icon" data-icon="user"></span>
+          <span class="board-teacher-label">교사 메뉴</span>
+          <span class="ui-icon" data-icon="chevron-down" data-class="lobby-menu-chevron"></span>
+        </button>
+        <div id="boardTeacherMenu" class="lobby-menu-panel board-teacher-menu-panel" role="menu" aria-label="교사 관리 메뉴" hidden>
+          <button type="button" role="menuitem" data-action="edit-board-header" class="lobby-menu-item"><span class="ui-icon" data-icon="edit"></span><span>프로젝트 설정·정책</span></button>
+          <button type="button" role="menuitem" id="teacherPermissionControl" data-action="open-permissions" class="lobby-menu-item"><span class="ui-icon" data-icon="users"></span><span>참여자 권한</span></button>
+          <button type="button" role="menuitem" id="teacherTrashControl" data-action="open-trash" class="lobby-menu-item"><span class="ui-icon" data-icon="trash"></span><span>휴지통</span></button>
+          <button type="button" role="menuitem" data-action="open-bulk-register" class="lobby-menu-item"><span class="ui-icon" data-icon="user-plus"></span><span>학생 일괄 등록</span></button>
+          <button type="button" role="menuitem" data-action="open-portfolio-modal" class="lobby-menu-item"><span class="ui-icon" data-icon="book"></span><span>포트폴리오 PDF</span></button>
+          <div class="lobby-menu-spacer" aria-hidden="true"></div>
+          <button type="button" role="menuitem" id="teacherSettingsControl" data-action="open-settings" class="lobby-menu-item"><span class="ui-icon" data-icon="sliders"></span><span>환경 설정</span></button>
+          <button type="button" role="menuitem" data-action="logout-teacher" class="lobby-menu-item menu-item-muted"><span class="ui-icon" data-icon="logout"></span><span>교사 모드 해제</span></button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div id="loadingOverlay">
+    <div class="loading-card">
+      <div class="spinner"></div>
+      <div class="loading-text">데이터를 동기화하는 중입니다...</div>
+    </div>
+  </div>
+  <div id="syncErrorNotice" class="sync-error-notice" role="status" aria-live="polite" hidden>
+    <span id="syncStatusMessage"></span>
+    <button type="button" data-action="retry-sync">다시 시도</button>
+  </div>
+
+  <div id="lobbyContainer" class="lobby-container">
+    <header class="lobby-topbar">
+      <div class="lobby-brand">
+        <svg class="lobby-brand-logo" role="img" aria-label="Moafolio 로고" focusable="false" viewBox="0 0 64 64">
+          <use href="#moafolioLogoMark"></use>
+        </svg>
+        <div class="lobby-brand-text">
+          <h1 id="lobbyMainTitle" class="display-font">모아폴리오</h1>
+          <span id="lobbySubtitleWrap" class="lobby-subtitle-wrap">
+            <span id="lobbySubtitle" class="lobby-subtitle" hidden></span>
+            <button type="button" id="lobbySubtitleEditBtn" class="lobby-title-edit-btn" data-action="edit-lobby-subtitle"
+              aria-label="부제목 수정" title="부제목 수정" hidden>
+              <span class="ui-icon" data-icon="edit" data-size="16"></span>
+              <span id="lobbySubtitleAddLabel" class="lobby-subtitle-add-label" hidden>부제목 추가</span>
+            </button>
+          </span>
+        </div>
+      </div>
+      <div class="lobby-topbar-actions">
+        <button type="button" id="lobbyViewPrefsBtn" class="lobby-view-prefs-btn view-prefs-trigger"
+          data-action="toggle-view-prefs" title="보기 설정" aria-label="보기 설정"
+          aria-haspopup="dialog" aria-expanded="false" aria-controls="viewPrefsPopover">
+          <span class="ui-icon" data-icon="eye"></span>
+        </button>
+        <button type="button" id="lobbySettingsBtn" class="lobby-view-prefs-btn" data-action="open-settings"
+          title="환경 설정" aria-label="환경 설정" hidden>
+          <span class="ui-icon" data-icon="settings"></span>
+        </button>
+        <div id="studentAuthBar" class="student-auth-bar"></div>
+        <div id="lobbyTeacherControls" class="lobby-teacher-controls"></div>
+      </div>
+    </header>
+    <div id="loadErrorPanel" class="load-error-panel" role="alert" hidden>
+      <p id="loadErrorMessage">데이터를 불러오지 못했습니다. 네트워크 연결을 확인하고 다시 시도해 주세요.</p>
+      <button type="button" class="submit-btn" data-action="retry-load">다시 시도</button>
+    </div>
+
+    <section class="lobby-toolbar" aria-label="프로젝트 목록 도구">
+      <div class="lobby-toolbar-heading">
+        <h2 class="lobby-section-title">내 프로젝트</h2>
+        <span id="lobbyBoardCount" class="lobby-board-count" aria-live="polite">0</span>
+      </div>
+      <div class="lobby-toolbar-controls">
+        <label class="lobby-search-field" for="lobbySearchInput">
+          <span class="ui-icon" data-icon="search"></span>
+          <input id="lobbySearchInput" type="search" placeholder="프로젝트 이름 검색" aria-label="프로젝트 이름 검색" autocomplete="off">
+        </label>
+        <div class="lobby-sort-wrap">
+          <span class="ui-icon" data-icon="sort" data-class="lobby-sort-icon"></span>
+          <select id="lobbySortSelect" class="lobby-sort-select" aria-label="프로젝트 정렬 기준">
+            <option value="recent">최근 활동순</option>
+            <option value="name">이름순</option>
+            <option value="created">만든 순</option>
+          </select>
+          <span class="ui-icon" data-icon="chevron-down" data-class="lobby-sort-chevron"></span>
+        </div>
+      </div>
+    </section>
+
+    <div id="boardGrid" class="board-grid lobby-layout-band"></div>
+
+    <!-- 숨김 처리된 레거시 영역 홀더 -->
+    <div id="teacherAuthArea" style="display: none;"></div>
+
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.2.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+  </div>
+
+  <div id="boardContainer" style="display: none;">
+    <div id="boardSearchControls" class="board-search-controls" hidden>
+      <label class="board-search-input-wrap" for="boardSearchInput">
+        <span class="sr-only">게시글 검색</span>
+        <input id="boardSearchInput" type="search" placeholder="제목, 내용, 작성자, 댓글 검색" autocomplete="off">
+      </label>
+      <button type="button" class="board-search-clear" data-action="clear-board-search"
+        aria-label="검색 및 작성자 필터 지우기">지우기</button>
+      <label class="board-search-check">
+        <input id="boardSearchMine" type="checkbox">
+        <span>내 글만</span>
+      </label>
+      <label class="board-search-author-wrap" for="boardSearchAuthor">
+        <span>작성자</span>
+        <select id="boardSearchAuthor" aria-label="작성자 선택">
+          <option value="">모든 작성자</option>
+        </select>
+      </label>
+      <span id="boardSearchCount" class="board-search-count" role="status" aria-live="polite">0개 찾음</span>
+    </div>
+    <div id="readOnlyNotice" class="read-only-notice" role="status" hidden>
+      <span id="readOnlyNoticeText">읽기 전용 프로젝트입니다. 내용을 볼 수 있지만 글쓰기, 수정, 삭제, 댓글 작성은 할 수 없습니다.</span>
+      <button type="button" id="readOnlyLoginBtn" class="read-only-login-btn" data-action="open-student-auth" hidden>학생 로그인</button>
+    </div>
+    <div id="filterContainer" class="filter-container" style="display: none;"></div>
+    <div id="board" class="board kanban"></div>
+  </div>
+
+  <!-- 개인 보기 설정 팝오버 -->
+  <div id="viewPrefsPopover" class="view-prefs-popover" role="dialog" aria-label="보기 설정" hidden>
+    <div class="view-prefs-header">
+      <h3 class="view-prefs-title">보기 설정</h3>
+      <button type="button" class="view-prefs-close" data-action="close-view-prefs" aria-label="보기 설정 닫기">&times;</button>
+    </div>
+    <div class="view-prefs-group">
+      <span class="view-prefs-group-label" id="viewPrefsBrightnessLabel">화면 밝기</span>
+      <div class="view-prefs-options" role="radiogroup" aria-labelledby="viewPrefsBrightnessLabel">
+        <button type="button" role="radio" class="view-prefs-option" data-action="set-view-brightness" data-brightness="auto" aria-checked="true">보드 테마</button>
+        <button type="button" role="radio" class="view-prefs-option" data-action="set-view-brightness" data-brightness="light" aria-checked="false">밝게</button>
+        <button type="button" role="radio" class="view-prefs-option" data-action="set-view-brightness" data-brightness="dark" aria-checked="false">어둡게</button>
+      </div>
+    </div>
+    <div class="view-prefs-group">
+      <span class="view-prefs-group-label" id="viewPrefsFontSizeLabel">글자 크기</span>
+      <div class="view-prefs-options" role="radiogroup" aria-labelledby="viewPrefsFontSizeLabel">
+        <button type="button" role="radio" class="view-prefs-option" data-action="set-view-font-size" data-font-size="normal" aria-checked="true">보통</button>
+        <button type="button" role="radio" class="view-prefs-option" data-action="set-view-font-size" data-font-size="large" aria-checked="false">크게</button>
+        <button type="button" role="radio" class="view-prefs-option" data-action="set-view-font-size" data-font-size="xlarge" aria-checked="false">아주 크게</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 보드 생성 모달 (암호 입력 추가됨) -->
+  <div class="modal-overlay" id="boardModal">
+    <div class="modal-content" style="max-width: 500px;">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="boardModal" aria-label="닫기">&times;</button>
+      <div class="modal-header-text">
+        <h2 class="display-font">새 프로젝트 만들기</h2>
+        <p>새로운 탐구 활동이나 전시회를 위한 공간을 만듭니다.</p>
+      </div>
+      <label class="input-label">프로젝트 이름</label>
+      <input type="text" id="newBoardName" placeholder="예) 6학년 2반 디자인 전시회" required style="margin-bottom: 10px;">
+
+      <!-- 방 잠금 기능 추가 -->
+      <label class="input-label">입장 암호 (선택)</label>
+      <input type="text" id="newBoardPassword" maxlength="100" placeholder="비워두면 누구나 자유롭게 입장 가능" style="margin-bottom: 10px;">
+
+      <div class="modal-actions">
+        <button class="cancel-btn" data-action="close-modal" data-modal="boardModal">취소</button>
+        <button class="submit-btn" data-action="submit-board" style="margin: 0;">프로젝트 생성</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="postModal">
+    <div class="modal-content" style="max-width: 650px;">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="postModal" aria-label="닫기">&times;</button>
+      <div class="modal-header-text">
+        <h2 class="display-font">새 작품 전시하기</h2>
+        <p>당신의 창의적인 여정과 결과물을 아카이브 하세요.</p>
+      </div>
+      <input type="hidden" id="postTopic">
+
+      <!-- 현재 위치 안내 배지 (아이들 실수 방지용) -->
+      <div style="margin-top: 0; margin-bottom: 15px;">
+        <span style="font-size: 0.85rem; color: var(--on-surface-variant); font-weight: 600; margin-right: 8px;">현재
+          업로드 위치:</span>
+        <span id="displayPostTopic"
+          style="background: var(--primary-soft); color: var(--primary); padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: 0.95rem; display: inline-block;"></span>
+      </div>
+
+      <label class="input-label" style="margin-top: 0;">작성자 이름</label>
+      <input type="text" id="postAuthor" maxlength="30" placeholder="본인의 이름을 적어주세요" required style="margin-bottom: 10px;">
+
+      <label class="input-label">작품 제목</label>
+      <input type="text" id="postName" maxlength="100" placeholder="포스트의 제목을 입력하세요" required>
+      <label class="input-label">작품 내용 및 설명</label>
+      <textarea id="postContent" maxlength="10000" placeholder="당신의 생각이나 프로젝트 제작 과정에 대해 자유롭게 설명해 주세요..." required
+        style="height: 120px;"></textarea>
+      <label class="input-label" for="postLink">관련 링크 (선택)</label>
+      <input type="url" id="postLink" placeholder="웹사이트, YouTube, Google 문서 링크" style="margin-bottom: 10px;">
+      <div id="postLinkPreview" class="link-preview-container" hidden>
+        <div id="postLinkPreviewContent" class="link-preview-content" aria-live="polite"></div>
+        <button type="button" class="link-preview-clear" data-action="clear-post-link">링크 지우기</button>
+      </div>
+      <label class="input-label">미디어 업로드</label>
+      <div class="file-upload-zone" id="fileUploadZone">
+        <div class="file-icon-wrapper"><span class="ui-icon" data-icon="upload"></span></div>
+        <div class="file-text-wrapper">
+          <div style="font-weight: 800; text-align: center; color: var(--on-surface); font-size: 1.1rem;">파일 업로드</div>
+          <div style="font-size: 0.85rem; color: var(--on-surface-variant); margin-top: 6px;">이곳을 클릭하여 파일을 선택하세요.</div>
+        </div>
+        <div class="preview-container">
+          <div id="mediaPreviewContent" style="width: 100%; height: 100%; display: flex; flex-direction: column;"></div>
+          <div class="change-file-overlay">
+            <button type="button" class="change-file-btn"
+              data-action="trigger-file-select"><span class="ui-icon" data-icon="refresh"></span> 파일 변경</button>
+            <button type="button" class="remove-file-btn" data-action="remove-file"><span class="ui-icon" data-icon="trash"></span> 제거</button>
+          </div>
+        </div>
+        <input type="file" id="postFile"
+          accept="image/*,application/pdf,audio/*,video/*,text/plain,.doc,.docx,.docm,.dotx,.xls,.xlsx,.xlsm,.xlsb,.xltx,.ppt,.pptx,.pptm,.potx,.hwp,.hwpx,.zip"
+          required>
+      </div>
+      <div class="modal-actions">
+        <button class="cancel-btn" data-action="close-modal" data-modal="postModal">취소</button>
+        <button class="submit-btn" data-action="submit-post" style="margin: 0;">게시하기</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="topicModal">
+    <div class="modal-content"><button type="button" class="modal-close" data-action="close-modal" data-modal="topicModal" aria-label="닫기">&times;</button>
+      <h2 class="display-font">새 컬럼 섹션 추가</h2><input type="text" id="newTopicName" maxlength="50" placeholder="예) 1단원: 색채의 이해"
+        required><button class="submit-btn" data-action="submit-topic">섹션 만들기</button>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="editModal">
+    <div class="modal-content" style="max-width: 650px;">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="editModal" aria-label="닫기">&times;</button>
+      <div class="modal-header-text">
+        <h2 class="display-font">작품 정보 수정</h2>
+        <p>등록된 작품의 제목과 설명을 수정할 수 있습니다.</p>
+      </div>
+      <input type="hidden" id="editPostId">
+      <label class="input-label" style="margin-top: 0;">작품 제목</label>
+      <input type="text" id="editPostName" maxlength="100" placeholder="작품 제목을 입력하세요" required>
+      <label class="input-label">작품 내용 및 설명</label>
+      <textarea id="editPostContent" maxlength="10000" placeholder="작품에 대한 설명을 자유롭게 수정해 주세요..." required
+        style="height: 120px;"></textarea>
+      <label class="input-label" for="editPostLink">관련 링크 (선택)</label>
+      <input type="url" id="editPostLink" placeholder="웹사이트, YouTube, Google 문서 링크" style="margin-bottom: 10px;">
+      <div id="editLinkPreview" class="link-preview-container" hidden>
+        <div id="editLinkPreviewContent" class="link-preview-content" aria-live="polite"></div>
+        <button type="button" class="link-preview-clear" data-action="clear-edit-link">링크 지우기</button>
+      </div>
+      <label class="input-label" for="editPostFile">미디어 파일</label>
+      <div class="edit-attachment-field">
+        <p id="editFileStatus" class="edit-file-status" role="status" aria-live="polite"></p>
+        <div class="edit-attachment-actions">
+          <input type="file" id="editPostFile"
+            accept="image/*,application/pdf,audio/*,video/*,text/plain,.doc,.docx,.docm,.dotx,.xls,.xlsx,.xlsm,.xlsb,.xltx,.ppt,.pptx,.pptm,.potx,.hwp,.hwpx,.zip"
+            hidden>
+          <button type="button" class="cancel-btn" data-action="select-edit-file">파일 교체</button>
+          <button type="button" class="cancel-btn" id="removeEditFileButton" data-action="remove-edit-file"
+            hidden>첨부 제거</button>
+          <button type="button" class="cancel-btn" id="cancelEditFileSelectionButton"
+            data-action="cancel-edit-file-selection" hidden>선택 취소</button>
+          <button type="button" class="cancel-btn" id="keepEditFileButton" data-action="keep-edit-file"
+            hidden>제거 취소</button>
+        </div>
+      </div>
+      <div class="modal-actions"><button class="cancel-btn" data-action="close-modal" data-modal="editModal">취소</button><button
+          class="submit-btn" data-action="submit-edit-post" style="margin: 0;">수정 내역 저장</button></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="viewModal" data-close-on-backdrop>
+    <div class="view-modal-content" id="viewModalContent" role="dialog" aria-modal="true" aria-labelledby="viewModalTitle" tabindex="-1"></div>
+  </div>
+
+  <div id="presentModeOverlay" class="present-mode-overlay" role="dialog" aria-modal="true"
+    aria-label="발표 모드" tabindex="-1" hidden></div>
+
+  <div class="modal-overlay" id="shareModal">
+    <div class="modal-content" style="max-width: 450px; text-align: center; align-items: center;">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="shareModal" aria-label="닫기">&times;</button>
+      <h2 class="display-font" style="margin-bottom: 5px;">프로젝트 공유하기</h2>
+      <p style="color: var(--on-surface-variant); font-size: 0.9rem; margin-bottom: 20px;">QR코드를 스캔하거나 링크를 복사하여 공유하세요.
+      </p>
+      <div
+        style="background: var(--surface-white); padding: 15px; border-radius: 1rem; box-shadow: var(--ambient-shadow); margin-bottom: 20px; display: inline-block;">
+        <img id="qrCodeImage" src="" alt="QR Code" style="width: 180px; height: 180px; display: none;">
+        <div id="qrLoading"
+          style="width: 180px; height: 180px; display: flex; justify-content: center; align-items: center; color: var(--color-muted-text);">
+          생성 중...</div>
+      </div>
+      <div style="width: 100%; display: flex; gap: 8px;">
+        <input type="text" id="shareUrlInput" readonly
+          style="flex: 1; background: var(--surface-container-high); font-size: 0.85rem; color: var(--color-muted-text-dark);">
+        <button data-action="copy-share-link" class="submit-btn"
+          style="margin: 0; padding: 0 20px; border-radius: 8px; font-size: 0.9rem; white-space: nowrap;">주소 복사</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="settingsModal">
+    <div class="modal-content modal-admin-wide">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="settingsModal" aria-label="닫기">&times;</button>
+      <div class="modal-header-text">
+        <h2 class="display-font">시스템 환경설정</h2>
+        <p>앱의 기본 정보와 전체 프로젝트 상태를 관리합니다.</p>
+      </div>
+      <div id="defaultAdminPasswordBanner" class="settings-warning" role="alert" hidden>
+        <span class="ui-icon" data-icon="alert-triangle" data-size="22" data-class="settings-warning-icon"></span>
+        <div class="settings-warning-text">
+          <strong>기본 관리자 암호(1111)를 쓰고 있어요.</strong>
+          <span>시트 메뉴 [MoaFolio] &gt; 1단계: 관리자 비밀번호 정하기에서 바꿔 주세요.</span>
+        </div>
+      </div>
+      <section class="settings-group" aria-labelledby="settingsLobbyHeaderTitle">
+        <h3 id="settingsLobbyHeaderTitle" class="settings-group-title">로비 머리글</h3>
+        <p class="settings-group-desc">로비 맨 위에 보이는 제목과 부제목입니다. 학생과 손님에게도 똑같이 보입니다.</p>
+        <label class="input-label" for="settingAppTitle">제목</label>
+        <input type="text" id="settingAppTitle" maxlength="40" autocomplete="off" placeholder="예) 모아폴리오">
+        <label class="input-label" for="settingAppSubtitle">부제목 (선택)</label>
+        <input type="text" id="settingAppSubtitle" maxlength="60" autocomplete="off" placeholder="예) 5학년 2반 작품 모음">
+      </section>
+      <label class="input-label" for="settingAdminPw" style="margin-top: 0;">마스터 관리자 암호</label>
+      <div class="password-setting-status" id="adminPasswordStatus">현재 설정 여부 확인 중</div>
+      <input type="password" id="settingAdminPw" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)" style="margin-bottom: 15px;">
+      <label class="input-label" for="settingViewPw">전체 보기 암호 (선택)</label>
+      <div class="password-setting-status" id="viewPasswordStatus">현재 설정 여부 확인 중</div>
+      <input type="password" id="settingViewPw" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)" style="margin-bottom: 15px;">
+      
+      <!-- 학생 회원가입 허용 설정 추가 -->
+      <label class="input-label settings-row"
+        style="display: flex; align-items: center; justify-content: space-between; background: var(--surface-container); padding: 15px; border-radius: 12px; margin-top: 10px; margin-bottom: 10px;">
+        <div>
+          <div style="font-size: 1rem; color: var(--on-surface); font-weight: 700;">학생 회원가입 허용 여부</div>
+          <div style="font-size: 0.8rem; color: var(--on-surface-variant); margin-top: 4px; font-weight: 400;">켜두면 가입/로그인한 학생만 활동할 수 있게 제한하며, 꺼두면 로그인 없이 닉네임만 적어 자유롭게 참여합니다.</div>
+        </div>
+        <select id="settingAllowStudentSignup"
+          style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--outline-variant); font-weight: 700;">
+          <option value="FALSE">비허용 (가입 없이 참여)</option>
+          <option value="TRUE">허용 (회원가입 사용)</option>
+        </select>
+      </label>
+
+      <label class="input-label settings-row"
+        style="display: flex; align-items: center; justify-content: space-between; background: var(--surface-container); padding: 15px; border-radius: 12px; margin-top: 10px; margin-bottom: 10px;">
+        <div>
+          <div style="font-size: 1rem; color: var(--on-surface); font-weight: 700;">학생 기본 권한</div>
+          <div style="font-size: 0.8rem; color: var(--on-surface-variant); margin-top: 4px; font-weight: 400;">개별 권한이 없는 학생에게 적용됩니다.</div>
+        </div>
+        <select id="settingDefaultPermissionLevel"
+          style="padding: 8px 12px; border-radius: 8px; border: none; background: var(--surface-container-lowest); font-weight: 700;">
+          <option value="Editor">편집 가능</option>
+          <option value="Viewer">읽기 전용</option>
+        </select>
+      </label>
+      
+      <label class="input-label settings-row"
+        style="display: flex; align-items: center; justify-content: space-between; background: var(--surface-container); padding: 15px; border-radius: 12px; margin-top: 10px; margin-bottom: 10px;">
+        <div>
+          <div style="font-size: 1rem; color: var(--on-surface); font-weight: 700;">업로드 진행 화면 표시 방식 (A/B 테스트)</div>
+          <div style="font-size: 0.8rem; color: var(--on-surface-variant); margin-top: 4px; font-weight: 400;">게시물 작성 시 업로드 과정을 어떻게 표시할지 선택합니다. (전체 화면 불투명 로딩 vs. 우측 하단 미니 토스트)</div>
+        </div>
+        <select id="settingUploadProgressMode"
+          style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--outline-variant); font-weight: 700;">
+          <option value="FULL_OVERLAY">전체 화면 차단 (Full Overlay)</option>
+          <option value="BOTTOM_RIGHT">우측 하단 미니 토스트 (Bottom-Right)</option>
+        </select>
+      </label>
+
+      <label class="input-label settings-row"
+        style="display: flex; align-items: center; justify-content: space-between; background: var(--surface-container); padding: 15px; border-radius: 12px; margin-top: 10px; margin-bottom: 10px;">
+        <div>
+          <div style="font-size: 1rem; color: var(--on-surface); font-weight: 700;">담벼락(Masonry) 뷰 배치 방식</div>
+          <div style="font-size: 0.8rem; color: var(--on-surface-variant); margin-top: 4px; font-weight: 400;">담벼락 뷰에서 카드를 행별로 높이를 맞춰 고르게 시작할지(Grid), 상하 여백을 줄여 엇갈려 차곡차곡 쌓을지(Masonry) 선택합니다.</div>
+        </div>
+        <select id="settingMasonryLayoutMode"
+          style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--outline-variant); font-weight: 700;">
+          <option value="GRID">행 높이 정렬 (Grid)</option>
+          <option value="MASONRY">빈틈없는 배치 (Masonry)</option>
+        </select>
+      </label>
+
+      <label class="input-label settings-row"
+        style="display: flex; align-items: center; justify-content: space-between; background: var(--surface-container); padding: 15px; border-radius: 12px; margin-top: 10px;">
+        <div>
+          <div style="font-size: 1rem; color: var(--on-surface);">전체 프로젝트 동결 (Freeze)</div>
+          <div style="font-size: 0.8rem; color: var(--on-surface-variant); margin-top: 4px; font-weight: 400;">켜두면 모든
+            프로젝트에서 학생들의 쓰기/수정/삭제가 금지됩니다. (전시 모드)</div>
+        </div>
+        <select id="settingGlobalFreeze"
+          style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--outline-variant); font-weight: 700;">
+          <option value="FALSE">해제 (쓰기 가능)</option>
+          <option value="TRUE">잠금 (읽기 전용)</option>
+        </select>
+      </label>
+      <div class="modal-actions" style="margin-top: 25px;">
+        <button class="cancel-btn" data-action="close-modal" data-modal="settingsModal">닫기</button>
+        <button class="submit-btn" data-action="save-settings" style="margin: 0; padding: 12px 24px; border-radius: 9999px;">설정 저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 학생 로그인 및 가입 모달 -->
+  <div class="modal-overlay" id="studentAuthModal" data-close-on-backdrop>
+    <div class="modal-content" style="max-width: 420px; padding: 2.2rem; border-radius: 20px;">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="studentAuthModal" aria-label="닫기">&times;</button>
+      
+      <!-- 탭 컨트롤 -->
+      <div style="display: flex; gap: 10px; margin-bottom: 25px; border-bottom: 2px solid var(--surface-variant);">
+        <button id="authTabLogin" class="active" data-action="switch-auth-tab" data-tab="login" style="flex: 1; padding: 12px; font-weight: 800; font-size: 1.05rem; text-align: center; border: none; background: transparent; cursor: pointer; color: var(--outline); transition: 0.2s;">학생 로그인</button>
+        <button id="authTabRegister" data-action="switch-auth-tab" data-tab="register" style="flex: 1; padding: 12px; font-weight: 800; font-size: 1.05rem; text-align: center; border: none; background: transparent; cursor: pointer; color: var(--outline); transition: 0.2s;">학생 회원가입</button>
+      </div>
+
+      <!-- 로그인 영역 -->
+      <div id="authAreaLogin">
+        <div class="modal-header-text" style="margin-bottom: 20px; text-align: left;">
+          <h3 class="display-font" style="font-size: 1.3rem; font-weight: 800; color: var(--on-background);">참여 학생 로그인</h3>
+          <p style="font-size: 0.85rem; color: var(--outline); margin-top: 4px;">가입 시 입력했던 이름과 비밀번호를 입력해 주세요.</p>
+        </div>
+        <label class="input-label">이름</label>
+        <input type="text" id="loginStudentName" placeholder="예) 홍길동" style="margin-bottom: 12px; font-size: 0.95rem; padding: 12px;">
+        <label class="input-label">비밀번호 (PIN)</label>
+        <input type="password" id="loginStudentPw" placeholder="비밀번호를 입력해 주세요" style="margin-bottom: 20px; font-size: 0.95rem; padding: 12px;">
+        <button class="submit-btn" data-action="student-login" style="width: 100%; margin: 0; padding: 14px; font-size: 1rem; font-weight: 800; border-radius: 12px;">로그인하기</button>
+      </div>
+
+      <!-- 가입 영역 -->
+      <div id="authAreaRegister" style="display: none;">
+        <div class="modal-header-text" style="margin-bottom: 20px; text-align: left;">
+          <h3 class="display-font" style="font-size: 1.3rem; font-weight: 800; color: var(--on-background);">참여 학생 회원가입</h3>
+          <p style="font-size: 0.85rem; color: var(--outline); margin-top: 4px;">활동에 사용할 이름과 비밀번호(PIN)를 등록합니다.</p>
+        </div>
+        <label class="input-label">실명 또는 닉네임</label>
+        <input type="text" id="regStudentName" placeholder="실명을 입력해 주세요 (중복 방지)" style="margin-bottom: 12px; font-size: 0.95rem; padding: 12px;">
+        <label class="input-label">간단한 비밀번호 (PIN)</label>
+        <input type="password" id="regStudentPw" placeholder="기억하기 쉬운 숫자 4자리 권장" style="margin-bottom: 20px; font-size: 0.95rem; padding: 12px;">
+        <button class="submit-btn" data-action="student-register" style="width: 100%; margin: 0; padding: 14px; font-size: 1rem; font-weight: 800; border-radius: 12px; background: var(--secondary);">회원 등록하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 교사용 보드 참여자 권한 관리 모달 -->
+  <div class="modal-overlay" id="permissionModal" data-close-on-backdrop>
+    <div class="modal-content modal-admin-wide" style="padding: 2.2rem; border-radius: 20px;">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="permissionModal" aria-label="닫기">&times;</button>
+      <div class="modal-header-text" style="margin-bottom: 16px;">
+        <h2 class="display-font" style="font-size: 1.6rem; font-weight: 800;">참여자 권한 설정</h2>
+        <p style="font-size: 0.85rem; color: var(--outline); margin-top: 4px;">이 프로젝트에서 학생별 읽기·쓰기 권한을 관리합니다. (가입 허용 모드에서 작동)</p>
+      </div>
+      <p class="permission-password-hint">학생 비밀번호는 로비 &gt; 교사 메뉴 &gt; 학생 관리에서 초기화할 수 있어요.</p>
+      
+      <div id="studentPermissionList" style="max-height: 320px; overflow-y: auto; border: 1px solid var(--outline-variant); border-radius: 12px; margin-bottom: 25px; padding: 8px; background: var(--surface-container-lowest);">
+        <!-- 동적으로 참여 학생 권한 목록 채워짐 -->
+      </div>
+
+      <div class="modal-actions" style="margin: 0; justify-content: flex-end; gap: 8px;">
+        <button class="cancel-btn" data-action="close-modal" data-modal="permissionModal" style="padding: 12px 24px; border-radius: 10px;">취소</button>
+        <button class="submit-btn" data-action="save-board-permissions" style="margin: 0;">권한 설정 저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 전체 보기 암호 입력 모달 (Lock Screen) -->
+  <div class="modal-overlay" id="viewLockModal" style="display: none; z-index: 20000; background: var(--background);">
+    <div class="modal-content" style="max-width: 400px; padding: 2.5rem; text-align: center; box-shadow: var(--ambient-shadow); border-radius: 24px;">
+      <div style="display: flex; flex-direction: column; align-items: center; margin-bottom: 1.5rem;">
+        <svg class="lock-screen-logo" role="img" aria-label="Moafolio 로고" focusable="false" viewBox="0 0 64 64">
+          <use href="#moafolioLogoMark"></use>
+        </svg>
+        <h2 class="display-font" style="font-size: 2.2rem; font-weight: 800; color: var(--on-background); letter-spacing: -1px; line-height: 1;">
+          Moa<span style="font-weight: 400;">folio</span></h2>
+        <p class="lock-screen-subtitle">입장 암호가 필요한 공간</p>
+      </div>
+      <div class="modal-header-text" style="margin-bottom: 20px;">
+        <p style="font-size: 0.95rem; color: var(--on-surface-variant); font-weight: 600; line-height: 1.5;">이 서비스는 보기 권한 제한이 설정되어 있습니다.<br>입장 암호를 입력해 주세요.</p>
+      </div>
+      <input type="password" id="viewLockPassword" placeholder="입장 암호 입력" style="margin-bottom: 20px; font-size: 1rem; padding: 14px; text-align: center; border-radius: 12px;">
+      <button class="submit-btn" data-action="submit-view-lock" style="width: 100%; margin: 0; padding: 14px; font-size: 1.05rem; font-weight: 800; border-radius: 12px; background: var(--primary);">입장하기</button>
+      <div style="margin-top: 20px;">
+        <button type="button" class="lock-teacher-entry-btn" data-action="teacher-login-from-lock">교사 인증으로 입장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 프로젝트 설정 수정 모달 -->
+  <div class="modal-overlay" id="editBoardModal" data-close-on-backdrop>
+    <div class="modal-content modal-admin-wide" style="padding: 2.2rem; border-radius: 20px;">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="editBoardModal" aria-label="닫기">&times;</button>
+      <div class="modal-header-text" style="margin-bottom: 20px;">
+        <h2 class="display-font" style="font-size: 1.6rem; font-weight: 800;">프로젝트 설정 수정</h2>
+        <p style="font-size: 0.85rem; color: var(--outline); margin-top: 4px;">프로젝트의 이름과 입장 암호를 수정합니다.</p>
+      </div>
+      <input type="hidden" id="editBoardId">
+      
+      <label class="input-label" style="margin-top: 0;">프로젝트 이름</label>
+      <input type="text" id="editBoardNameInput" placeholder="예) 6학년 2반 디자인 전시회" required style="margin-bottom: 12px; font-size: 0.95rem; padding: 12px;">
+
+      <label class="input-label" for="editBoardPasswordInput">새 입장 암호</label>
+      <input type="password" id="editBoardPasswordInput" maxlength="100" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)" style="margin-bottom: 8px; font-size: 0.95rem; padding: 12px;">
+      <div id="editBoardPasswordStatus" class="password-setting-status">현재 암호 설정 여부 확인 중</div>
+      <label class="password-clear-option" for="clearBoardPassword">
+        <input type="checkbox" id="clearBoardPassword">
+        입장 암호 해제
+      </label>
+
+      <section id="boardThemeSection" class="board-theme-section" aria-labelledby="boardThemeHeading">
+        <h3 id="boardThemeHeading">보드 테마</h3>
+        <p class="board-theme-hint">학생과 손님도 이 보드에서 같은 테마를 봅니다. 고르면 바로 미리 적용됩니다.</p>
+        <div id="boardThemePicker" class="board-theme-grid" role="radiogroup" aria-labelledby="boardThemeHeading">
+          <button type="button" role="radio" class="board-theme-option" data-action="select-board-theme" data-theme-value="clean" aria-checked="true">
+            <span class="board-theme-preview preview-clean" aria-hidden="true"><span class="board-theme-preview-dot dot-card"></span><span class="board-theme-preview-dot dot-accent"></span></span>
+            <span class="board-theme-label"><span class="board-theme-name">클린 (기본)</span><span class="board-theme-desc">밝고 또렷한 기본 스타일</span></span>
+          </button>
+          <button type="button" role="radio" class="board-theme-option" data-action="select-board-theme" data-theme-value="classic" aria-checked="false">
+            <span class="board-theme-preview preview-classic" aria-hidden="true"><span class="board-theme-preview-dot dot-card"></span><span class="board-theme-preview-dot dot-accent"></span></span>
+            <span class="board-theme-label"><span class="board-theme-name">이전 모습</span><span class="board-theme-desc">부드러운 파란 기존 화면</span></span>
+          </button>
+          <button type="button" role="radio" class="board-theme-option" data-action="select-board-theme" data-theme-value="midnight" aria-checked="false">
+            <span class="board-theme-preview preview-midnight" aria-hidden="true"><span class="board-theme-preview-dot dot-card"></span><span class="board-theme-preview-dot dot-accent"></span></span>
+            <span class="board-theme-label"><span class="board-theme-name">미드나이트</span><span class="board-theme-desc">눈부심 적은 어두운 밤색</span></span>
+          </button>
+          <button type="button" role="radio" class="board-theme-option" data-action="select-board-theme" data-theme-value="pop" aria-checked="false">
+            <span class="board-theme-preview preview-pop" aria-hidden="true"><span class="board-theme-preview-dot dot-card"></span><span class="board-theme-preview-dot dot-accent"></span></span>
+            <span class="board-theme-label"><span class="board-theme-name">팝</span><span class="board-theme-desc">알록달록 통통한 모둠 색</span></span>
+          </button>
+        </div>
+      </section>
+
+      <section id="boardCoverSection" class="board-cover-section" aria-labelledby="boardCoverHeading">
+        <h3 id="boardCoverHeading">대표 이미지</h3>
+        <p class="board-cover-hint">로비 프로젝트 카드 위 띠에 보여 줄 이미지를 고릅니다. 사진이 없으면 테마 색 띠가 보입니다.</p>
+        <div id="boardCoverPreview" class="board-cover-preview" data-board-theme="clean" aria-hidden="true">
+          <div class="lobby-band-cols">
+            <span class="lobby-band-col is-col-1"></span>
+            <span class="lobby-band-col is-col-2"></span>
+            <span class="lobby-band-col is-col-3"></span>
+          </div>
+          <img id="boardCoverPreviewImg" class="board-cover-preview-img" alt="" hidden>
+          <span class="lobby-band-theme-rail"></span>
+        </div>
+        <p id="boardCoverStatus" class="board-cover-status" role="status" aria-live="polite"></p>
+        <div class="board-cover-options" role="radiogroup" aria-labelledby="boardCoverHeading">
+          <button type="button" role="radio" class="board-cover-option" id="btnCoverModeAuto"
+            data-action="select-board-cover-mode" data-cover-mode="auto" aria-checked="true">자동 (최근 사진)</button>
+          <button type="button" role="radio" class="board-cover-option" id="btnCoverModeUpload"
+            data-action="select-board-cover-mode" data-cover-mode="upload" aria-checked="false">이미지 올리기</button>
+          <button type="button" role="radio" class="board-cover-option" id="btnCoverModePost"
+            data-action="select-board-cover-mode" data-cover-mode="post" aria-checked="false">이 프로젝트 사진에서 고르기</button>
+          <button type="button" role="radio" class="board-cover-option" id="btnCoverModeNone"
+            data-action="select-board-cover-mode" data-cover-mode="none" aria-checked="false">사용 안 함</button>
+        </div>
+        <input type="file" id="boardCoverFileInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+        <div id="boardCoverUploadRow" class="board-cover-upload-row" hidden>
+          <button type="button" class="cancel-btn board-cover-upload-btn" id="btnTriggerBoardCoverUpload"
+            data-action="trigger-board-cover-upload">이미지 파일 선택 (JPG·PNG·WebP·GIF)</button>
+        </div>
+        <div id="boardCoverPhotoPicker" class="board-cover-photo-picker" hidden>
+          <p id="boardCoverPhotoPickerStatus" class="board-cover-picker-status" role="status" aria-live="polite"></p>
+          <div id="boardCoverPhotoGrid" class="board-cover-photo-grid" role="listbox" aria-label="프로젝트 사진 목록"></div>
+        </div>
+      </section>
+
+      <section id="boardPolicySection" class="board-policy-section" aria-labelledby="boardPolicyHeading">
+        <h3 id="boardPolicyHeading">프로젝트 운영 정책</h3>
+        <p id="boardPolicyStatus" class="board-policy-status" role="status" aria-live="polite"></p>
+        <label class="policy-switch" for="policyIsFrozen">
+          <span>프로젝트 동결</span>
+          <input type="checkbox" id="policyIsFrozen" role="switch" disabled>
+        </label>
+        <label class="policy-switch" for="policyAllowComments">
+          <span>댓글 허용</span>
+          <input type="checkbox" id="policyAllowComments" role="switch" disabled>
+        </label>
+        <label class="policy-switch" for="policyAllowReactions">
+          <span>좋아요 허용</span>
+          <input type="checkbox" id="policyAllowReactions" role="switch" disabled>
+        </label>
+        <label class="policy-switch" for="policyRequireApproval">
+          <span>학생·게스트 글 승인 후 게시</span>
+          <input type="checkbox" id="policyRequireApproval" role="switch" disabled>
+        </label>
+        <button type="button" class="cancel-btn board-policy-save" data-action="save-board-policy" disabled>
+          정책 저장
+        </button>
+      </section>
+
+      <div class="modal-actions" style="margin: 0; justify-content: flex-end; gap: 8px;">
+        <button class="cancel-btn" data-action="close-modal" data-modal="editBoardModal" style="padding: 12px 24px; border-radius: 10px;">취소</button>
+        <button class="submit-btn" data-action="submit-edit-board" style="margin: 0; padding: 12px 24px; border-radius: 10px; background: var(--primary);">설정 저장</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-overlay" id="trashModal" data-close-on-backdrop>
+    <div class="modal-content modal-admin-wide trash-modal-content">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="trashModal"
+        aria-label="휴지통 닫기">&times;</button>
+      <div class="modal-header-text">
+        <h2 class="display-font">휴지통</h2>
+        <p>삭제한 항목은 30일 뒤 자동으로 정리됩니다.</p>
+      </div>
+      <div class="trash-toolbar">
+        <label for="trashBoardFilter">프로젝트</label>
+        <select id="trashBoardFilter" aria-label="프로젝트별 휴지통 필터">
+          <option value="">모든 프로젝트</option>
+        </select>
+        <button type="button" id="trashEmptyBtn" class="trash-empty-button" data-action="empty-trash">휴지통 비우기</button>
+      </div>
+      <p id="trashStatus" class="trash-status" role="status" aria-live="polite" hidden></p>
+      <div id="trashList" class="trash-list" role="list"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="bulkRegisterModal" data-close-on-backdrop>
+    <div class="modal-content modal-admin-wide bulk-register-modal-content">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="bulkRegisterModal"
+        aria-label="학생 일괄 등록 닫기">&times;</button>
+      <div class="modal-header-text">
+        <h2 class="display-font">학생 일괄 등록</h2>
+        <p>한 줄에 한 명씩 입력하세요. 한 번에 최대 100명까지 등록할 수 있습니다.</p>
+      </div>
+      <div id="bulkRegisterForm" class="bulk-register-form">
+        <label class="input-label" for="bulkStudentNames">학생 이름</label>
+        <textarea id="bulkStudentNames" class="bulk-student-names"
+          placeholder="홍길동&#10;김모아&#10;이폴리오"></textarea>
+        <p class="bulk-register-note">임시 비밀번호는 결과에서 복사하거나 인쇄할 수 있습니다. 이 창을 닫으면 다시 볼 수 없으며, 학생이 처음 로그인하면 비밀번호가 변경됩니다.</p>
+        <p id="bulkRegisterStatus" class="m6-status" role="status" aria-live="polite" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="cancel-btn" data-action="close-modal" data-modal="bulkRegisterModal">취소</button>
+          <button type="button" class="submit-btn" data-action="submit-bulk-register">등록하기</button>
+        </div>
+      </div>
+      <section id="bulkResultsPrintRegion" class="bulk-results-print-region" hidden aria-labelledby="bulkResultsHeading">
+        <h3 id="bulkResultsHeading">등록 결과</h3>
+        <p id="bulkResultsSummary" class="bulk-results-summary"></p>
+        <p class="bulk-register-note">임시 비밀번호는 이 창을 닫으면 다시 볼 수 없습니다. 학생이 처음 로그인하면 비밀번호가 변경됩니다.</p>
+        <div class="bulk-results-table-wrap">
+          <table class="bulk-results-table">
+            <thead>
+              <tr><th scope="col">이름</th><th scope="col">결과</th><th scope="col">임시 비밀번호</th></tr>
+            </thead>
+            <tbody id="bulkRegisterResults"></tbody>
+          </table>
+        </div>
+        <div class="modal-actions bulk-results-actions">
+          <button type="button" class="cancel-btn" data-action="close-modal" data-modal="bulkRegisterModal">닫기</button>
+          <button type="button" class="cancel-btn" data-action="print-bulk-results">인쇄</button>
+          <button type="button" class="submit-btn" data-action="copy-bulk-results">복사</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="cloneBoardModal" data-close-on-backdrop>
+    <div class="modal-content modal-admin-wide clone-board-modal-content">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="cloneBoardModal"
+        aria-label="프로젝트 복제 닫기">&times;</button>
+      <div class="modal-header-text">
+        <h2 class="display-font">프로젝트 복제</h2>
+        <p id="cloneBoardSourceName" class="clone-board-source-name"></p>
+      </div>
+      <div id="cloneBoardForm">
+        <label class="input-label" for="cloneBoardName">새 프로젝트 이름</label>
+        <input id="cloneBoardName" type="text" autocomplete="off">
+        <label class="input-label" for="cloneCopyPosts">게시글 복사</label>
+        <select id="cloneCopyPosts" class="m6-select" aria-label="복사할 게시글 선택">
+          <option value="none">복사하지 않음</option>
+          <option value="teacher">교사 작성 글만</option>
+          <option value="all">승인된 모든 글</option>
+        </select>
+        <label class="m6-checkbox">
+          <input id="cloneCopyPermissions" type="checkbox">
+          <span>학생 권한 설정도 복사</span>
+        </label>
+        <p id="cloneBoardStatus" class="m6-status" role="status" aria-live="polite" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="cancel-btn" data-action="close-modal" data-modal="cloneBoardModal">취소</button>
+          <button type="button" class="submit-btn" data-action="submit-clone-board">복제하기</button>
+        </div>
+      </div>
+      <section id="cloneBoardComplete" class="clone-board-complete" hidden aria-live="polite">
+        <h3>복제가 완료되었습니다</h3>
+        <p id="cloneBoardSummary"></p>
+        <p>새 프로젝트로 이동할까요?</p>
+        <div class="modal-actions">
+          <button type="button" class="cancel-btn" data-action="clone-board-stay">로비에 머무르기</button>
+          <button type="button" class="submit-btn" data-action="clone-board-open">새 프로젝트 열기</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="portfolioModal" data-close-on-backdrop>
+    <div class="modal-content modal-admin-wide portfolio-modal-content">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="portfolioModal"
+        aria-label="포트폴리오 PDF 닫기">&times;</button>
+      <div class="modal-header-text">
+        <h2 class="display-font">포트폴리오 PDF</h2>
+        <p>학생별 작품을 PDF로 저장합니다. 파일은 교사 계정의 Drive에 보관됩니다.</p>
+      </div>
+      <label class="m6-checkbox portfolio-comments-option">
+        <input id="portfolioIncludeComments" type="checkbox">
+        <span>댓글 포함</span>
+      </label>
+      <label class="input-label" for="portfolioStudentSearch">학생 검색</label>
+      <input id="portfolioStudentSearch" type="search" class="portfolio-student-search"
+        placeholder="이름으로 검색" autocomplete="off">
+      <p id="portfolioRosterStatus" class="m6-status" role="status" aria-live="polite">학생 목록을 불러오는 중입니다.</p>
+      <div id="portfolioStudentList" class="portfolio-student-list" role="list"></div>
+      <div class="portfolio-batch-actions">
+        <button type="button" class="submit-btn" data-action="export-all-portfolios">학급 전체 PDF 만들기</button>
+        <button type="button" class="cancel-btn" data-action="cancel-portfolio-export" hidden>중단</button>
+      </div>
+      <p id="portfolioExportProgress" class="m6-status" role="status" aria-live="polite" hidden></p>
+      <section id="portfolioResultsSection" class="portfolio-results-section" aria-labelledby="portfolioResultsHeading" hidden>
+        <h3 id="portfolioResultsHeading">완료 및 실패 목록</h3>
+        <div id="portfolioExportResults" class="portfolio-export-results" role="list"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 교사용 학생 관리 모달 -->
+  <div class="modal-overlay" id="studentManageModal" data-close-on-backdrop>
+    <div class="modal-content modal-admin-wide student-manage-modal-content">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="studentManageModal"
+        aria-label="학생 관리 닫기">&times;</button>
+      <div class="modal-header-text">
+        <h2 class="display-font">학생 관리</h2>
+        <p>등록된 학생의 활동 현황을 확인하고 비밀번호를 초기화할 수 있습니다.</p>
+      </div>
+      <div id="studentResetResultBox" class="student-reset-result-box" role="status" aria-live="polite" hidden>
+        <div class="student-reset-result-main">
+          <span id="studentResetResultText"></span>
+          <code id="studentResetResultCode" class="student-reset-result-code"></code>
+          <button type="button" class="cancel-btn student-reset-copy-btn" data-action="copy-reset-password">복사</button>
+        </div>
+        <p class="student-reset-result-note">임시 비밀번호는 교사 화면에만 표시되며, 창을 닫으면 다시 볼 수 없습니다.</p>
+      </div>
+      <label class="input-label" for="studentManageSearch">학생 검색</label>
+      <input id="studentManageSearch" type="search" class="portfolio-student-search"
+        placeholder="이름으로 검색" autocomplete="off">
+      <p id="studentManageStatus" class="m6-status" role="status" aria-live="polite">학생 목록을 불러오는 중입니다.</p>
+      <div id="studentManageList" class="student-manage-list" role="list"></div>
+      <div class="modal-actions" style="margin-top: 18px; justify-content: flex-end;">
+        <button type="button" class="cancel-btn" data-action="close-modal" data-modal="studentManageModal">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 세션/인증 만료 재로그인 안내 모달 -->
+  <div class="modal-overlay" id="reloginModal" style="display: none; z-index: 31000; background: var(--surface-overlay-relogin); backdrop-filter: blur(4px);">
+    <div class="modal-content relogin-modal-content" role="dialog" aria-modal="true" aria-labelledby="reloginModalTitle">
+      <div class="relogin-modal-icon" aria-hidden="true">
+        <span class="ui-icon" data-icon="alert-circle" data-size="44"></span>
+      </div>
+      <h2 id="reloginModalTitle" class="display-font relogin-modal-title">다시 로그인해 주세요</h2>
+      <p id="reloginModalMessage" class="relogin-modal-message">비밀번호가 바뀌었거나 로그인 시간이 지나 다시 로그인해야 해요</p>
+      <div class="relogin-modal-actions">
+        <button type="button" class="cancel-btn" data-action="close-modal" data-modal="reloginModal">닫기</button>
+        <button type="button" id="reloginPrimaryBtn" class="submit-btn" data-action="relogin-primary">다시 로그인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 커스텀 알림/확인 모달 다이얼로그 (alert/confirm 대체용) -->
+  <div class="modal-overlay" id="customAlertModal" style="display: none; z-index: 30000; background: var(--surface-overlay-alert); backdrop-filter: blur(4px);">
+    <div class="modal-content" style="max-width: 400px; padding: 2.2rem; border-radius: 24px; text-align: center; box-shadow: var(--shadow-glass-modal); background: var(--surface-glass-alert); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--border-glass-soft);">
+      <div id="customAlertIcon" style="display: flex; justify-content: center; margin-bottom: 12px; color: var(--primary);">
+        <span class="ui-icon" data-icon="info" data-size="48"></span>
+      </div>
+      <h2 id="customAlertTitle" class="display-font" style="margin: 0 0 10px 0; font-size: 1.5rem; font-weight: 800; color: var(--color-ink-strong);">알림</h2>
+      <p id="customAlertMessage" style="margin: 0 0 24px 0; font-size: 0.95rem; color: var(--color-ink-body); line-height: 1.6; word-break: keep-all; font-weight: 500;"></p>
+      <div style="display: flex; justify-content: center; gap: 12px; margin-top: 20px;" id="customAlertButtons">
+        <button id="customAlertBtnOk" class="submit-btn" style="margin: 0; padding: 12px 32px; border-radius: 12px; background: var(--primary); font-weight: 800; border: none; color: var(--on-primary); cursor: pointer;">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="appBootConfig" hidden data-gas-url="<?= gasUrl ?>" data-board-id="<?= requestedBoardId ?>"></div>
+  <script>
+    var _bootEl = document.getElementById('appBootConfig');
+    var GAS_URL = _bootEl ? String(_bootEl.getAttribute('data-gas-url') || '').trim() : '';
+    if (GAS_URL.startsWith("<" + "?")) {
+      GAS_URL = "";
+    }
+    var serverRequestedBoardId = _bootEl ? String(_bootEl.getAttribute('data-board-id') || '') : '';
+  </script>
+  <?!= include('JavaScript'); ?>
+
+</body>
+
+</html>
