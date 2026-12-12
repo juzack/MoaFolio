@@ -1,5 +1,9 @@
 # MoaFolio (모아폴리오)
 
+[![최신 버전](https://img.shields.io/github/v/release/juzack/MoaFolio?label=%EB%B2%84%EC%A0%84)](https://github.com/juzack/MoaFolio/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![안내 페이지](https://img.shields.io/badge/%EC%95%88%EB%82%B4%20%ED%8E%98%EC%9D%B4%EC%A7%80-GitHub%20Pages-222222?logo=github)](https://juzack.github.io/MoaFolio/)
+
 학생 작품을 갤러리처럼 모아 보여 주는 학급용 디지털 포트폴리오입니다. 구글 시트 하나와 내 구글 드라이브만으로 동작하며, 별도 서버나 유료 서비스가 필요 없습니다.
 
 [![MoaFolio 안내 페이지 — 눌러서 열기](docs/images/guide-preview.jpg)](https://juzack.github.io/MoaFolio/)
