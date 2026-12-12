@@ -1,0 +1,31 @@
+# docs/index.html(안내 페이지)을 GitHub Pages로 공개한다.
+# 저장소 Settings → Pages → Source를 "GitHub Actions"로 바꾼 뒤 main에 push하면 배포된다.
+name: 안내 페이지 배포
+on:
+  push:
+    branches: [main]
+    paths: ['docs/index.html', 'docs/images/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      # 안내 페이지와 그림만 올린다(README·사용 설명서와 같은 docs/images를 함께 씀)
+      - run: mkdir -p _site && cp docs/index.html _site/ && cp -r docs/images _site/images
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

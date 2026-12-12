@@ -11454,8 +11454,8 @@ function buildGuidedDeployHtml_(scriptId, existingUrl) {
 
       <div class="step-card">
         <div>
-          <div class="step-head"><span class="step-num">3</span><span class="step-title">톱니바퀴에서 유형 '웹 앱' 선택</span></div>
-          <p class="step-desc">왼쪽 위 <strong>유형 선택(톱니바퀴)</strong> 아이콘을 눌러 <strong>웹 앱</strong>을 고릅니다.</p>
+          <div class="step-head"><span class="step-num">3</span><span class="step-title">유형 '웹 앱' 확인</span></div>
+          <p class="step-desc">새 배포 창 왼쪽 <strong>유형 선택</strong>에 보통 <strong>웹 앱</strong>이 이미 골라져 있습니다. 비어 있으면 <strong>톱니바퀴</strong>를 눌러 <strong>웹 앱</strong>을 고릅니다.</p>
         </div>
         <svg class="step-svg" viewBox="0 0 164 72" aria-hidden="true">
           <rect x="10" y="10" width="144" height="52" rx="5" fill="#ffffff" stroke="#dadce0"/>
@@ -11469,14 +11469,14 @@ function buildGuidedDeployHtml_(scriptId, existingUrl) {
 
       <div class="step-card">
         <div>
-          <div class="step-head"><span class="step-num">4</span><span class="step-title">실행 계정 '나', 액세스 권한 '모든 사용자'</span></div>
-          <p class="step-desc"><strong>다음 사용자 권한으로 실행</strong>은 <strong>나</strong>, <strong>액세스할 수 있는 사용자</strong>는 <strong>모든 사용자</strong>로 맞춥니다.</p>
+          <div class="step-head"><span class="step-num">4</span><span class="step-title">실행 계정 '나', 액세스 '모든 사용자' 확인</span></div>
+          <p class="step-desc">보통 이미 맞춰져 있으니 확인만 합니다. <strong>다음 사용자 인증 정보로 실행</strong>은 <strong>나</strong>, <strong>액세스 권한이 있는 사용자</strong>는 <strong>모든 사용자</strong>여야 합니다.</p>
         </div>
         <svg class="step-svg" viewBox="0 0 164 72" aria-hidden="true">
-          <text x="10" y="18" font-size="7.5" fill="#5f6368">다음 사용자 권한으로 실행</text>
+          <text x="10" y="18" font-size="7.5" fill="#5f6368">다음 사용자 인증 정보로 실행</text>
           <rect x="10" y="21" width="144" height="16" rx="3" fill="#ffffff" stroke="#1a73e8"/>
           <text x="16" y="32" font-size="8.5" fill="#202124" font-weight="700">나 (내 이메일)</text>
-          <text x="10" y="48" font-size="7.5" fill="#5f6368">액세스할 수 있는 사용자</text>
+          <text x="10" y="48" font-size="7.5" fill="#5f6368">액세스 권한이 있는 사용자</text>
           <rect x="10" y="51" width="144" height="16" rx="3" fill="#e8f5e9" stroke="#137333"/>
           <text x="16" y="62" font-size="8.5" fill="#137333" font-weight="700">모든 사용자</text>
         </svg>
@@ -11484,9 +11484,9 @@ function buildGuidedDeployHtml_(scriptId, existingUrl) {
 
       <div class="step-card">
         <div>
-          <div class="step-head"><span class="step-num">5</span><span class="step-title">[배포] 클릭 후 권한 승인</span></div>
-          <p class="step-desc">오른쪽 아래 <strong>[배포]</strong>를 누른 뒤 <strong>액세스 승인</strong> 창에서 본인 계정을 선택합니다.</p>
-          <div class="warn-note"><strong>경고 화면 안내:</strong> "Google에서 인증하지 않은 앱" 화면이 나오면 <strong>(안전하지 않음) 앱으로 이동</strong> 링크를 누르고, 다음 화면에서 <strong>모두 선택</strong> 뒤 <strong>[계속]</strong>을 눌러 주세요. 링크가 안 보이면 먼저 <strong>고급</strong>을 누릅니다. 내 사본 안의 프로그램이라 누구에게나 나오는 정상 절차입니다.</div>
+          <div class="step-head"><span class="step-num">5</span><span class="step-title">[배포] → [액세스 승인] → 권한 승인</span></div>
+          <p class="step-desc">오른쪽 아래 <strong>[배포]</strong>를 누르면 "웹 앱에서 내 데이터에 대한 액세스 권한 부여를 나에게 요청합니다" 창이 뜹니다. <strong>[액세스 승인]</strong>을 누르면 새 창에서 1단계 때와 같은 권한 승인을 한 번 더 합니다.</p>
+          <div class="warn-note"><strong>권한 승인 순서:</strong> "Google에서 인증하지 않은 앱"에서 <strong>MoaFolio(안전하지 않음) 앱으로 이동</strong> → "MoaFolio 서비스로 로그인"에서 <strong>[계속]</strong> → <strong>모두 선택</strong> 뒤 맨 아래 <strong>[계속]</strong>. 링크가 안 보이면 먼저 <strong>고급</strong>을 누릅니다. 화면이 영어로 나오면 <strong>Go to MoaFolio (unsafe)</strong> → <strong>Continue</strong>입니다. 내 사본 안의 프로그램이라 누구에게나 나오는 정상 절차입니다.</div>
         </div>
         <svg class="step-svg" viewBox="0 0 164 72" aria-hidden="true">
           <rect x="8" y="8" width="148" height="56" rx="5" fill="#fff8e1" stroke="#f29900"/>
