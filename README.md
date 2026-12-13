@@ -1,7 +1,7 @@
 # MoaFolio (모아폴리오)
 
 [![최신 버전](https://img.shields.io/github/v/release/juzack/MoaFolio?label=%EB%B2%84%EC%A0%84)](https://github.com/juzack/MoaFolio/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![안내 페이지](https://img.shields.io/badge/%EC%95%88%EB%82%B4%20%ED%8E%98%EC%9D%B4%EC%A7%80-GitHub%20Pages-222222?logo=github)](https://juzack.github.io/MoaFolio/)
 
 학생 작품을 갤러리처럼 모아 보여 주는 학급용 디지털 포트폴리오입니다. 구글 시트 하나와 내 구글 드라이브만으로 동작하며, 별도 서버나 유료 서비스가 필요 없습니다.
@@ -134,4 +134,18 @@
 
 ## 라이선스
 
-[MIT](LICENSE)
+Apache License 2.0입니다. 자세한 내용은 [LICENSE](LICENSE)와 [NOTICE](NOTICE)에 있습니다.
+
+- 누구나 자유롭게 쓰고, 고치고, 다시 나눌 수 있습니다. 상업적 이용도 됩니다.
+- 다시 나눌 때는 LICENSE와 NOTICE를 함께 넣고, 고친 파일에는 고쳤다는 표시를 남겨 주세요. 내 사본을 고쳐 쓰기만 할 때는 지킬 것이 없습니다.
+- "MoaFolio"이라는 이름은 원본을 가리킬 때만 씁니다. 고친 판을 원본처럼 내놓지 말아 주세요.
+
+### 외부 구성 요소
+
+웹앱 화면이 실행될 때 아래 구성 요소를 CDN에서 불러옵니다. 이 저장소에는 들어 있지 않으며, 각자의 라이선스를 따릅니다.
+
+| 구성 요소 | 쓰는 곳 | 라이선스 |
+|---|---|---|
+| [morphdom](https://github.com/patrick-steele-idem/morphdom) | 화면 부분 갱신 | MIT |
+| [SortableJS](https://github.com/SortableJS/Sortable) | 끌어서 순서 바꾸기 | MIT |
+| [Noto Sans KR](https://fonts.google.com/noto/specimen/Noto+Sans+KR) (Google Fonts) | 글꼴 | SIL Open Font License 1.1 |
