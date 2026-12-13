@@ -4,7 +4,7 @@ const CACHE_GEN_KEY = "DASHBOARD_DATA_GEN";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-11-29-q2-lobby-subtitle";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.4.1";
+const APP_VERSION = "1.5.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -6800,42 +6800,8 @@ function sanitizeLatestRelease_(raw) {
         notes: notes,
         releaseUrl: httpsOnly(raw.releaseUrl),
         guideUrl: httpsOnly(raw.guideUrl),
-        check: check,
-        update: sanitizeUpdateManifest_(raw.update, version)
+        check: check
     };
-}
-
-// [2026-12-13 2단계] 자동 업데이트로 바꾸는 파일. 공개 저장소 work/ 파일 → Apps Script 프로젝트 파일.
-const SELF_UPDATE_FILES_ = {
-    "code.js": { name: "code", type: "SERVER_JS" },
-    "Index.html": { name: "Index", type: "HTML" },
-    "JavaScript.html": { name: "JavaScript", type: "HTML" },
-    "Stylesheet.html": { name: "Stylesheet", type: "HTML" },
-    "appsscript.json": { name: "appsscript", type: "JSON" }
-};
-
-/**
- * [2026-12-13 2단계] latest.json의 update(내려받을 파일 목록)를 거른다.
- * 파일 5개가 모두 있고, 주소가 그 버전 태그의 공개 저장소 원본이며, sha256이 있어야 통과.
- */
-function sanitizeUpdateManifest_(raw, version) {
-    if (!raw || typeof raw !== "object" || !Array.isArray(raw.files)) return null;
-    const prefix = "https://raw.githubusercontent.com/juzack/MoaFolio/v" + version + "/work/";
-    const out = [];
-    const seen = {};
-    for (let i = 0; i < raw.files.length; i++) {
-        const f = raw.files[i] || {};
-        const name = String(f.name || "");
-        if (!Object.prototype.hasOwnProperty.call(SELF_UPDATE_FILES_, name) || seen[name]) return null;
-        const url = String(f.url || "");
-        if (url !== prefix + name) return null;
-        const sha = String(f.sha256 || "").toLowerCase();
-        if (!/^[0-9a-f]{64}$/.test(sha)) return null;
-        seen[name] = true;
-        out.push({ name: name, url: url, sha256: sha });
-    }
-    if (out.length !== Object.keys(SELF_UPDATE_FILES_).length) return null;
-    return { files: out };
 }
 
 /**
@@ -10247,12 +10213,9 @@ function onOpen() {
           .addItem("휴지통 자동 정리 켜기", "enableTrashAutoCleanupMenu")
           .addItem("휴지통 자동 정리 끄기", "disableTrashAutoCleanupMenu")
           .addSeparator()
-          .addItem("고급: 자동 배포 (Apps Script API 필요)", "runAutoDeploymentFlow")
-          .addItem("고급: 테스트 배포 주소", "showTestDeploymentUrlMenu")
           .addItem("데이터 마이그레이션", "migrateDataFromOldSheet")
           .addSeparator()
           .addItem("새 버전 확인", "checkForUpdateMenu")
-          .addItem("새 버전으로 업데이트 (Apps Script API 필요)", "runSelfUpdateMenu")
           .addToUi();
 
         const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -10636,13 +10599,10 @@ function proceedWithDeployment_(scriptId, headers) {
  * 서버 문자열은 모두 escapeHtml_로 이스케이프하며, 접이식 '원본 오류' 영역을 포함한다.
  */
 /**
- * context: "deploy"(고급: 자동 배포, 기본) 또는 "update"(새 버전으로 업데이트). 다시 실행할 메뉴 이름과 아래 버튼이 달라진다.
+ * [v1.5.0] 자동 배포(runAutoDeploymentFlow)는 시트 메뉴에서 뺐다. 편집기에서 직접 실행할 때만 이 창이 뜬다.
  */
-function showApiDisabledDialog_(errInfo, context) {
-    const isUpdate = context === "update";
-    const retryMenu = isUpdate
-        ? "<strong>[MoaFolio] → 새 버전으로 업데이트</strong>"
-        : "<strong>[MoaFolio] → 고급: 자동 배포 (Apps Script API 필요)</strong>";
+function showApiDisabledDialog_(errInfo) {
+    const retryMenu = "<strong>runAutoDeploymentFlow</strong>";
     const info = errInfo || {
         stepLabel: "API 활성화 확인(versions 조회)",
         httpCode: 403,
@@ -10658,24 +10618,27 @@ function showApiDisabledDialog_(errInfo, context) {
     let descriptionHtml = "";
     let stepsHtml = "";
 
-    if (diagnosis.kind === "USER_API_DISABLED" || diagnosis.kind === "GCP_SERVICE_DISABLED") {
-        // MoaFolio 사본은 Apps Script 기본 프로젝트를 쓰므로, 두 오류 모두 개인 설정(usersettings)을 켜면 해결된다.
-        // (Google 오류문에 Cloud 콘솔 주소가 들어 있어도 기본 프로젝트에서는 그 화면에서 켤 수 없다.)
+    if (diagnosis.kind === "GCP_SERVICE_DISABLED") {
+        // [v1.5.0 실제 시험] 사본에 딸린 기본 Cloud 프로젝트는 Google이 관리해서 사본 주인도 API를 켤 수 없다
+        // (콘솔에서 "추가 액세스 권한 필요 · resourcemanager.projects.get"). 그래서 자동 배포 대신 안내형 배포로 보낸다.
+        headingText = "이 사본에서는 자동 배포를 쓸 수 없습니다";
+        modalTitle = "자동 배포 불가";
+        descriptionHtml = "이 사본의 Apps Script 프로젝트에서는 Apps Script API를 켤 수 없습니다. 아무것도 바꾸지 않았습니다.";
+        stepsHtml = `
+          <ol>
+            <li>아래 <strong>안내형 배포로 진행</strong>을 눌러, 안내에 따라 직접 배포해 주세요. 결과는 같습니다.</li>
+          </ol>`;
+    } else if (diagnosis.kind === "USER_API_DISABLED") {
         headingText = "Apps Script API 설정을 켜 주세요";
-        modalTitle = isUpdate ? "업데이트: 설정 필요" : "설정 필요";
-        descriptionHtml = (isUpdate ? "메뉴로 새 버전을 받으려면" : "웹앱을 자동으로 배포하려면") +
-            " 이 시트를 만든 Google 계정에서 <strong>Google Apps Script API</strong>를 한 번 켜야 합니다. 아무것도 바꾸지 않았습니다.";
-        const consoleNote = (diagnosis.kind === "GCP_SERVICE_DISABLED" && diagnosis.consoleUrl)
-            ? `<li>그래도 같은 창이 뜨면 <a href="${escapeHrefUrl_(diagnosis.consoleUrl)}" target="_blank" rel="noopener noreferrer">Cloud 콘솔</a>에서도 켜 봅니다(Cloud 프로젝트를 직접 연결한 경우만).</li>`
-            : "";
+        modalTitle = "설정 필요";
+        descriptionHtml = "웹앱을 자동으로 배포하려면 이 시트를 만든 Google 계정에서 <strong>Google Apps Script API</strong>를 한 번 켜야 합니다. 아무것도 바꾸지 않았습니다.";
         stepsHtml = `
           <ol>
             <li>아래 버튼으로 Apps Script 설정을 열고, <strong>Google Apps Script API</strong>를 눌러 스위치를 <strong>사용</strong>으로 켭니다.<br>
               <a class="link-btn" href="https://script.google.com/home/usersettings" target="_blank" rel="noopener noreferrer">Apps Script 설정 열기</a>
             </li>
             <li>브라우저에 Google 계정이 여러 개 로그인되어 있으면, 설정 화면 오른쪽 위 프로필이 <strong>이 시트를 연 계정</strong>과 같은지 확인해 주세요.</li>
-            <li>켠 뒤 반영까지 몇 분 걸릴 수 있습니다. 이 창을 닫고 잠시 뒤 ${retryMenu}을 다시 눌러 주세요.</li>
-            ${consoleNote}
+            <li>켠 뒤 반영까지 몇 분 걸릴 수 있습니다. 그래도 안 되면 아래 <strong>안내형 배포로 진행</strong>을 눌러 주세요.</li>
           </ol>`;
     } else if (diagnosis.kind === "SCOPE_INSUFFICIENT") {
         headingText = "권한 범위(OAuth Scope) 재승인 필요";
@@ -10685,11 +10648,11 @@ function showApiDisabledDialog_(errInfo, context) {
           <ol>
             <li>시트 상단 <strong>확장 프로그램 -&gt; Apps Script</strong>를 열고, 프로젝트 설정에서 <strong>편집기에 appsscript.json 매니페스트 파일 표시</strong>를 켭니다.</li>
             <li><code>appsscript.json</code>의 <code>oauthScopes</code>에 <code>https://www.googleapis.com/auth/script.projects</code>와 <code>https://www.googleapis.com/auth/script.deployments</code>가 들어 있는지 확인합니다.</li>
-            <li>Apps Script 편집기 상단에서 아무 함수나(예: <code>onOpen</code>) 한 번 실행해 Google 권한 승인 창을 다시 완료한 뒤, 시트로 돌아와 ${retryMenu}을 다시 실행해 주세요.</li>
+            <li>Apps Script 편집기 상단에서 아무 함수나(예: <code>onOpen</code>) 한 번 실행해 Google 권한 승인 창을 다시 완료한 뒤 ${retryMenu}을 다시 실행하거나, 아래 <strong>안내형 배포로 진행</strong>을 눌러 주세요.</li>
           </ol>`;
     } else {
         headingText = "Apps Script API 호출 실패";
-        modalTitle = isUpdate ? "업데이트 오류" : "자동 배포 오류";
+        modalTitle = "자동 배포 오류";
         descriptionHtml = "<strong>" + escapeHtml_(info.stepLabel) + "</strong> 단계에서 오류가 발생했습니다 (HTTP " + escapeHtml_(info.httpCode) + ").";
         stepsHtml = `<p class="plain-msg">${escapeHtml_(info.errorMessage || info.rawBody || "알 수 없는 오류")}</p>`;
     }
@@ -10863,9 +10826,7 @@ function showApiDisabledDialog_(errInfo, context) {
         </details>
         <div class="footer">
           <button type="button" id="btnCloseDeployDialog" class="btn-close">닫기</button>
-          ${isUpdate
-            ? '<a class="btn-guided" href="https://github.com/juzack/MoaFolio/blob/main/dist/docs/GUIDE.md#19-새-버전으로-바꾸기" target="_blank" rel="noopener noreferrer">직접 바꾸는 방법 보기</a>'
-            : '<button type="button" id="btnSwitchGuidedDeploy" class="btn-guided">안내형 배포로 진행</button>'}
+          <button type="button" id="btnSwitchGuidedDeploy" class="btn-guided">안내형 배포로 진행</button>
         </div>
       </div>
       <script>
@@ -12032,233 +11993,6 @@ function checkForUpdateMenu() {
     ui.alert("새 버전이 있습니다", lines.join("\n"), ui.ButtonSet.OK);
 }
 
-/**
- * [2026-12-13 2단계] 시트 메뉴: 새 버전으로 자동 업데이트.
- * 사본 주인이 Apps Script API 설정(script.google.com/home/usersettings)을 켜 두어야 한다.
- * 순서: 최신 정보 확인 → 확인 창 → 파일 5개 내려받기·sha256 검증 → 지금 코드 드라이브 백업
- *       → 코드 교체 → 새 버전 만들기 → 기존 웹앱 배포를 새 버전으로(주소 유지). 중간에 실패하면 코드를 되돌린다.
- */
-function runSelfUpdateMenu() {
-    const ui = requireSheetUi_();
-    const latest = getLatestReleaseInfo_(true);
-    if (!latest) {
-        ui.alert("새 버전으로 업데이트", "지금은 최신 버전 정보를 가져오지 못했습니다. 잠시 뒤 다시 시도해 주세요.", ui.ButtonSet.OK);
-        return;
-    }
-    if (compareAppVersions_(latest.version, APP_VERSION) <= 0) {
-        ui.alert("새 버전으로 업데이트", "지금 최신 버전(v" + APP_VERSION + ")을 쓰고 있습니다.", ui.ButtonSet.OK);
-        return;
-    }
-    if (!latest.update) {
-        ui.alert("새 버전으로 업데이트", "v" + latest.version + "은 자동 업데이트 정보가 없습니다. 사용 설명서 '새 버전으로 바꾸기'대로 직접 바꿔 주세요.\n\n" + (latest.guideUrl || ""), ui.ButtonSet.OK);
-        return;
-    }
-    const lines = ["v" + APP_VERSION + " → v" + latest.version + (latest.title ? " · " + latest.title : ""), ""];
-    latest.notes.forEach(function (n) { lines.push("· " + n); });
-    lines.push("");
-    lines.push("지금 코드를 내 드라이브에 백업한 뒤 바꾸고, 학생용 주소는 그대로 둡니다. 중간에 실패하면 원래 코드로 되돌립니다.");
-    lines.push("1~2분 걸립니다. 그동안 학생들이 쓰고 있어도 괜찮습니다. 계속할까요?");
-    if (ui.alert("새 버전으로 업데이트", lines.join("\n"), ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
-
-    // 학생용 주소를 지키려면 지금 웹앱 주소를 알아야 한다(잠금 전에 읽는다).
-    const savedWebAppUrl = readSavedWebAppUrl_();
-    const lock = LockService.getScriptLock();
-    if (!lock.tryLock(30000)) {
-        ui.alert("새 버전으로 업데이트", "다른 작업이 진행 중입니다. 잠시 뒤 다시 시도해 주세요.", ui.ButtonSet.OK);
-        return;
-    }
-    let result;
-    try {
-        result = performSelfUpdate_(latest, savedWebAppUrl);
-    } catch (e) {
-        console.error("자동 업데이트 예외: " + e);
-        result = { ok: false, kind: "ERROR", message: "예상하지 못한 오류가 났습니다: " + e };
-    } finally {
-        try { lock.releaseLock(); } catch (e) {}
-    }
-
-    if (result.ok) {
-        ui.alert("업데이트를 마쳤습니다", "v" + latest.version + "으로 바꿨습니다. 학생용 주소는 그대로입니다.\n\n" +
-            "· 열려 있는 웹앱 화면은 새로 고침하면 새 버전으로 바뀝니다.\n· 시트 메뉴도 시트를 다시 열면 새 버전으로 바뀝니다.\n" +
-            "· 백업: 드라이브 '" + result.backupName + "'", ui.ButtonSet.OK);
-        return;
-    }
-    if (result.kind === "API_DISABLED" && result.errInfo) {
-        showApiDisabledDialog_(result.errInfo, "update");
-        return;
-    }
-    ui.alert("업데이트하지 못했습니다", result.message + "\n\n직접 바꾸려면 사용 설명서 '새 버전으로 바꾸기'를 따라 주세요." + (latest.guideUrl ? "\n" + latest.guideUrl : ""), ui.ButtonSet.OK);
-}
-
-/**
- * [2026-12-13 2단계] Apps Script API 요청 도우미. JSON 응답을 돌려준다.
- */
-function selfUpdateApi_(method, path, body) {
-    const opts = {
-        method: method,
-        headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
-        muteHttpExceptions: true
-    };
-    if (body !== undefined) {
-        opts.contentType = "application/json";
-        opts.payload = JSON.stringify(body);
-    }
-    const res = UrlFetchApp.fetch("https://script.googleapis.com/v1/projects/" + ScriptApp.getScriptId() + path, opts);
-    let data = null;
-    try { data = JSON.parse(res.getContentText() || "{}"); } catch (e) { data = null; }
-    return { code: res.getResponseCode(), data: data, res: res };
-}
-
-/**
- * [2026-12-13 2단계] 업데이트 본체. 시트 UI 없이 돌아가며 결과 객체를 돌려준다(테스트 가능).
- * savedWebAppUrl: Settings의 Web_App_URL(학생용 주소). 이 주소의 배포를 새 버전으로 바꾼다.
- * 결과: { ok, kind, message, backupName, deploymentId, errInfo }
- */
-function performSelfUpdate_(latest, savedWebAppUrl) {
-    // 1) API를 쓸 수 있는지 + 지금 코드 받기
-    const cur = selfUpdateApi_("get", "/content");
-    if (cur.code !== 200 || !cur.data || !Array.isArray(cur.data.files)) {
-        const errInfo = parseAppsScriptApiError_("코드 읽기(content 조회)", cur.res);
-        const kind = classifyDeployApiError_(errInfo).kind;
-        if (kind === "USER_API_DISABLED" || kind === "GCP_SERVICE_DISABLED" || kind === "SCOPE_INSUFFICIENT") {
-            return { ok: false, kind: "API_DISABLED", errInfo: errInfo, message: "Apps Script API를 쓸 수 없습니다." };
-        }
-        return { ok: false, kind: "API_ERROR", message: "지금 코드를 읽지 못했습니다(" + cur.code + ")." };
-    }
-    const currentFiles = cur.data.files.map(function (f) { return { name: f.name, type: f.type, source: f.source }; });
-    const byName = {};
-    currentFiles.forEach(function (f) { byName[f.name] = f; });
-    for (const key in SELF_UPDATE_FILES_) {
-        const want = SELF_UPDATE_FILES_[key];
-        if (!byName[want.name] || byName[want.name].type !== want.type) {
-            return { ok: false, kind: "STRUCTURE", message: "프로젝트 파일 구성이 달라 자동으로 바꿀 수 없습니다(" + want.name + " 없음)." };
-        }
-    }
-
-    // 1-2) 바꿀 웹앱 배포를 먼저 정한다(못 정하면 아무것도 바꾸지 않고 멈춤)
-    const list = selfUpdateApi_("get", "/deployments");
-    if (list.code !== 200 || !list.data) {
-        return { ok: false, kind: "API_ERROR", message: "배포 목록을 읽지 못했습니다(" + list.code + ")." };
-    }
-    const target = pickWebAppDeployment_(list.data.deployments || [], savedWebAppUrl);
-    if (!target) {
-        return { ok: false, kind: "DEPLOYMENT", message: "학생용 주소의 웹앱 배포를 정하지 못했습니다. Settings 탭의 Web_App_URL이 지금 학생용 주소인지 확인해 주세요. 아무것도 바꾸지 않았습니다." };
-    }
-
-    // 2) 새 파일 내려받기 + 검증
-    const newSource = {};
-    for (let i = 0; i < latest.update.files.length; i++) {
-        const f = latest.update.files[i];
-        let res;
-        try {
-            res = UrlFetchApp.fetch(f.url, { muteHttpExceptions: true, followRedirects: true });
-        } catch (e) {
-            return { ok: false, kind: "DOWNLOAD", message: f.name + "을(를) 내려받지 못했습니다." };
-        }
-        if (res.getResponseCode() !== 200) {
-            return { ok: false, kind: "DOWNLOAD", message: f.name + "을(를) 내려받지 못했습니다(" + res.getResponseCode() + ")." };
-        }
-        const bytes = res.getContent();
-        const hex = bytesToHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes));
-        if (hex !== f.sha256) {
-            return { ok: false, kind: "VERIFY", message: f.name + " 검증값이 맞지 않아 멈췄습니다. 아무것도 바꾸지 않았습니다." };
-        }
-        newSource[f.name] = res.getContentText("UTF-8");
-    }
-    if (newSource["code.js"].indexOf('const APP_VERSION = "' + latest.version + '";') === -1) {
-        return { ok: false, kind: "VERIFY", message: "내려받은 코드의 버전이 v" + latest.version + "이 아니라서 멈췄습니다." };
-    }
-    // 새 권한이 필요한 버전은 자동으로 바꾸지 않는다(교사가 승인하기 전까지 웹앱이 멈출 수 있어서).
-    let newManifest;
-    let curManifest;
-    try {
-        newManifest = JSON.parse(newSource["appsscript.json"]);
-        curManifest = JSON.parse(byName["appsscript"].source);
-    } catch (e) {
-        return { ok: false, kind: "VERIFY", message: "appsscript.json을 읽지 못했습니다." };
-    }
-    const curScopes = curManifest.oauthScopes || [];
-    const added = (newManifest.oauthScopes || []).filter(function (sc) { return curScopes.indexOf(sc) === -1; });
-    if (added.length) {
-        return { ok: false, kind: "NEW_SCOPES", message: "이 버전은 새 권한이 필요해 자동으로 바꾸지 않습니다. 직접 바꾼 뒤 권한을 승인해 주세요." };
-    }
-
-    // 3) 지금 코드 백업(드라이브)
-    const stamp = Utilities.formatDate(new Date(), "Asia/Seoul", "yyyyMMdd-HHmm");
-    const backupName = "MoaFolio_코드백업_v" + APP_VERSION + "_" + stamp + ".json";
-    try {
-        const main = getMainFolder_();
-        const it = main.getFoldersByName("코드 백업");
-        const folder = it.hasNext() ? it.next() : main.createFolder("코드 백업");
-        folder.createFile(Utilities.newBlob(JSON.stringify({ version: APP_VERSION, files: currentFiles }), "application/json", backupName));
-    } catch (e) {
-        return { ok: false, kind: "BACKUP", message: "백업을 만들지 못해 멈췄습니다. 아무것도 바꾸지 않았습니다." };
-    }
-
-    // 4) 코드 교체(다른 파일은 그대로)
-    const nextFiles = currentFiles.map(function (f) {
-        for (const key in SELF_UPDATE_FILES_) {
-            if (SELF_UPDATE_FILES_[key].name === f.name) return { name: f.name, type: f.type, source: newSource[key] };
-        }
-        return f;
-    });
-    const put = selfUpdateApi_("put", "/content", { files: nextFiles });
-    if (put.code !== 200) {
-        return { ok: false, kind: "API_ERROR", message: "코드를 바꾸지 못했습니다(" + put.code + "). 아무것도 바꾸지 않았습니다." };
-    }
-
-    // 5) 새 버전 + 기존 웹앱 배포 갱신. 실패하면 코드를 되돌린다.
-    const rollback = function (why) {
-        const back = selfUpdateApi_("put", "/content", { files: currentFiles });
-        if (back.code === 200) {
-            return { ok: false, kind: "ROLLED_BACK", message: why + " 코드를 원래대로 되돌렸습니다." };
-        }
-        return { ok: false, kind: "ROLLBACK_FAILED", message: why + " 코드를 되돌리지도 못했습니다. 드라이브 '" + backupName + "' 백업으로 직접 되돌려 주세요." };
-    };
-    const ver = selfUpdateApi_("post", "/versions", { description: "MoaFolio v" + latest.version + " 자동 업데이트" });
-    if (ver.code !== 200 || !ver.data || !ver.data.versionNumber) return rollback("새 버전을 만들지 못했습니다.");
-    const upd = selfUpdateApi_("put", "/deployments/" + target.deploymentId, {
-        deploymentConfig: {
-            versionNumber: ver.data.versionNumber,
-            manifestFileName: "appsscript",
-            description: "MoaFolio v" + latest.version
-        }
-    });
-    if (upd.code !== 200) return rollback("웹앱 배포를 새 버전으로 바꾸지 못했습니다.");
-
-    // 다음 교사 화면에서 알림이 다시 뜨지 않게 확인 기록을 비운다.
-    try {
-        const props = PropertiesService.getScriptProperties();
-        props.deleteProperty("UPDATE_CHECK_AT");
-        props.deleteProperty("UPDATE_CHECK_JSON");
-    } catch (e) {}
-    return { ok: true, kind: "OK", backupName: backupName, deploymentId: target.deploymentId };
-}
-
-function readSavedWebAppUrl_() {
-    try { return String(getSettingsWithAuthState_().settings.Web_App_URL || ""); } catch (e) { return ""; }
-}
-
-/**
- * [2026-12-13 2단계] 학생용 주소를 지키려고, 지금 쓰는 웹앱 배포를 고른다.
- * - Settings의 Web_App_URL과 같은 배포가 있으면 그것.
- * - 없을 때 버전이 있는(테스트용 @HEAD가 아닌) 웹앱 배포가 딱 하나면 그것.
- * - 여러 개인데 주소가 맞는 것이 없으면 고르지 않는다(엉뚱한 배포를 바꾸지 않게).
- */
-function pickWebAppDeployment_(deployments, savedWebAppUrl) {
-    const isWeb = function (d) {
-        return d && d.deploymentConfig && d.deploymentConfig.versionNumber &&
-            Array.isArray(d.entryPoints) && d.entryPoints.some(function (ep) { return ep.entryPointType === "WEB_APP"; });
-    };
-    const webs = deployments.filter(isWeb);
-    const m = String(savedWebAppUrl || "").match(/\/macros\/s\/([A-Za-z0-9_-]+)\/exec/);
-    if (m) {
-        const hit = webs.filter(function (d) { return d.deploymentId === m[1]; })[0];
-        if (hit) return hit;
-    }
-    return webs.length === 1 ? webs[0] : null;
-}
-
 function refreshAppDataMenu() {
     // 웹앱(google.script.run)에서 부르면 여기서 막힌다(시트 메뉴 전용).
     requireSheetUi_();
@@ -12306,18 +12040,6 @@ function showWebAppUrlMenu() {
 }
 
 /**
- * 메뉴에서 호출: 테스트 배포 주소(개발용) 확인 모달 표시
- */
-function showTestDeploymentUrlMenu() {
-    const ui = requireSheetUi_();
-    const settings = getAppSettings_();
-    const url = settings.Test_Deployment_URL || "";
-    if (!url) {
-        ui.alert("안내", "테스트 배포 주소가 Settings 시트에 등록되어 있지 않습니다.\n[2단계: 웹앱 배포 안내 (권장)] 또는 고급 자동 배포를 먼저 실행해 주세요.", ui.ButtonSet.OK);
-        return;
-    }
-    showSingleUrlDialog_("테스트 배포 주소 (개발용)", url, "badge-test", "테스트용", "작업 수정 사항이 실시간 반영되는 테스트 링크입니다.\n교사(스프레드시트 소유자) 본인만 로그인 상태에서 접근 가능합니다.");
-}/**
  * 개별 URL 복사용 모달 다이얼로그 헬퍼
  */
 function showSingleUrlDialog_(title, url, badgeClass, badgeText, description) {
