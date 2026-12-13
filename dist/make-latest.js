@@ -5,6 +5,10 @@
  *   node dist/make-latest.js <출력 파일>     (예: node dist/make-latest.js _site/latest.json)
  * 버전은 work/code.js의 APP_VERSION, 날짜·제목·바뀐 점은 CHANGELOG.md 맨 위 절에서 가져온다.
  * 웹앱(code.js)의 getLatestReleaseInfo_가 이 파일을 읽어 교사 화면에 알림을 띄운다.
+ * 확인 주기·중지(원격 조절, v1.3.1 이상 사본에 적용)는 dist/update-check.json에서 가져온다.
+ *   intervalHours: 확인 주기(시간). 사본이 6~168 사이로 자른다.
+ *   enabled: false면 확인을 멈춘다(사본은 7일에 한 번 이 설정만 다시 읽는다).
+ *   stopAtVersion: "X.Y.Z" 이상인 사본은 확인을 멈춘다. 빈 값이면 쓰지 않는다.
  */
 const fs = require("fs");
 const path = require("path");
@@ -40,13 +44,27 @@ for (let i = from >= 0 ? from + 1 : 0; i < section.length; i++) {
 const clean = (t) => t.replace(/<\/?b>/g, "").replace(/\*\*/g, "").replace(/`/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").trim();
 const notes = pick.slice(0, 3).map(clean).map((t) => (Array.from(t).length > 160 ? Array.from(t).slice(0, 159).join("") + "…" : t));
 
+// 원격 조절 설정
+let check = { intervalHours: 24, enabled: true, stopAtVersion: "" };
+const cfgPath = path.join(ROOT, "dist", "update-check.json");
+if (fs.existsSync(cfgPath)) {
+  const c = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+  const h = Number(c.intervalHours);
+  if (!(h >= 6 && h <= 168)) { console.error("update-check.json intervalHours는 6~168 사이여야 합니다: " + c.intervalHours); process.exit(1); }
+  if (typeof c.enabled !== "boolean") { console.error("update-check.json enabled는 true/false여야 합니다."); process.exit(1); }
+  const stop = String(c.stopAtVersion || "");
+  if (stop && !/^\d+\.\d+\.\d+$/.test(stop)) { console.error("update-check.json stopAtVersion은 X.Y.Z 또는 빈 값이어야 합니다."); process.exit(1); }
+  check = { intervalHours: h, enabled: c.enabled, stopAtVersion: stop };
+}
+
 const info = {
   version,
   date,
   title,
   notes,
   releaseUrl: "https://github.com/juzack/MoaFolio/releases/tag/v" + version,
-  guideUrl: "https://github.com/juzack/MoaFolio/blob/main/dist/docs/GUIDE.md#19-새-버전으로-바꾸기"
+  guideUrl: "https://github.com/juzack/MoaFolio/blob/main/dist/docs/GUIDE.md#19-새-버전으로-바꾸기",
+  check
 };
 fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 fs.writeFileSync(out, JSON.stringify(info, null, 2) + "\n", "utf8");

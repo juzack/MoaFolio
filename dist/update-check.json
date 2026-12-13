@@ -1,0 +1,5 @@
+{
+  "intervalHours": 24,
+  "enabled": true,
+  "stopAtVersion": ""
+}

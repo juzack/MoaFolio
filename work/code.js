@@ -4,10 +4,14 @@ const CACHE_GEN_KEY = "DASHBOARD_DATA_GEN";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-11-29-q2-lobby-subtitle";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.3.0";
+const APP_VERSION = "1.3.1";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
-const UPDATE_CHECK_TTL_MS_ = 24 * 60 * 60 * 1000;     // 성공한 확인 결과를 하루(24시간) 재사용. 바꾸려면 이 값만 고친다.
+// [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
+const UPDATE_CHECK_TTL_MS_ = 24 * 60 * 60 * 1000;     // 기본 주기: 하루. latest.json에 check.intervalHours가 없을 때
+const UPDATE_CHECK_MIN_HOURS_ = 6;                    // 원격으로 정할 수 있는 가장 짧은 주기
+const UPDATE_CHECK_MAX_HOURS_ = 7 * 24;               // 가장 긴 주기
+const UPDATE_CHECK_PAUSED_TTL_MS_ = 7 * 24 * 60 * 60 * 1000; // 확인을 멈춘 동안에도 7일에 한 번은 설정만 다시 읽는다(다시 켤 수 있게)
 const UPDATE_CHECK_FAIL_TTL_MS_ = 60 * 60 * 1000;     // 실패하면 1시간 동안 다시 묻지 않음
 const BOARDS_BASE_HEADERS = ["Board_ID", "Board_Name", "Board_Password", "Created_At", "Last_Accessed", "Is_Visible"];
 const TOPICS_BASE_HEADERS = ["Board_ID", "Topic_Name", "Timestamp"];
@@ -6777,6 +6781,17 @@ function sanitizeLatestRelease_(raw) {
         const v = String(u || "").trim();
         return /^https:\/\/(github\.com\/juzack\/MoaFolio|juzack\.github\.io\/MoaFolio)(\/|$)/.test(v) ? v : "";
     };
+    // 원격 조절(v1.3.1~). 값이 없거나 이상하면 기본값을 쓴다.
+    const rc = raw.check && typeof raw.check === "object" ? raw.check : {};
+    let hours = Number(rc.intervalHours);
+    if (!isFinite(hours) || hours <= 0) hours = UPDATE_CHECK_TTL_MS_ / 3600000;
+    hours = Math.min(UPDATE_CHECK_MAX_HOURS_, Math.max(UPDATE_CHECK_MIN_HOURS_, hours));
+    const stopAt = String(rc.stopAtVersion || "").trim();
+    const check = {
+        intervalHours: hours,
+        enabled: rc.enabled !== false,
+        stopAtVersion: /^\d+\.\d+\.\d+$/.test(stopAt) ? stopAt : ""
+    };
     const notes = Array.isArray(raw.notes) ? raw.notes.slice(0, 5).map(function (n) { return String(n || "").slice(0, 200); }).filter(Boolean) : [];
     return {
         version: version,
@@ -6784,8 +6799,21 @@ function sanitizeLatestRelease_(raw) {
         title: String(raw.title || "").slice(0, 100),
         notes: notes,
         releaseUrl: httpsOnly(raw.releaseUrl),
-        guideUrl: httpsOnly(raw.guideUrl)
+        guideUrl: httpsOnly(raw.guideUrl),
+        check: check
     };
+}
+
+/**
+ * [2026-12-13 v1.3.1] 이 사본이 지금 알림 확인을 해야 하는지와, 다음 확인까지의 간격.
+ * - enabled가 false이거나, 이 사본 버전이 stopAtVersion 이상이면 멈춘다(알림 없음, 7일에 한 번 설정만 다시 읽음).
+ */
+function updateCheckPolicy_(info) {
+    if (!info) return { active: false, ttlMs: UPDATE_CHECK_FAIL_TTL_MS_ };
+    const c = info.check || {};
+    const stopped = c.enabled === false || (c.stopAtVersion && compareAppVersions_(APP_VERSION, c.stopAtVersion) >= 0);
+    if (stopped) return { active: false, ttlMs: UPDATE_CHECK_PAUSED_TTL_MS_ };
+    return { active: true, ttlMs: (Number(c.intervalHours) || 24) * 3600000 };
 }
 
 /**
@@ -6799,10 +6827,14 @@ function getLatestReleaseInfo_(force) {
     if (!force) {
         const at = Number(props.getProperty("UPDATE_CHECK_AT") || 0);
         const cached = props.getProperty("UPDATE_CHECK_JSON");
-        const ttl = cached ? UPDATE_CHECK_TTL_MS_ : UPDATE_CHECK_FAIL_TTL_MS_;
+        let cachedInfo = null;
+        if (cached) {
+            try { cachedInfo = sanitizeLatestRelease_(JSON.parse(cached)); } catch (e) { cachedInfo = null; }
+        }
+        // 주기는 지난번에 받은 latest.json의 check 설정을 따른다(실패였으면 1시간).
+        const ttl = updateCheckPolicy_(cachedInfo).ttlMs;
         if (at && now - at < ttl) {
-            if (!cached) return null;
-            try { return sanitizeLatestRelease_(JSON.parse(cached)); } catch (e) { return null; }
+            return cachedInfo;
         }
     }
     let info = null;
@@ -6831,7 +6863,7 @@ function handleCheckAppUpdate_(data) {
         return JSONResponse_(auth.error);
     }
     const latest = getLatestReleaseInfo_(false);
-    if (!latest || compareAppVersions_(latest.version, APP_VERSION) <= 0) {
+    if (!latest || !updateCheckPolicy_(latest).active || compareAppVersions_(latest.version, APP_VERSION) <= 0) {
         return JSONResponse_({ success: true, current: APP_VERSION, hasUpdate: false });
     }
     return JSONResponse_({ success: true, current: APP_VERSION, hasUpdate: true, latest: latest });
@@ -11932,6 +11964,7 @@ function migrateDataFromOldSheet() {
 /**
  * [2026-12-13] 시트 메뉴: 새 버전 확인. 보관값을 쓰지 않고 바로 확인한다.
  * (시트를 열 때 자동 확인은 하지 않는다. onOpen 같은 단순 트리거에서는 외부 요청을 할 수 없다.)
+ * 교사가 직접 누르는 것이므로 latest.json의 check(주기·중지)와 상관없이 늘 확인한다.
  */
 function checkForUpdateMenu() {
     const ui = requireSheetUi_();
