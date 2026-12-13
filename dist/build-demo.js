@@ -25,15 +25,20 @@ function read(rel) {
 function sliceBetween(text, startMarker, endMarker, label) {
   const s = text.indexOf(startMarker);
   const e = text.indexOf(endMarker, s + 1);
-  if (s < 0 || e < 0) throw new Error("local-preview.js 에서 " + label + " 부분을 찾지 못했습니다.");
+  if (s < 0 || e < 0) throw new Error("preview-seed.js 에서 " + label + " 부분을 찾지 못했습니다.");
   return text.slice(s, e);
 }
 
-// ---------- 1. local-preview.js 에서 재사용할 부분 꺼내기 ----------
-const preview = read("tools/local-preview.js");
-const seedBlock = sliceBetween(preview, "const ADMIN_PASSWORD", "const env = createMockGasEnv", "seedSheets");
-const coverBlock = sliceBetween(preview, "function renderMockCoverSvg", "const BANNER", "renderMockCoverSvg");
+// ---------- 1. dist/demo-src/preview-seed.js 에서 체험 데이터 꺼내기 ----------
+const preview = read("dist/demo-src/preview-seed.js");
+const seedBlock = sliceBetween(preview, "const ADMIN_PASSWORD", "function renderMockCoverSvg", "seedSheets");
+const coverBlock = sliceBetween(preview, "function renderMockCoverSvg", "module.exports", "renderMockCoverSvg");
 const publicSetText = sliceBetween(preview, "const PUBLIC_FUNCTIONS", "]);", "PUBLIC_FUNCTIONS");
+// 잘라 낸 체험 데이터가 제대로 된 코드인지 빌드 때 바로 확인한다(잘못 자르면 브라우저에서야 오류가 난다).
+try {
+  const sheets = new Function(seedBlock + "\n" + coverBlock + "\nreturn seedSheets();")();
+  if (!sheets || !sheets.Boards) throw new Error("seedSheets() 결과에 Boards가 없습니다.");
+} catch (e) { throw new Error("preview-seed.js 에서 잘라 낸 체험 데이터가 올바르지 않습니다: " + e.message); }
 const publicFunctions = (publicSetText.match(/"([A-Za-z_]+)"/g) || []).map((s) => s.slice(1, -1));
 // 웹앱에서 부를 수 있는 함수만 남긴다(관리자 메뉴·시트 트리거 제외).
 const WEBAPP_ALLOWED = new Set(["doGet", "doPost", "processClientRequest", "include"]);
@@ -433,7 +438,7 @@ function renderIndex() {
 }
 
 function buildRuntime() {
-  const SRC = { code: read("work/code.js"), mock: read("tests/gas-mock.js") };
+  const SRC = { code: read("work/code.js"), mock: read("dist/demo-src/gas-mock.js") };
   let runtime = pageRuntime.toString()
     .replace("/*__SEED_BLOCK__*/", seedBlock)
     .replace("/*__COVER_BLOCK__*/", coverBlock);

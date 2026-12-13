@@ -4,7 +4,7 @@ name: 안내 페이지 배포
 on:
   push:
     branches: [main]
-    paths: ['dist/guide/**', 'dist/docs/images/**', 'dist/build-demo.js', 'work/**', 'tests/gas-mock.js', 'tools/local-preview.js', '.github/workflows/pages.yml']
+    paths: ['dist/guide/**', 'dist/docs/images/**', 'dist/build-demo.js', 'work/*.js', 'work/*.html', 'work/*.json', 'dist/demo-src/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
