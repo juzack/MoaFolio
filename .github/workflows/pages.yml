@@ -1,10 +1,10 @@
-# docs/index.html(안내 페이지)을 GitHub Pages로 공개한다.
+# dist/guide(안내 페이지)를 GitHub Pages로 공개한다.
 # 저장소 Settings → Pages → Source를 "GitHub Actions"로 바꾼 뒤 main에 push하면 배포된다.
 name: 안내 페이지 배포
 on:
   push:
     branches: [main]
-    paths: ['docs/index.html', 'docs/images/**', '.github/workflows/pages.yml']
+    paths: ['dist/guide/**', 'dist/docs/images/**', 'dist/build-demo.js', 'code.js', 'Index.html', 'JavaScript.html', 'Stylesheet.html', 'tests/gas-mock.js', 'tools/local-preview.js', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,8 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
-      # 안내 페이지와 그림만 올린다(README·사용 설명서와 같은 docs/images를 함께 씀)
-      - run: mkdir -p _site && cp docs/index.html _site/ && cp -r docs/images _site/images
+      # 안내 페이지와 그림을 올린다(README·사용 설명서와 같은 dist/docs/images를 함께 씀)
+      - run: mkdir -p _site && cp -r dist/guide/. _site/ && cp -r dist/docs/images _site/images
+      # 체험판: 실제 프로그램(code.js·화면 파일)을 가짜 Apps Script 위에서 브라우저로 돌린다. 프로그램을 고치면 체험판도 같은 코드로 다시 배포된다
+      - run: node dist/build-demo.js . _site/demo
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

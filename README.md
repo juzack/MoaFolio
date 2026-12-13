@@ -6,11 +6,11 @@
 
 학생 작품을 갤러리처럼 모아 보여 주는 학급용 디지털 포트폴리오입니다. 구글 시트 하나와 내 구글 드라이브만으로 동작하며, 별도 서버나 유료 서비스가 필요 없습니다.
 
-[![MoaFolio 안내 페이지 — 눌러서 열기](docs/images/guide-preview.jpg)](https://juzack.github.io/MoaFolio/)
+[![MoaFolio 안내 페이지 — 눌러서 열기](dist/docs/images/guide-preview.jpg)](https://juzack.github.io/MoaFolio/)
 
 <b>[📖 안내 페이지 열기](https://juzack.github.io/MoaFolio/)</b> · 그림을 누르면 처음 설정, 첫 수업까지의 실제 화면, 데이터 주권 안내를 볼 수 있습니다.
 
-<b>[사본 만들기](https://docs.google.com/spreadsheets/d/1ycFAnYjYjQ70QcZjQY0D54zXgEMBd8odvYNYQfZRFts/copy)</b> · <b>[사용 설명서](docs/GUIDE.md)</b>
+<b>[사본 만들기](https://docs.google.com/spreadsheets/d/1ycFAnYjYjQ70QcZjQY0D54zXgEMBd8odvYNYQfZRFts/copy)</b> · <b>[사용 설명서](dist/docs/GUIDE.md)</b>
 
 ## 무엇을 할 수 있나요
 
@@ -24,7 +24,7 @@
 
 | 담벼락 보기 | 발표 모드 |
 |---|---|
-| <img src="docs/images/feature-board-masonry.jpg" alt="담벼락 보기"> | <img src="docs/images/feature-present-mode.jpg" alt="발표 모드"> |
+| <img src="dist/docs/images/feature-board-masonry.jpg" alt="담벼락 보기"> | <img src="dist/docs/images/feature-present-mode.jpg" alt="발표 모드"> |
 
 ## 데이터 주권: 학급 기록의 주인은 선생님
 
@@ -54,40 +54,40 @@
 
 <b>① "승인 필요" → [확인]</b> (배포 때는 <b>[액세스 승인]</b>)
 
-<img src="docs/images/setup-03-auth-required.jpg" width="420" alt="승인 필요">
+<img src="dist/docs/images/setup-03-auth-required.jpg" width="420" alt="승인 필요">
 
 <b>② "Google에서 인증하지 않은 앱" → 밑줄 링크 MoaFolio(안전하지 않음) 앱으로 이동</b> (링크가 안 보이면 먼저 <b>고급</b>)
 
-<img src="docs/images/setup-04-auth-unverified.jpg" width="380" alt="인증하지 않은 앱">
+<img src="dist/docs/images/setup-04-auth-unverified.jpg" width="380" alt="인증하지 않은 앱">
 
 <b>③ "MoaFolio 서비스로 로그인" → [계속]</b>
 
-<img src="docs/images/setup-05-auth-signin.jpg" width="380" alt="서비스로 로그인">
+<img src="dist/docs/images/setup-05-auth-signin.jpg" width="380" alt="서비스로 로그인">
 
 <b>④ 모두 선택 → 맨 아래 [계속]</b>
 
-<img src="docs/images/setup-06-auth-consent-1.jpg" width="380" alt="모두 선택"> <img src="docs/images/setup-07-auth-consent-2.jpg" width="380" alt="계속">
+<img src="dist/docs/images/setup-06-auth-consent-1.jpg" width="380" alt="모두 선택"> <img src="dist/docs/images/setup-07-auth-consent-2.jpg" width="380" alt="계속">
 
 화면이 영어로 나오면 <b>Go to MoaFolio (unsafe)</b> → <b>Continue</b> → <b>Select all</b> → <b>Continue</b> 순서입니다.
 
 </details>
 
-배포 단계마다 그림이 있는 자세한 안내는 [사용 설명서 1부](docs/GUIDE.md#1부-처음-설정-한-번만)에 있습니다.
+배포 단계마다 그림이 있는 자세한 안내는 [사용 설명서 1부](dist/docs/GUIDE.md#1부-처음-설정-한-번만)에 있습니다.
 
 ## 설정을 마친 뒤: 첫 수업까지
 
 | 순서 | 할 일 | 자세히 |
 |---|---|---|
-| 1 | 웹앱 오른쪽 위 <b>[교사 로그인]</b> → 관리자 비밀번호 | [5장](docs/GUIDE.md#5-교사-로그인) |
-| 2 | <b>새 프로젝트 만들기</b> 카드 → 이름 적고 [프로젝트 생성] | [6장](docs/GUIDE.md#6-새-프로젝트-만들기) |
-| 3 | 프로젝트를 열고 <b>[첫 모둠 만들기]</b>로 모둠(칸) 만들기 | [7장](docs/GUIDE.md#7-모둠섹션-만들기) |
-| 4 | <b>교사 메뉴 → 환경 설정</b>에서 학생 참여 방식(가입 없이 / 가입) 정하기 | [8장](docs/GUIDE.md#8-학생-참여-방식-정하기) |
-| 5 | 프로젝트의 <b>공유</b> 버튼 → QR 코드나 주소를 학생에게 | [9장](docs/GUIDE.md#9-학생에게-주소-나눠-주기) |
-| 6 | 학생은 모둠 아래 <b>[작품 추가하기]</b>로 작품 올리기 | [11장](docs/GUIDE.md#11-학생이-작품-올리기) |
+| 1 | 웹앱 오른쪽 위 <b>[교사 로그인]</b> → 관리자 비밀번호 | [5장](dist/docs/GUIDE.md#5-교사-로그인) |
+| 2 | <b>새 프로젝트 만들기</b> 카드 → 이름 적고 [프로젝트 생성] | [6장](dist/docs/GUIDE.md#6-새-프로젝트-만들기) |
+| 3 | 프로젝트를 열고 <b>[첫 모둠 만들기]</b>로 모둠(칸) 만들기 | [7장](dist/docs/GUIDE.md#7-모둠섹션-만들기) |
+| 4 | <b>교사 메뉴 → 환경 설정</b>에서 학생 참여 방식(가입 없이 / 가입) 정하기 | [8장](dist/docs/GUIDE.md#8-학생-참여-방식-정하기) |
+| 5 | 프로젝트의 <b>공유</b> 버튼 → QR 코드나 주소를 학생에게 | [9장](dist/docs/GUIDE.md#9-학생에게-주소-나눠-주기) |
+| 6 | 학생은 모둠 아래 <b>[작품 추가하기]</b>로 작품 올리기 | [11장](dist/docs/GUIDE.md#11-학생이-작품-올리기) |
 
-<img src="docs/images/use-04-new-project.jpg" width="49%" alt="새 프로젝트 만들기"> <img src="docs/images/use-09-new-post.jpg" width="49%" alt="새 작품 전시하기">
+<img src="dist/docs/images/use-04-new-project.jpg" width="49%" alt="새 프로젝트 만들기"> <img src="dist/docs/images/use-09-new-post.jpg" width="49%" alt="새 작품 전시하기">
 
-승인 후 게시, 발표 모드, 포트폴리오 PDF, 휴지통, 프로젝트 복제 같은 기능은 [사용 설명서](docs/GUIDE.md)에 그림과 함께 정리했습니다.
+승인 후 게시, 발표 모드, 포트폴리오 PDF, 휴지통, 프로젝트 복제 같은 기능은 [사용 설명서](dist/docs/GUIDE.md)에 그림과 함께 정리했습니다.
 
 ## 권한은 왜 필요한가요?
 

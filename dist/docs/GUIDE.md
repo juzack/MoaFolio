@@ -89,7 +89,7 @@
 
 <img src="images/setup-06-auth-consent-1.jpg" width="420" alt="모두 선택"> <img src="images/setup-07-auth-consent-2.jpg" width="420" alt="계속">
 
-권한마다 왜 필요한지는 [README의 권한 표](../README.md#권한은-왜-필요한가요)에 있습니다.
+권한마다 왜 필요한지는 [README의 권한 표](../../README.md#권한은-왜-필요한가요)에 있습니다.
 
 <b>⑤ 관리자 비밀번호 입력</b>
 
@@ -406,7 +406,7 @@
 
 ## 19. 새 버전으로 바꾸기
 
-이미 쓰고 있는 사본은 자동으로 바뀌지 않습니다. 버전마다 바뀐 점과 옮기는 방법은 [CHANGELOG.md](../CHANGELOG.md)에 있습니다.
+이미 쓰고 있는 사본은 자동으로 바뀌지 않습니다. 버전마다 바뀐 점과 옮기는 방법은 [CHANGELOG.md](../../CHANGELOG.md)에 있습니다.
 
 코드를 바꾼 뒤에는 편집기에서 <b>[배포] → [배포 관리] → 연필 → 버전 "새 버전" → [배포]</b>로 올립니다. 그러면 학생용 주소가 그대로 유지됩니다. [새 배포]를 다시 만들면 주소가 바뀌니 주의하세요.
 
@@ -414,7 +414,7 @@
 
 - 오류 제보·질문은 [Issues](https://github.com/juzack/MoaFolio/issues)에 남겨 주세요(학생 개인정보는 적지 마세요).
 - 새 버전 알림은 저장소의 <b>Watch → Custom → Releases</b>로 받을 수 있습니다.
-- 이메일 문의 주소는 [README](../README.md#문의와-업데이트)에 있습니다.
+- 이메일 문의 주소는 [README](../../README.md#문의와-업데이트)에 있습니다.
 
 ---
 

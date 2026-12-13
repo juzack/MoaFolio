@@ -37,6 +37,10 @@ h2{font-size:clamp(26px,3.4vw,34px);font-weight:900}
 .hero .kicker{font-size:clamp(19px,2.3vw,24px);font-weight:700;margin:18px 0 0}
 .hero p{color:#c9cdd6;font-size:17px;margin:14px 0 0}
 .cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+.cta.rows{flex-direction:column;align-items:flex-start}
+.cta-row{display:flex;flex-wrap:wrap;gap:10px}
+.btn.try{background:#fff1b8;color:#1d2433;border-color:#fff1b8}
+.btn.try:hover{background:#ffe58a;border-color:#ffe58a}
 .btn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 20px;border-radius:12px;font-weight:700;text-decoration:none;border:2px solid transparent}
 .btn.main{background:var(--blue);color:#fff}
 .btn.main:hover{background:var(--blueDeep)}
@@ -166,11 +170,15 @@ h2{font-size:clamp(26px,3.4vw,34px);font-weight:900}
       <div class="brand"><div class="logo" aria-hidden="true">M</div><h1>MoaFolio</h1></div>
       <p class="kicker">학생 작품을 갤러리처럼 모으는<br>학급 디지털 포트폴리오</p>
       <p>구글 시트 사본 하나로 시작합니다. 학생은 주소나 QR로 들어와 작품을 올리고, 선생님은 모둠별로 모아 보고 발표하고 PDF로 남깁니다. 모든 기록은 <b style="color:#fff">선생님 구글 드라이브 안에만</b> 저장됩니다.</p>
-      <div class="cta">
-        <a class="btn main" href="https://docs.google.com/spreadsheets/d/1ycFAnYjYjQ70QcZjQY0D54zXgEMBd8odvYNYQfZRFts/copy">사본 만들기</a>
-        <a class="btn sub" href="https://github.com/juzack/MoaFolio/blob/main/docs/GUIDE.md">사용 설명서</a>
-        <a class="btn sub" href="#data">데이터는 어디에?</a>
-        <a class="btn sub" href="https://github.com/juzack/MoaFolio">GitHub</a>
+      <div class="cta rows">
+        <div class="cta-row">
+          <a class="btn main" href="https://docs.google.com/spreadsheets/d/1ycFAnYjYjQ70QcZjQY0D54zXgEMBd8odvYNYQfZRFts/copy">내 드라이브에 사본 만들기</a>
+          <a class="btn try" href="demo/">설치 없이 체험해 보기</a>
+        </div>
+        <div class="cta-row">
+          <a class="btn sub" href="#data">데이터는 어디에?</a>
+          <a class="btn sub" href="https://github.com/juzack/MoaFolio/blob/main/dist/docs/GUIDE.md">사용 설명서</a>
+        </div>
       </div>
       <div class="facts">
         <span><b>무료</b>별도 서버 없음</span>
@@ -291,7 +299,7 @@ h2{font-size:clamp(26px,3.4vw,34px);font-weight:900}
       <figcaption></figcaption>
       <img src="images/use-03-lobby-teacher-menu.jpg" width="1280" height="800" alt="">
     </figure>
-    <p style="margin-top:18px">승인 후 게시, 학생 일괄 등록, 포트폴리오 PDF, 휴지통, 프로젝트 복제까지 모든 기능은 <a href="https://github.com/juzack/MoaFolio/blob/main/docs/GUIDE.md"><b>사용 설명서</b></a>에 그림과 함께 정리했습니다.</p>
+    <p style="margin-top:18px">승인 후 게시, 학생 일괄 등록, 포트폴리오 PDF, 휴지통, 프로젝트 복제까지 모든 기능은 <a href="https://github.com/juzack/MoaFolio/blob/main/dist/docs/GUIDE.md"><b>사용 설명서</b></a>에 그림과 함께 정리했습니다.</p>
   </div>
 </section>
 
@@ -328,8 +336,9 @@ h2{font-size:clamp(26px,3.4vw,34px);font-weight:900}
   <div class="wrap">
     <h2>지금 시작해 보세요</h2>
     <div class="cta">
-      <a class="btn main" href="https://docs.google.com/spreadsheets/d/1ycFAnYjYjQ70QcZjQY0D54zXgEMBd8odvYNYQfZRFts/copy">사본 만들기</a>
-      <a class="btn sub" href="https://github.com/juzack/MoaFolio/blob/main/docs/GUIDE.md">사용 설명서</a>
+      <a class="btn main" href="https://docs.google.com/spreadsheets/d/1ycFAnYjYjQ70QcZjQY0D54zXgEMBd8odvYNYQfZRFts/copy">내 드라이브에 사본 만들기</a>
+      <a class="btn try" href="demo/">설치 없이 체험해 보기</a>
+      <a class="btn sub" href="https://github.com/juzack/MoaFolio/blob/main/dist/docs/GUIDE.md">사용 설명서</a>
     </div>
     <small>MoaFolio · MIT 라이선스 · <a class="plain" href="https://github.com/juzack/MoaFolio">GitHub 저장소</a> · <a class="plain" href="mailto:juzack@jbedu.kr">juzack@jbedu.kr</a></small>
   </div>
