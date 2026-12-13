@@ -348,7 +348,13 @@ const TRIAL_BAR = `
 <style id="moa-trial-style">
   :root { --moa-trial-bar-h: 42px; }
   .top-header { top: var(--moa-trial-bar-h, 42px) !important; }
-  #boardContainer { padding-top: calc(var(--board-header-h, 68px) + var(--moa-trial-bar-h, 42px)) !important; }
+  /* 칸반: 체험판 띠는 문서 흐름 안에 자리를 차지하므로 보드 위 여백은 앱 그대로(머리글 높이) 둔다 */
+  /* 담벼락·타임라인에서는 앱이 보드 영역을 화면에 고정(top = 머리글 높이)하므로 체험판 띠 높이만큼 더 내린다 */
+  html body #boardContainer:has(.masonry),
+  html body #boardContainer:has(.timeline) {
+    top: calc(var(--board-header-h, 68px) + var(--moa-trial-bar-h, 42px)) !important;
+    height: calc(100vh - var(--board-header-h, 68px) - var(--moa-trial-bar-h, 42px)) !important;
+  }
 </style>
 <div id="moaTrialBar" role="region" aria-label="체험판 안내" style="position:sticky;top:0;z-index:2147483000;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:7px 14px;background:#1f2937;color:#fff;font:600 13px/1.4 'Noto Sans KR',system-ui,sans-serif">
   <a href="../" style="color:#fff;text-decoration:none;border:1px solid #6b7280;border-radius:999px;padding:4px 12px">← 안내 페이지</a>
