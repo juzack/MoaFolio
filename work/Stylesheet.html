@@ -7002,6 +7002,41 @@
       transition: opacity 0.25s ease, transform 0.25s ease;
     }
 
+    /* [2026-12-13] 새 버전 알림(교사 전용). 오른쪽 아래 작은 카드로 띄워 화면 머리글·보드를 가리지 않는다. */
+    .app-update-notice {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 9000;
+      width: min(340px, calc(100vw - 32px));
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 14px 16px;
+      background: var(--surface-container-lowest);
+      color: var(--on-surface);
+      border: 1px solid var(--outline-variant);
+      border-radius: 12px;
+      box-shadow: var(--hover-shadow);
+      font-family: var(--font-sans);
+    }
+    .app-update-title { font-size: 0.95rem; font-weight: 700; }
+    .app-update-sub { font-size: 0.82rem; color: var(--on-surface-variant); }
+    .app-update-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+    .app-update-link { font-size: 0.85rem; font-weight: 700; color: var(--primary); text-decoration: underline; }
+    .app-update-close {
+      margin-left: auto;
+      font: inherit;
+      font-size: 0.85rem;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--outline-variant);
+      background: transparent;
+      color: var(--on-surface-variant);
+      cursor: pointer;
+    }
+    .app-update-close:hover { color: var(--on-surface); border-color: var(--outline); }
+
     .app-toast-notice .toast-icon {
       display: inline-flex;
       align-items: center;

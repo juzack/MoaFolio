@@ -4,7 +4,7 @@ name: 안내 페이지 배포
 on:
   push:
     branches: [main]
-    paths: ['dist/guide/**', 'dist/docs/images/**', 'dist/build-demo.js', 'work/*.js', 'work/*.html', 'work/*.json', 'dist/demo-src/**', '.github/workflows/pages.yml']
+    paths: ['dist/guide/**', 'dist/docs/images/**', 'dist/build-demo.js', 'dist/make-latest.js', 'CHANGELOG.md', 'work/*.js', 'work/*.html', 'work/*.json', 'dist/demo-src/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,8 @@ jobs:
       - run: mkdir -p _site && cp -r dist/guide/. _site/ && cp -r dist/docs/images _site/images
       # 체험판: 실제 프로그램(code.js·화면 파일)을 가짜 Apps Script 위에서 브라우저로 돌린다. 프로그램을 고치면 체험판도 같은 코드로 다시 배포된다
       - run: node dist/build-demo.js . _site/demo
+      # 새 버전 알림: 웹앱이 읽는 최신 버전 정보(package.json·CHANGELOG 맨 위 절에서 만든다)
+      - run: node dist/make-latest.js _site/latest.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

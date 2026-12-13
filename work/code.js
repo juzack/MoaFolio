@@ -3,6 +3,12 @@ const CACHE_GEN_KEY = "DASHBOARD_DATA_GEN";
 // [2026-11-28] 스키마 정리를 요청마다 돌리지 않기 위한 버전 표식.
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-11-29-q2-lobby-subtitle";
+// [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
+const APP_VERSION = "1.3.0";
+// [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
+const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
+const UPDATE_CHECK_TTL_MS_ = 24 * 60 * 60 * 1000;     // 성공한 확인 결과를 하루(24시간) 재사용. 바꾸려면 이 값만 고친다.
+const UPDATE_CHECK_FAIL_TTL_MS_ = 60 * 60 * 1000;     // 실패하면 1시간 동안 다시 묻지 않음
 const BOARDS_BASE_HEADERS = ["Board_ID", "Board_Name", "Board_Password", "Created_At", "Last_Accessed", "Is_Visible"];
 const TOPICS_BASE_HEADERS = ["Board_ID", "Topic_Name", "Timestamp"];
 const POSTS_BASE_HEADERS = ["Board_ID", "Post_ID", "Topic", "Name", "Content", "File_ID", "File_MimeType", "Timestamp", "Author_ID", "Author_Name", "Sort_Order"];
@@ -3760,6 +3766,8 @@ const ACTION_HANDLERS_ = {
     purgeTrash: handlePurgeTrash_,
     emptyTrash: handleEmptyTrash_,
     checkVersion: handleCheckVersion_,
+    // [2026-12-13] 새 버전 알림(교사 전용)
+    checkAppUpdate: handleCheckAppUpdate_,
     // [2026-11-27] M4 반응·고정·카드색·승인·주제숨김·보드정책
     updateBoardPolicy: handleUpdateBoardPolicy_,
     toggleReaction: handleToggleReaction_,
@@ -6744,6 +6752,91 @@ function handleVerifyViewPassword_(data) {
  * 시트를 읽지 않고 CacheService의 버전 값(VER_LOBBY, VER_BOARD_<id>)과 M2a 메타/세션 게이트만 사용한다.
  * PropertiesService를 호출하지 않는다.
  */
+/**
+ * [2026-12-13] 버전 문자열 비교. "1.10.0" > "1.9.2". 앞의 v는 무시한다.
+ * a가 크면 1, 같으면 0, 작으면 -1.
+ */
+function compareAppVersions_(a, b) {
+    const pa = String(a || "").replace(/^v/i, "").split(".").map(function (x) { return parseInt(x, 10) || 0; });
+    const pb = String(b || "").replace(/^v/i, "").split(".").map(function (x) { return parseInt(x, 10) || 0; });
+    for (let i = 0; i < Math.max(pa.length, pb.length, 3); i++) {
+        const x = pa[i] || 0, y = pb[i] || 0;
+        if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+}
+
+/**
+ * [2026-12-13] latest.json 내용을 화면에 보낼 모양으로 거른다(알 수 없는 값·긴 글은 버림).
+ */
+function sanitizeLatestRelease_(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const version = String(raw.version || "").trim();
+    if (!/^\d+\.\d+\.\d+$/.test(version)) return null;
+    const httpsOnly = function (u) {
+        const v = String(u || "").trim();
+        return /^https:\/\/(github\.com\/juzack\/MoaFolio|juzack\.github\.io\/MoaFolio)(\/|$)/.test(v) ? v : "";
+    };
+    const notes = Array.isArray(raw.notes) ? raw.notes.slice(0, 5).map(function (n) { return String(n || "").slice(0, 200); }).filter(Boolean) : [];
+    return {
+        version: version,
+        date: String(raw.date || "").slice(0, 20),
+        title: String(raw.title || "").slice(0, 100),
+        notes: notes,
+        releaseUrl: httpsOnly(raw.releaseUrl),
+        guideUrl: httpsOnly(raw.guideUrl)
+    };
+}
+
+/**
+ * [2026-12-13] 최신 버전 정보를 가져온다. 결과는 스크립트 속성에 하루(실패는 1시간) 보관한다.
+ * 수업 중 요청마다 외부에 묻지 않으려는 것. force면 보관값을 무시하고 바로 묻는다.
+ * 실패해도 예외를 던지지 않고 null을 돌려준다(알림을 띄우지 않을 뿐).
+ */
+function getLatestReleaseInfo_(force) {
+    const props = PropertiesService.getScriptProperties();
+    const now = Date.now();
+    if (!force) {
+        const at = Number(props.getProperty("UPDATE_CHECK_AT") || 0);
+        const cached = props.getProperty("UPDATE_CHECK_JSON");
+        const ttl = cached ? UPDATE_CHECK_TTL_MS_ : UPDATE_CHECK_FAIL_TTL_MS_;
+        if (at && now - at < ttl) {
+            if (!cached) return null;
+            try { return sanitizeLatestRelease_(JSON.parse(cached)); } catch (e) { return null; }
+        }
+    }
+    let info = null;
+    try {
+        const res = UrlFetchApp.fetch(UPDATE_INFO_URL_, { muteHttpExceptions: true, followRedirects: true });
+        if (res.getResponseCode() === 200) {
+            info = sanitizeLatestRelease_(JSON.parse(res.getContentText()));
+        }
+    } catch (e) {
+        console.warn("새 버전 확인 실패: " + e);
+        info = null;
+    }
+    try {
+        props.setProperty("UPDATE_CHECK_JSON", info ? JSON.stringify(info) : "");
+        props.setProperty("UPDATE_CHECK_AT", String(now));
+    } catch (e) { /* 보관 실패는 무시 */ }
+    return info;
+}
+
+/**
+ * [2026-12-13] 교사 화면의 새 버전 알림용. 교사(관리자)만 부를 수 있다.
+ */
+function handleCheckAppUpdate_(data) {
+    const auth = requireAdminOrForbidden_(data && data.session);
+    if (!auth.ok) {
+        return JSONResponse_(auth.error);
+    }
+    const latest = getLatestReleaseInfo_(false);
+    if (!latest || compareAppVersions_(latest.version, APP_VERSION) <= 0) {
+        return JSONResponse_({ success: true, current: APP_VERSION, hasUpdate: false });
+    }
+    return JSONResponse_({ success: true, current: APP_VERSION, hasUpdate: true, latest: latest });
+}
+
 function handleCheckVersion_(data) {
     const auth = resolveWriteSession_(data && data.session);
     if (!auth.ok) {
@@ -10091,6 +10184,8 @@ function onOpen() {
           .addItem("고급: 자동 배포 (Apps Script API 필요)", "runAutoDeploymentFlow")
           .addItem("고급: 테스트 배포 주소", "showTestDeploymentUrlMenu")
           .addItem("데이터 마이그레이션", "migrateDataFromOldSheet")
+          .addSeparator()
+          .addItem("새 버전 확인", "checkForUpdateMenu")
           .addToUi();
 
         const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -11834,6 +11929,33 @@ function migrateDataFromOldSheet() {
  * 시트 메뉴: 시트를 직접 고친 뒤(행 삭제 등 onEdit가 없는 변경 포함) 앱 화면에 바로 반영되게 모든 캐시를 비운다.
  * 데이터는 바꾸지 않는다.
  */
+/**
+ * [2026-12-13] 시트 메뉴: 새 버전 확인. 보관값을 쓰지 않고 바로 확인한다.
+ * (시트를 열 때 자동 확인은 하지 않는다. onOpen 같은 단순 트리거에서는 외부 요청을 할 수 없다.)
+ */
+function checkForUpdateMenu() {
+    const ui = requireSheetUi_();
+    const latest = getLatestReleaseInfo_(true);
+    if (!latest) {
+        ui.alert("새 버전 확인", "지금은 최신 버전 정보를 가져오지 못했습니다. 잠시 뒤 다시 시도해 주세요.\n\n지금 버전: v" + APP_VERSION, ui.ButtonSet.OK);
+        return;
+    }
+    if (compareAppVersions_(latest.version, APP_VERSION) <= 0) {
+        ui.alert("새 버전 확인", "지금 최신 버전(v" + APP_VERSION + ")을 쓰고 있습니다.", ui.ButtonSet.OK);
+        return;
+    }
+    const lines = [
+        "새 버전 v" + latest.version + (latest.date ? " (" + latest.date + ")" : "") + "이 나왔습니다. 지금 버전: v" + APP_VERSION,
+        ""
+    ];
+    if (latest.title) lines.push(latest.title);
+    latest.notes.forEach(function (n) { lines.push("· " + n); });
+    lines.push("");
+    lines.push("바꾸는 방법: " + (latest.guideUrl || latest.releaseUrl || "GitHub 저장소의 사용 설명서 '새 버전으로 바꾸기'"));
+    if (latest.releaseUrl) lines.push("바뀐 점 전체: " + latest.releaseUrl);
+    ui.alert("새 버전이 있습니다", lines.join("\n"), ui.ButtonSet.OK);
+}
+
 function refreshAppDataMenu() {
     // 웹앱(google.script.run)에서 부르면 여기서 막힌다(시트 메뉴 전용).
     requireSheetUi_();

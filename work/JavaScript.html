@@ -1445,6 +1445,8 @@
         }
         loadData(true, snapshotShown);
         startSmartPolling();
+        // [2026-12-13] 교사로 들어와 있으면 새 버전이 있는지 한 번 확인한다(학생·손님은 하지 않음).
+        if (isTeacherMode) setTimeout(maybeCheckAppUpdate, 4000);
       });
       
       // 오프라인 대기열 처리 리스너 등록
@@ -9211,7 +9213,80 @@
       return result;
     }
 
+    // [2026-12-13] 새 버전 알림(교사 전용). 페이지마다 한 번만 서버에 묻고, 서버는 결과를 하루 보관한다.
+    // 닫으면 그 버전은 이 브라우저에서 다시 띄우지 않는다. 실패하면 아무것도 띄우지 않는다.
+    const APP_UPDATE_DISMISS_KEY = 'moafolio_update_dismissed';
+    let appUpdateChecked = false;
+
+    async function maybeCheckAppUpdate() {
+      if (appUpdateChecked || !isTeacherMode) return;
+      appUpdateChecked = true;
+      let res;
+      try {
+        res = await sendGASRequest({ action: 'checkAppUpdate' });
+      } catch (e) {
+        return;
+      }
+      if (!res || !res.success || !res.hasUpdate || !res.latest) return;
+      if (!isTeacherMode) return;
+      if (safeStorageGet(localStorage, APP_UPDATE_DISMISS_KEY) === res.latest.version) return;
+      showAppUpdateNotice(res.current, res.latest);
+    }
+
+    function hideAppUpdateNotice() {
+      const el = document.getElementById('appUpdateNotice');
+      if (el) el.remove();
+    }
+
+    function showAppUpdateNotice(current, latest) {
+      hideAppUpdateNotice();
+      const box = document.createElement('aside');
+      box.id = 'appUpdateNotice';
+      box.className = 'app-update-notice';
+      box.setAttribute('role', 'status');
+      box.setAttribute('aria-label', '새 버전 알림');
+
+      const title = document.createElement('strong');
+      title.className = 'app-update-title';
+      title.textContent = '새 버전 v' + latest.version + '이 나왔습니다';
+      const sub = document.createElement('span');
+      sub.className = 'app-update-sub';
+      sub.textContent = '지금 v' + current + (latest.title ? ' · ' + latest.title : '');
+      box.append(title, sub);
+
+      const actions = document.createElement('div');
+      actions.className = 'app-update-actions';
+      const addLink = (href, label) => {
+        if (!href) return;
+        const a = document.createElement('a');
+        a.href = href;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.className = 'app-update-link';
+        a.textContent = label;
+        actions.appendChild(a);
+      };
+      addLink(latest.releaseUrl, '바뀐 점 보기');
+      addLink(latest.guideUrl, '바꾸는 방법');
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'app-update-close';
+      close.textContent = '닫기';
+      close.addEventListener('click', () => {
+        safeStorageSet(localStorage, APP_UPDATE_DISMISS_KEY, latest.version);
+        hideAppUpdateNotice();
+      });
+      actions.appendChild(close);
+      box.appendChild(actions);
+      document.body.appendChild(box);
+    }
+
     function refreshIdentityUI() {
+      if (isTeacherMode) {
+        maybeCheckAppUpdate();
+      } else {
+        hideAppUpdateNotice();
+      }
       updateTeacherAuthUI();
       renderStudentAuthBar();
       applyEffectiveTheme();
