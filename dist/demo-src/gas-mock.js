@@ -527,6 +527,14 @@ function createMockGasEnv(options) {
   const Utilities = {
     DigestAlgorithm: { SHA_256: "SHA_256" },
     Charset: { UTF_8: "UTF_8" },
+    // 날짜 서식(yyyy MM dd HH mm만). 시간대는 Asia/Seoul(+9)만 지원한다.
+    formatDate(date, tz, pattern) {
+      const d = new Date(date.getTime() + (tz === "Asia/Seoul" ? 9 * 3600000 : 0));
+      const p2 = (n) => String(n).padStart(2, "0");
+      return String(pattern)
+        .replace("yyyy", d.getUTCFullYear()).replace("MM", p2(d.getUTCMonth() + 1)).replace("dd", p2(d.getUTCDate()))
+        .replace("HH", p2(d.getUTCHours())).replace("mm", p2(d.getUTCMinutes()));
+    },
     getUuid() {
       return crypto.randomUUID();
     },

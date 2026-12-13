@@ -9,6 +9,7 @@
  *   intervalHours: 확인 주기(시간). 사본이 6~168 사이로 자른다.
  *   enabled: false면 확인을 멈춘다(사본은 7일에 한 번 이 설정만 다시 읽는다).
  *   stopAtVersion: "X.Y.Z" 이상인 사본은 확인을 멈춘다. 빈 값이면 쓰지 않는다.
+ * update.files: 자동 업데이트(시트 메뉴 "새 버전으로 업데이트")가 내려받을 파일 5개의 주소와 sha256.
  */
 const fs = require("fs");
 const path = require("path");
@@ -57,6 +58,18 @@ if (fs.existsSync(cfgPath)) {
   check = { intervalHours: h, enabled: c.enabled, stopAtVersion: stop };
 }
 
+// 자동 업데이트(2단계)용 파일 목록. 주소는 그 버전 태그의 공개 저장소 원본, sha256은 파일 바이트 그대로.
+// Pages 배포는 공개 저장소(LF)에서 돌므로, 여기서 잰 값이 raw.githubusercontent.com이 주는 파일과 같다.
+const crypto = require("crypto");
+const UPDATE_FILES = ["code.js", "Index.html", "JavaScript.html", "Stylesheet.html", "appsscript.json"];
+const update = {
+  files: UPDATE_FILES.map((name) => ({
+    name,
+    url: "https://raw.githubusercontent.com/juzack/MoaFolio/v" + version + "/work/" + name,
+    sha256: crypto.createHash("sha256").update(fs.readFileSync(path.join(ROOT, "work", name))).digest("hex")
+  }))
+};
+
 const info = {
   version,
   date,
@@ -64,7 +77,8 @@ const info = {
   notes,
   releaseUrl: "https://github.com/juzack/MoaFolio/releases/tag/v" + version,
   guideUrl: "https://github.com/juzack/MoaFolio/blob/main/dist/docs/GUIDE.md#19-새-버전으로-바꾸기",
-  check
+  check,
+  update
 };
 fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 fs.writeFileSync(out, JSON.stringify(info, null, 2) + "\n", "utf8");
