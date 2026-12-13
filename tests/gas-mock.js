@@ -882,7 +882,7 @@ function createMockGasEnv(options) {
     decodeURIComponent
   };
 
-  const codePath = path.resolve(__dirname, "..", "code.js");
+  const codePath = path.resolve(__dirname, "..", "work", "code.js");
   const source = fs.readFileSync(codePath, "utf8");
   const context = vm.createContext(sandbox);
   vm.runInContext(source, context, { filename: "code.js" });

@@ -7,7 +7,7 @@
  * 결과: <출력 폴더>/index.html, <출력 폴더>/trial-runtime.js
  *
  * 구조
- *  - Index.html 을 tools/local-preview.js 의 renderIndex 와 같은 규칙으로 조립한다.
+ *  - work/Index.html 을 tools/local-preview.js 의 renderIndex 와 같은 규칙으로 조립한다.
  *  - tests/gas-mock.js 와 code.js 를 문자열로 심고, 방문자 브라우저의 숨은 iframe 안에서 실행한다.
  *    (fs → 심은 문자열, vm → iframe window + eval, crypto → 동기 SHA-256/HMAC, Buffer → Uint8Array)
  *  - google.script.run 은 같은 탭의 가짜 환경 함수를 setTimeout 으로 비동기 호출하고 결과를 JSON 으로 복사한다.
@@ -411,9 +411,9 @@ const TRIAL_BAR_SCRIPT = `<script id="moa-trial-bar">
 
 // ---------- 5. 조립 ----------
 function renderIndex() {
-  let html = read("Index.html");
+  let html = read("work/Index.html");
   let includes = 0;
-  html = html.replace(/<\?!=\s*include\('([A-Za-z]+)'\);?\s*\?>/g, (_, name) => { includes++; return read(name + ".html"); });
+  html = html.replace(/<\?!=\s*include\('([A-Za-z]+)'\);?\s*\?>/g, (_, name) => { includes++; return read("work/" + name + ".html"); });
   html = html.replace(/<\?=\s*gasUrl\s*\?>/g, "");
   html = html.replace(/<\?=\s*requestedBoardId\s*\?>/g, "");
   if (includes < 2) throw new Error("include 스크립틀릿을 찾지 못했습니다.");
@@ -433,7 +433,7 @@ function renderIndex() {
 }
 
 function buildRuntime() {
-  const SRC = { code: read("code.js"), mock: read("tests/gas-mock.js") };
+  const SRC = { code: read("work/code.js"), mock: read("tests/gas-mock.js") };
   let runtime = pageRuntime.toString()
     .replace("/*__SEED_BLOCK__*/", seedBlock)
     .replace("/*__COVER_BLOCK__*/", coverBlock);

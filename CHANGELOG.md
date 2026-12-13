@@ -1,5 +1,16 @@
 # 바뀐 내용 (CHANGELOG)
 
+## v1.2.5 — 2026-12-13 · 프로그램 원본을 work/ 폴더로
+
+프로그램 변경 없음(웹앱 바닥글의 버전 표시만 v1.2.5).
+
+### 바뀐 것
+- 앱 원본 5개(`code.js`, `Index.html`, `JavaScript.html`, `Stylesheet.html`, `appsscript.json`)를 `work/` 폴더로 옮김. NextClass와 같은 폴더 구조(`work/` 원본, `dist/` 공개 문서·안내 페이지·체험판).
+- clasp를 쓰는 경우 `.clasp.json`의 `rootDir`를 `work`로 둠. 저장소에서 예전 주소(`code.js` 등)로 연 링크는 `work/` 아래로 바뀜.
+
+### 이미 쓰던 시트를 새 버전으로
+- 바꿀 것이 없습니다. 그대로 쓰세요.
+
 ## v1.2.4 — 2026-12-13 · 설치 없이 체험해 보기
 
 프로그램 변경 없음(웹앱 바닥글의 버전 표시만 v1.2.4).

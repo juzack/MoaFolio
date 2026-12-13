@@ -122,12 +122,13 @@
 
 | 파일 | 내용 |
 |---|---|
-| `code.js` | 서버 코드 (Apps Script 편집기에서는 `code.gs`) |
-| `Index.html`, `JavaScript.html`, `Stylesheet.html` | 웹앱 화면 |
-| `appsscript.json` | 앱 설정 |
-| `docs/` | 사용 설명서, 안내 페이지, 화면 그림 |
+| `work/code.js` | 서버 코드 (Apps Script 편집기에서는 `code.gs`) |
+| `work/Index.html`, `work/JavaScript.html`, `work/Stylesheet.html` | 웹앱 화면 |
+| `work/appsscript.json` | 앱 설정 |
+| `dist/docs/` | 사용 설명서와 화면 그림 |
+| `dist/guide/` | 안내 페이지와 체험판 |
 
-사본 만들기 대신 직접 설치하려면 새 구글 시트에서 <b>확장 프로그램 → Apps Script</b>를 열고, 위 파일을 같은 이름으로 만들어 붙여넣습니다(`code.js`는 `code.gs`, HTML 파일은 확장자 없이 `Index`, `JavaScript`, `Stylesheet`). [clasp](https://github.com/google/clasp)를 쓰면 `clasp push`로 올릴 수 있습니다.
+사본 만들기 대신 직접 설치하려면 새 구글 시트에서 <b>확장 프로그램 → Apps Script</b>를 열고, `work/` 폴더의 위 파일을 같은 이름으로 만들어 붙여넣습니다(`code.js`는 `code.gs`, HTML 파일은 확장자 없이 `Index`, `JavaScript`, `Stylesheet`). [clasp](https://github.com/google/clasp)를 쓰면 `work/`를 `rootDir`로 두고 `clasp push`로 올릴 수 있습니다.
 
 ## 라이선스
 

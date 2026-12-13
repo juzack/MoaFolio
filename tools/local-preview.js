@@ -133,7 +133,7 @@ const env = createMockGasEnv({ sheets: seedSheets(), serviceUrl: `http://${HOST}
 try { env.props.setProperty("FOLDER_ID", "local-preview-folder"); } catch (e) { /* 선택 */ }
 
 function readFile(name) {
-  return fs.readFileSync(path.join(ROOT, name), "utf8");
+  return fs.readFileSync(path.join(ROOT, "work", name), "utf8");
 }
 
 /** 브라우저용 google.script.run 대체: 호출을 /rpc로 보낸다. */
