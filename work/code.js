@@ -4,7 +4,7 @@ const CACHE_GEN_KEY = "DASHBOARD_DATA_GEN";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-11-29-q2-lobby-subtitle";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.4.0";
+const APP_VERSION = "1.4.1";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -10635,7 +10635,14 @@ function proceedWithDeployment_(scriptId, headers) {
  * Apps Script API 오류 원인별 안내 모달 다이얼로그를 표시한다.
  * 서버 문자열은 모두 escapeHtml_로 이스케이프하며, 접이식 '원본 오류' 영역을 포함한다.
  */
-function showApiDisabledDialog_(errInfo) {
+/**
+ * context: "deploy"(고급: 자동 배포, 기본) 또는 "update"(새 버전으로 업데이트). 다시 실행할 메뉴 이름과 아래 버튼이 달라진다.
+ */
+function showApiDisabledDialog_(errInfo, context) {
+    const isUpdate = context === "update";
+    const retryMenu = isUpdate
+        ? "<strong>[MoaFolio] → 새 버전으로 업데이트</strong>"
+        : "<strong>[MoaFolio] → 고급: 자동 배포 (Apps Script API 필요)</strong>";
     const info = errInfo || {
         stepLabel: "API 활성화 확인(versions 조회)",
         httpCode: 403,
@@ -10651,30 +10658,24 @@ function showApiDisabledDialog_(errInfo) {
     let descriptionHtml = "";
     let stepsHtml = "";
 
-    if (diagnosis.kind === "USER_API_DISABLED") {
-        headingText = "Apps Script API 사용자 설정 필요";
-        modalTitle = "설정 필요";
-        descriptionHtml = "MoaFolio 웹앱을 자동으로 배포하려면 사용자의 Google 계정에서 <strong>Apps Script API</strong>를 활성화해야 합니다.";
-        stepsHtml = `
-          <ol>
-            <li>아래 링크를 열어 <strong>Google Apps Script API</strong>를 <strong>사용(ON)</strong>으로 변경합니다.<br>
-              <a class="link-btn" href="https://script.google.com/home/usersettings" target="_blank" rel="noopener noreferrer">Apps Script 설정 바로가기</a>
-            </li>
-            <li><strong>다중 계정 확인</strong>: 브라우저에 여러 Google 계정이 로그인되어 있으면 설정 주소의 <code>/u/0/</code>, <code>/u/1/</code> 계정이 이 시트를 연 계정과 다를 수 있습니다. 우측 상단 프로필이 이 스프레드시트를 연 <strong>같은 계정</strong>인지 확인해 주세요.</li>
-            <li>설정을 켠 직후에는 반영까지 <strong>몇 분 정도 걸릴 수 있습니다</strong>. 잠시 후 이 창을 닫고 <strong>[MoaFolio] -&gt; [웹앱 자동 배포 및 설정]</strong>을 다시 실행해 주세요.</li>
-          </ol>`;
-    } else if (diagnosis.kind === "GCP_SERVICE_DISABLED") {
-        headingText = "연결된 GCP 프로젝트에서 API 사용 설정 필요";
-        modalTitle = "GCP API 설정 필요";
-        descriptionHtml = "이 스크립트에 연결된 Google Cloud(GCP) 프로젝트에서 <strong>Apps Script API</strong>가 비활성화되어 있습니다.";
-        const consoleLinkBlock = diagnosis.consoleUrl
-            ? `<br><a class="link-btn" href="${escapeHrefUrl_(diagnosis.consoleUrl)}" target="_blank" rel="noopener noreferrer">Google Cloud 콘솔에서 API 사용 설정</a>`
+    if (diagnosis.kind === "USER_API_DISABLED" || diagnosis.kind === "GCP_SERVICE_DISABLED") {
+        // MoaFolio 사본은 Apps Script 기본 프로젝트를 쓰므로, 두 오류 모두 개인 설정(usersettings)을 켜면 해결된다.
+        // (Google 오류문에 Cloud 콘솔 주소가 들어 있어도 기본 프로젝트에서는 그 화면에서 켤 수 없다.)
+        headingText = "Apps Script API 설정을 켜 주세요";
+        modalTitle = isUpdate ? "업데이트: 설정 필요" : "설정 필요";
+        descriptionHtml = (isUpdate ? "메뉴로 새 버전을 받으려면" : "웹앱을 자동으로 배포하려면") +
+            " 이 시트를 만든 Google 계정에서 <strong>Google Apps Script API</strong>를 한 번 켜야 합니다. 아무것도 바꾸지 않았습니다.";
+        const consoleNote = (diagnosis.kind === "GCP_SERVICE_DISABLED" && diagnosis.consoleUrl)
+            ? `<li>그래도 같은 창이 뜨면 <a href="${escapeHrefUrl_(diagnosis.consoleUrl)}" target="_blank" rel="noopener noreferrer">Cloud 콘솔</a>에서도 켜 봅니다(Cloud 프로젝트를 직접 연결한 경우만).</li>`
             : "";
         stepsHtml = `
           <ol>
-            <li>이 스크립트에 연결된 GCP 프로젝트에서 <strong>Apps Script API</strong>를 <strong>사용</strong>으로 설정해 주세요.${consoleLinkBlock}</li>
-            <li>콘솔 링크가 보이지 않으면 Google Cloud 콘솔의 <strong>API 및 서비스 -&gt; 라이브러리</strong>에서 <code>Apps Script API</code>를 검색해 사용 설정합니다.</li>
-            <li>사용 설정 후 반영까지 몇 분 걸릴 수 있습니다. 잠시 뒤 <strong>[MoaFolio] -&gt; [웹앱 자동 배포 및 설정]</strong>을 다시 실행해 주세요.</li>
+            <li>아래 버튼으로 Apps Script 설정을 열고, <strong>Google Apps Script API</strong>를 눌러 스위치를 <strong>사용</strong>으로 켭니다.<br>
+              <a class="link-btn" href="https://script.google.com/home/usersettings" target="_blank" rel="noopener noreferrer">Apps Script 설정 열기</a>
+            </li>
+            <li>브라우저에 Google 계정이 여러 개 로그인되어 있으면, 설정 화면 오른쪽 위 프로필이 <strong>이 시트를 연 계정</strong>과 같은지 확인해 주세요.</li>
+            <li>켠 뒤 반영까지 몇 분 걸릴 수 있습니다. 이 창을 닫고 잠시 뒤 ${retryMenu}을 다시 눌러 주세요.</li>
+            ${consoleNote}
           </ol>`;
     } else if (diagnosis.kind === "SCOPE_INSUFFICIENT") {
         headingText = "권한 범위(OAuth Scope) 재승인 필요";
@@ -10684,11 +10685,11 @@ function showApiDisabledDialog_(errInfo) {
           <ol>
             <li>시트 상단 <strong>확장 프로그램 -&gt; Apps Script</strong>를 열고, 프로젝트 설정에서 <strong>편집기에 appsscript.json 매니페스트 파일 표시</strong>를 켭니다.</li>
             <li><code>appsscript.json</code>의 <code>oauthScopes</code>에 <code>https://www.googleapis.com/auth/script.projects</code>와 <code>https://www.googleapis.com/auth/script.deployments</code>가 들어 있는지 확인합니다.</li>
-            <li>Apps Script 편집기 상단에서 아무 함수나(예: <code>onOpen</code>) 한 번 실행해 Google 권한 승인 창을 다시 완료한 뒤, 시트로 돌아와 자동 배포를 다시 실행해 주세요.</li>
+            <li>Apps Script 편집기 상단에서 아무 함수나(예: <code>onOpen</code>) 한 번 실행해 Google 권한 승인 창을 다시 완료한 뒤, 시트로 돌아와 ${retryMenu}을 다시 실행해 주세요.</li>
           </ol>`;
     } else {
         headingText = "Apps Script API 호출 실패";
-        modalTitle = "자동 배포 오류";
+        modalTitle = isUpdate ? "업데이트 오류" : "자동 배포 오류";
         descriptionHtml = "<strong>" + escapeHtml_(info.stepLabel) + "</strong> 단계에서 오류가 발생했습니다 (HTTP " + escapeHtml_(info.httpCode) + ").";
         stepsHtml = `<p class="plain-msg">${escapeHtml_(info.errorMessage || info.rawBody || "알 수 없는 오류")}</p>`;
     }
@@ -10824,6 +10825,11 @@ function showApiDisabledDialog_(errInfo) {
         .btn-guided:hover {
           background-color: #1557b0;
         }
+        a.btn-guided {
+          display: inline-flex;
+          align-items: center;
+          text-decoration: none;
+        }
         .btn-guided:disabled {
           opacity: 0.65;
           cursor: default;
@@ -10857,7 +10863,9 @@ function showApiDisabledDialog_(errInfo) {
         </details>
         <div class="footer">
           <button type="button" id="btnCloseDeployDialog" class="btn-close">닫기</button>
-          <button type="button" id="btnSwitchGuidedDeploy" class="btn-guided">안내형 배포로 진행</button>
+          ${isUpdate
+            ? '<a class="btn-guided" href="https://github.com/juzack/MoaFolio/blob/main/dist/docs/GUIDE.md#19-새-버전으로-바꾸기" target="_blank" rel="noopener noreferrer">직접 바꾸는 방법 보기</a>'
+            : '<button type="button" id="btnSwitchGuidedDeploy" class="btn-guided">안내형 배포로 진행</button>'}
         </div>
       </div>
       <script>
@@ -10884,7 +10892,7 @@ function showApiDisabledDialog_(errInfo) {
     
     const htmlOutput = HtmlService.createHtmlOutput(htmlContent)
         .setWidth(540)
-        .setHeight(450)
+        .setHeight(500)
         .setTitle(headingText);
         
     SpreadsheetApp.getUi().showModalDialog(htmlOutput, modalTitle);
@@ -12076,7 +12084,7 @@ function runSelfUpdateMenu() {
         return;
     }
     if (result.kind === "API_DISABLED" && result.errInfo) {
-        showApiDisabledDialog_(result.errInfo);
+        showApiDisabledDialog_(result.errInfo, "update");
         return;
     }
     ui.alert("업데이트하지 못했습니다", result.message + "\n\n직접 바꾸려면 사용 설명서 '새 버전으로 바꾸기'를 따라 주세요." + (latest.guideUrl ? "\n" + latest.guideUrl : ""), ui.ButtonSet.OK);
