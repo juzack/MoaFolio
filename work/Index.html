@@ -315,7 +315,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.5.1</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.5.2</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -393,7 +393,7 @@
   </div>
 
   <div class="modal-overlay" id="postModal">
-    <div class="modal-content" style="max-width: 650px;">
+    <div class="modal-content modal-form-post modal-form-wide">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="postModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
         <h2 class="display-font">새 작품 전시하기</h2>
@@ -409,6 +409,8 @@
           style="background: var(--primary-soft); color: var(--primary); padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: 0.95rem; display: inline-block;"></span>
       </div>
 
+      <div class="modal-form-grid">
+      <div class="modal-form-col">
       <label class="input-label" style="margin-top: 0;">작성자 이름</label>
       <input type="text" id="postAuthor" maxlength="30" placeholder="본인의 이름을 적어주세요" required style="margin-bottom: 10px;">
 
@@ -423,6 +425,8 @@
         <div id="postLinkPreviewContent" class="link-preview-content" aria-live="polite"></div>
         <button type="button" class="link-preview-clear" data-action="clear-post-link">링크 지우기</button>
       </div>
+      </div>
+      <div class="modal-form-col">
       <label class="input-label">미디어 업로드</label>
       <div class="file-upload-zone" id="fileUploadZone">
         <div class="file-icon-wrapper"><span class="ui-icon" data-icon="upload"></span></div>
@@ -442,6 +446,8 @@
           accept="image/*,application/pdf,audio/*,video/*,text/plain,.doc,.docx,.docm,.dotx,.xls,.xlsx,.xlsm,.xlsb,.xltx,.ppt,.pptx,.pptm,.potx,.hwp,.hwpx,.zip"
           required>
       </div>
+      </div>
+      </div>
       <div class="modal-actions">
         <button class="cancel-btn" data-action="close-modal" data-modal="postModal">취소</button>
         <button class="submit-btn" data-action="submit-post" style="margin: 0;">게시하기</button>
@@ -457,13 +463,15 @@
   </div>
 
   <div class="modal-overlay" id="editModal">
-    <div class="modal-content" style="max-width: 650px;">
+    <div class="modal-content modal-form-post modal-form-wide">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="editModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
         <h2 class="display-font">작품 정보 수정</h2>
         <p>등록된 작품의 제목과 설명을 수정할 수 있습니다.</p>
       </div>
       <input type="hidden" id="editPostId">
+      <div class="modal-form-grid">
+      <div class="modal-form-col">
       <label class="input-label" style="margin-top: 0;">작품 제목</label>
       <input type="text" id="editPostName" maxlength="100" placeholder="작품 제목을 입력하세요" required>
       <label class="input-label">작품 내용 및 설명</label>
@@ -475,6 +483,8 @@
         <div id="editLinkPreviewContent" class="link-preview-content" aria-live="polite"></div>
         <button type="button" class="link-preview-clear" data-action="clear-edit-link">링크 지우기</button>
       </div>
+      </div>
+      <div class="modal-form-col">
       <label class="input-label" for="editPostFile">미디어 파일</label>
       <div class="edit-attachment-field">
         <p id="editFileStatus" class="edit-file-status" role="status" aria-live="polite"></p>
@@ -490,6 +500,8 @@
           <button type="button" class="cancel-btn" id="keepEditFileButton" data-action="keep-edit-file"
             hidden>제거 취소</button>
         </div>
+      </div>
+      </div>
       </div>
       <div class="modal-actions"><button class="cancel-btn" data-action="close-modal" data-modal="editModal">취소</button><button
           class="submit-btn" data-action="submit-edit-post" style="margin: 0;">수정 내역 저장</button></div>
@@ -526,7 +538,7 @@
   </div>
 
   <div class="modal-overlay" id="settingsModal">
-    <div class="modal-content modal-admin-wide">
+    <div class="modal-content modal-admin-wide modal-form-wide">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="settingsModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
         <h2 class="display-font">시스템 환경설정</h2>
@@ -539,6 +551,8 @@
           <span>시트 메뉴 [MoaFolio] &gt; 1단계: 관리자 비밀번호 정하기에서 바꿔 주세요.</span>
         </div>
       </div>
+      <div class="modal-form-grid">
+      <div class="modal-form-col">
       <section class="settings-group" aria-labelledby="settingsLobbyHeaderTitle">
         <h3 id="settingsLobbyHeaderTitle" class="settings-group-title">로비 머리글</h3>
         <p class="settings-group-desc">로비 맨 위에 보이는 제목과 부제목입니다. 학생과 손님에게도 똑같이 보입니다.</p>
@@ -554,6 +568,8 @@
       <div class="password-setting-status" id="viewPasswordStatus">현재 설정 여부 확인 중</div>
       <input type="password" id="settingViewPw" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)" style="margin-bottom: 15px;">
       
+      </div>
+      <div class="modal-form-col">
       <!-- 학생 회원가입 허용 설정 추가 -->
       <label class="input-label settings-row"
         style="display: flex; align-items: center; justify-content: space-between; background: var(--surface-container); padding: 15px; border-radius: 12px; margin-top: 10px; margin-bottom: 10px;">
@@ -620,6 +636,8 @@
           <option value="TRUE">잠금 (읽기 전용)</option>
         </select>
       </label>
+      </div>
+      </div>
       <div class="modal-actions" style="margin-top: 25px;">
         <button class="cancel-btn" data-action="close-modal" data-modal="settingsModal">닫기</button>
         <button class="submit-btn" data-action="save-settings" style="margin: 0; padding: 12px 24px; border-radius: 9999px;">설정 저장</button>
@@ -711,7 +729,7 @@
 
   <!-- 프로젝트 설정 수정 모달 -->
   <div class="modal-overlay" id="editBoardModal" data-close-on-backdrop>
-    <div class="modal-content modal-admin-wide" style="padding: 2.2rem; border-radius: 20px;">
+    <div class="modal-content modal-admin-wide modal-form-wide" style="padding: 2.2rem; border-radius: 20px;">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="editBoardModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text" style="margin-bottom: 20px;">
         <h2 class="display-font" style="font-size: 1.6rem; font-weight: 800;">프로젝트 설정 수정</h2>
@@ -719,6 +737,8 @@
       </div>
       <input type="hidden" id="editBoardId">
       
+      <div class="modal-form-grid">
+      <div class="modal-form-col">
       <label class="input-label" style="margin-top: 0;">프로젝트 이름</label>
       <input type="text" id="editBoardNameInput" placeholder="예) 6학년 2반 디자인 전시회" required style="margin-bottom: 12px; font-size: 0.95rem; padding: 12px;">
 
@@ -753,6 +773,8 @@
         </div>
       </section>
 
+      </div>
+      <div class="modal-form-col">
       <section id="boardCoverSection" class="board-cover-section" aria-labelledby="boardCoverHeading">
         <h3 id="boardCoverHeading">대표 이미지</h3>
         <p class="board-cover-hint">로비 프로젝트 카드 위 띠에 보여 줄 이미지를 고릅니다. 사진이 없으면 테마 색 띠가 보입니다.</p>
@@ -811,6 +833,8 @@
         </button>
       </section>
 
+      </div>
+      </div>
       <div class="modal-actions" style="margin: 0; justify-content: flex-end; gap: 8px;">
         <button class="cancel-btn" data-action="close-modal" data-modal="editBoardModal" style="padding: 12px 24px; border-radius: 10px;">취소</button>
         <button class="submit-btn" data-action="submit-edit-board" style="margin: 0; padding: 12px 24px; border-radius: 10px; background: var(--primary);">설정 저장</button>

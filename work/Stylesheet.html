@@ -166,6 +166,12 @@
       --shadow-modal: 0 0 0 1px #dadde3, 0 20px 44px rgba(17, 19, 24, 0.14);
       --shadow-glass-modal: 0 0 0 1px #dadde3, 0 16px 36px rgba(17, 19, 24, 0.16);
       --shadow-toast: 0 10px 28px rgba(17, 19, 24, 0.22);
+      /* 업로드 알림 카드(오른쪽 아래): 배경과 짝을 이루는 글자색. 테마마다 직접 정한다 */
+      --mini-toast-title: #ffffff;
+      --mini-toast-status: #c4c9d4;
+      --mini-toast-accent: #8fa3ff;
+      --mini-toast-track: rgba(255, 255, 255, 0.22);
+      --mini-toast-border: rgba(255, 255, 255, 0.08);
       --shadow-elevated-sm: 0 0 0 1px #dadde3, 0 4px 12px rgba(17, 19, 24, 0.08);
       --shadow-elevated-md: 0 0 0 1px #dadde3, 0 8px 20px rgba(17, 19, 24, 0.12);
       --shadow-chip: 0 0 0 1px #dadde3;
@@ -433,6 +439,11 @@
       --shadow-modal: 0 20px 40px rgba(0, 0, 0, 0.1);
       --shadow-glass-modal: 0 8px 32px 0 rgba(0, 0, 0, 0.15);
       --shadow-toast: 0 10px 30px rgba(0, 0, 0, 0.08);
+      --mini-toast-title: #191c21;
+      --mini-toast-status: #414751;
+      --mini-toast-accent: #005da7;
+      --mini-toast-track: #e1e2e9;
+      --mini-toast-border: rgba(255, 255, 255, 0.4);
       --shadow-elevated-sm: 0 4px 15px rgba(0, 0, 0, 0.1);
       --shadow-elevated-md: 0 4px 12px rgba(0, 0, 0, 0.15);
       --shadow-chip: 0 2px 4px rgba(0, 0, 0, 0.05);
@@ -583,6 +594,11 @@
       --shadow-modal: 0 0 0 1px rgba(125, 227, 255, 0.2), 0 22px 48px rgba(0, 0, 0, 0.55);
       --shadow-glass-modal: 0 0 0 1px rgba(125, 227, 255, 0.2), 0 18px 40px rgba(0, 0, 0, 0.5);
       --shadow-toast: 0 12px 30px rgba(0, 0, 0, 0.45);
+      --mini-toast-title: #e8ecf7;
+      --mini-toast-status: #9aa6c2;
+      --mini-toast-accent: #7de3ff;
+      --mini-toast-track: #2d3b60;
+      --mini-toast-border: rgba(125, 227, 255, 0.12);
       --shadow-elevated-sm: 0 0 0 1px rgba(125, 227, 255, 0.16), 0 6px 16px rgba(0, 0, 0, 0.35);
       --shadow-elevated-md: 0 0 0 1px rgba(125, 227, 255, 0.2), 0 10px 24px rgba(0, 0, 0, 0.4);
       --shadow-chip: 0 0 0 1px rgba(125, 227, 255, 0.18);
@@ -768,6 +784,12 @@
       --shadow-modal: 6px 6px 0 #1b1b1f;
       --shadow-glass-modal: 6px 6px 0 #1b1b1f;
       --shadow-toast: 4px 4px 0 #1b1b1f;
+      --surface-glass-toast: #ffffff;
+      --mini-toast-title: #1b1b1f;
+      --mini-toast-status: #5e5a52;
+      --mini-toast-accent: #5a3bff;
+      --mini-toast-track: #d6c7ad;
+      --mini-toast-border: #1b1b1f;
       --shadow-elevated-sm: 3px 3px 0 #1b1b1f;
       --shadow-elevated-md: 4px 4px 0 #1b1b1f;
       --shadow-chip: 2px 2px 0 #1b1b1f;
@@ -3799,7 +3821,7 @@
       animation: mini-slide-in 0.3s cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
       transition: all 0.3s ease;
       box-sizing: border-box;
-      border: 1px solid var(--border-glass-soft);
+      border: 1px solid var(--mini-toast-border);
     }
     
     .mini-upload-info {
@@ -3813,7 +3835,7 @@
     .mini-upload-title {
       font-size: 0.88rem;
       font-weight: 700;
-      color: var(--on-surface);
+      color: var(--mini-toast-title);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -3823,7 +3845,7 @@
     .mini-upload-status {
       font-size: 0.78rem;
       font-weight: 500;
-      color: var(--on-surface-variant);
+      color: var(--mini-toast-status);
       font-family: 'Inter', sans-serif;
     }
     
@@ -3836,13 +3858,13 @@
     
     .mini-progress-bg {
       fill: none;
-      stroke: var(--surface-container-highest);
+      stroke: var(--mini-toast-track);
       stroke-width: 3.5;
     }
     
     .mini-progress-bar {
       fill: none;
-      stroke: var(--primary);
+      stroke: var(--mini-toast-accent);
       stroke-width: 3.5;
       stroke-linecap: round;
       stroke-dasharray: 88;
@@ -3858,7 +3880,7 @@
       justify-content: center;
       font-size: 0.72rem;
       font-weight: 800;
-      color: var(--primary);
+      color: var(--mini-toast-accent);
       position: absolute;
       font-family: 'Plus Jakarta Sans', sans-serif;
     }
@@ -4163,6 +4185,72 @@
       box-sizing: border-box;
       width: min(720px, calc(100vw - 32px));
       max-width: 720px;
+    }
+
+    /* [v1.5.2] 입력이 많은 팝업(글 작성·작품 수정·환경설정·프로젝트 편집):
+       좁은 화면은 한 칸, 넓은 화면(1024px 이상)은 폭을 넓히고 두 칸으로 놓아 세로 길이를 줄인다. */
+    .modal-content.modal-form-post {
+      max-width: 650px;
+    }
+
+    .modal-form-grid,
+    .modal-form-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    @media (min-width: 1024px) {
+      .modal-content.modal-form-wide,
+      .modal-content.modal-admin-wide.modal-form-wide {
+        width: min(960px, calc(100vw - 48px));
+        max-width: 960px;
+      }
+
+      .modal-content.modal-form-post.modal-form-wide {
+        width: min(920px, calc(100vw - 48px));
+        max-width: 920px;
+      }
+
+      .modal-form-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+        column-gap: 32px;
+        align-items: start;
+      }
+
+      /* 오른쪽 칸 맨 위 제목은 왼쪽 칸 첫 줄과 높이를 맞춘다 */
+      .modal-form-col > .input-label:first-child,
+      .modal-form-col > section:first-child,
+      .modal-form-col > .settings-row:first-of-type {
+        margin-top: 0;
+      }
+
+      /* 오른쪽 칸 맨 위 묶음은 위 구분선과 여백을 없앤다(프로젝트 편집의 대표 이미지) */
+      .modal-form-col > section:first-child {
+        border-top: 0;
+        padding-top: 0;
+        margin-top: 0;
+      }
+
+      #postModal .modal-form-col .file-upload-zone {
+        min-height: 320px;
+      }
+
+      /* 환경설정 오른쪽 칸: 칸이 좁아 설명이 한 글자씩 꺾이지 않게, 설명 위·선택 상자 아래로 */
+      .modal-form-col > .settings-row {
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .modal-form-col > .settings-row > div {
+        flex: 1 1 100%;
+      }
+
+      .modal-form-col > .settings-row > select {
+        flex: 1 1 100%;
+        width: 100%;
+      }
     }
 
     .settings-warning {
