@@ -1,10 +1,14 @@
 // [2026-09-14] 캐시 세대 표식. clearCache_()마다 바뀐다. (LOBBY_<gen>, BOARD_<gen>_<boardId>)
 const CACHE_GEN_KEY = "DASHBOARD_DATA_GEN";
+const BOARD_DATA_GEN_PREFIX = "BOARD_DATA_GEN_";
+const BOARD_CACHE_CHUNK_CHARS = 28000;
+const BOARD_CACHE_MAX_CHUNKS = 8;
+const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // [2026-11-28] 스키마 정리를 요청마다 돌리지 않기 위한 버전 표식.
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.6.0";
+const APP_VERSION = "1.6.1";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -58,7 +62,7 @@ const BOARD_COVER_COLUMNS = ["Board_Cover", "Board_Cover_File_IDs"];
 const BOARD_JOIN_COLUMNS = ["Join_Key_Required", "Join_Key"];
 const JOIN_GEN_CACHE_PREFIX = "AUTH_JOIN_GEN_";
 const JOIN_GEN_EPOCH_PREFIX = "AUTH_EPOCH_JOIN_GEN_";
-const JOIN_KEY_MIN_LEN = 32;
+const JOIN_KEY_MIN_LEN = 22;
 const ALLOWED_COVER_IMAGE_MIMES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const BOARD_COVER_PHOTOS_MAX = 30;
 const POST_M4_COLUMNS = ["Is_Pinned", "Pinned_At", "Card_Color", "Approval"];
@@ -597,7 +601,7 @@ function readBoardsMeta_() {
     const boards = allBoards.filter(function (b) { return isRowActive_(b.Status); });
     const jsonString = JSON.stringify({ epoch: epochBefore, boards: boards });
     if (cache.get(BOARDS_META_EPOCH_KEY) === epochBefore) {
-        putCacheIfUnderLimit_(cache, BOARDS_META_CACHE_KEY, jsonString, BOARDS_META_CACHE_TTL_SEC);
+        putCacheIfUnderLimit_(cache, BOARDS_META_CACHE_KEY, jsonString, jitteredMetaTtl_(BOARDS_META_CACHE_TTL_SEC));
     }
     return boards;
 }
@@ -628,14 +632,41 @@ function extractBoardPolicy_(boardRow) {
     };
 }
 
+function jitteredMetaTtl_(baseSec) {
+    const base = Math.max(10, Number(baseSec) || 60);
+    return Math.max(10, base - Math.floor(Math.random() * 10));
+}
+
 function generateJoinKey_() {
-    return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, "");
+    const hex = Utilities.getUuid().replace(/-/g, "");
+    const bytes = [];
+    for (let i = 0; i < hex.length; i += 2) {
+        const b = parseInt(hex.substring(i, i + 2), 16);
+        bytes.push(b > 127 ? b - 256 : b);
+    }
+    if (typeof Utilities.base64EncodeWebSafe === "function") {
+        return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, "");
+    }
+    // base64EncodeWebSafe가 없는 환경용 UUID 기반 122비트 무작위 base64url 인코딩 폴백
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let out = "";
+    for (let i = 0; i < bytes.length; i += 3) {
+        const b0 = bytes[i] & 0xff;
+        const b1 = i + 1 < bytes.length ? (bytes[i + 1] & 0xff) : 0;
+        const b2 = i + 2 < bytes.length ? (bytes[i + 2] & 0xff) : 0;
+        const triple = (b0 << 16) | (b1 << 8) | b2;
+        out += alphabet[(triple >> 18) & 63];
+        out += alphabet[(triple >> 12) & 63];
+        if (i + 1 < bytes.length) out += alphabet[(triple >> 6) & 63];
+        if (i + 2 < bytes.length) out += alphabet[triple & 63];
+    }
+    return out;
 }
 
 function isValidJoinKey_(raw) {
     if (typeof raw !== "string") return false;
     const trimmed = normalizeSheetText_(raw);
-    return trimmed.length >= JOIN_KEY_MIN_LEN && /^[A-Za-z0-9_-]+$/.test(trimmed);
+    return trimmed.length >= JOIN_KEY_MIN_LEN && trimmed.length <= 128 && /^[A-Za-z0-9_-]+$/.test(trimmed);
 }
 
 function invalidateJoinGenCache_(boardId) {
@@ -2430,6 +2461,53 @@ function getCacheGen_() {
     return gen;
 }
 
+function getBoardDataGen_(boardId) {
+    const id = String(boardId || "").trim();
+    if (!id) return getCacheGen_();
+    const cache = CacheService.getScriptCache();
+    const key = BOARD_DATA_GEN_PREFIX + id;
+    let gen = cache.get(key);
+    if (!gen) {
+        gen = Utilities.getUuid();
+        try { cache.put(key, gen, SESSION_TTL_SEC); } catch (e) {}
+    }
+    return gen;
+}
+
+function bumpBoardDataGen_(boardId) {
+    const id = String(boardId || "").trim();
+    if (!id) return;
+    const cache = CacheService.getScriptCache();
+    try {
+        cache.put(BOARD_DATA_GEN_PREFIX + id, Utilities.getUuid(), SESSION_TTL_SEC);
+    } catch (e) {
+        console.error("프로젝트 캐시 세대 갱신 실패, 전역 세대로 대체 (" + id + "): ", e);
+        try {
+            cache.put(CACHE_GEN_KEY, Utilities.getUuid(), SESSION_TTL_SEC);
+        } catch (globalErr) {
+            console.error("전역 캐시 세대 대체 갱신도 실패, 해당 프로젝트 캐시 키 삭제 시도 (" + id + "): ", globalErr);
+            try {
+                const g = cache.get(CACHE_GEN_KEY);
+                const bg = cache.get(BOARD_DATA_GEN_PREFIX + id);
+                if (g && bg) {
+                    const baseKey = "BOARD_" + g + "_" + bg + "_" + id;
+                    const keysToRemove = [baseKey];
+                    for (let i = 0; i < BOARD_CACHE_MAX_CHUNKS; i++) {
+                        keysToRemove.push(baseKey + "_c" + i);
+                    }
+                    if (typeof cache.removeAll === "function") {
+                        cache.removeAll(keysToRemove);
+                    } else {
+                        keysToRemove.forEach(function (k) { cache.remove(k); });
+                    }
+                }
+            } catch (rmErr) {
+                console.error("프로젝트 캐시 키 삭제도 실패 (" + id + "): ", rmErr);
+            }
+        }
+    }
+}
+
 /**
  * 직렬화 결과의 UTF-8 바이트 크기가 90KB 이하일 때만 캐시에 저장한다.
  */
@@ -2446,6 +2524,84 @@ function putCacheIfUnderLimit_(cache, key, jsonString, ttlSec) {
         console.warn("캐시 저장 실패 (" + key + "): ", err);
         return false;
     }
+}
+
+/**
+ * 90KB를 넘는 보드 콘텐츠를 청크로 나눠 저장한다(최대 BOARD_CACHE_MAX_CHUNKS개).
+ */
+function writeBoardCacheChunked_(cache, baseKey, jsonString, ttlSec) {
+    const byteLen = stringToUtf8Bytes_(jsonString).length;
+    if (byteLen <= MAX_CACHE_BYTES) {
+        try {
+            cache.put(baseKey, jsonString, ttlSec);
+            return true;
+        } catch (err) {
+            console.warn("보드 캐시 저장 실패 (" + baseKey + "): ", err);
+            return false;
+        }
+    }
+    const chunks = [];
+    for (let i = 0; i < jsonString.length; i += BOARD_CACHE_CHUNK_CHARS) {
+        chunks.push(jsonString.substring(i, i + BOARD_CACHE_CHUNK_CHARS));
+    }
+    if (chunks.length > BOARD_CACHE_MAX_CHUNKS) {
+        console.warn("보드 캐시 청크 한도 초과로 저장 생략 (" + baseKey + "): " + chunks.length + " chunks");
+        return false;
+    }
+    const map = {};
+    for (let i = 0; i < chunks.length; i++) {
+        map[baseKey + "_c" + i] = chunks[i];
+    }
+    map[baseKey] = BOARD_CACHE_CHUNK_MANIFEST_PREFIX + chunks.length;
+    try {
+        if (typeof cache.putAll === "function") {
+            cache.putAll(map, ttlSec);
+        } else {
+            Object.keys(map).forEach(function (k) { cache.put(k, map[k], ttlSec); });
+        }
+        return true;
+    } catch (err) {
+        console.warn("보드 캐시 청크 저장 실패 (" + baseKey + "): ", err);
+        return false;
+    }
+}
+
+/**
+ * 단일 또는 청크 보드 캐시를 읽는다. 청크가 하나라도 없으면 null을 반환해 전체를 다시 읽게 한다.
+ */
+function readBoardCacheChunked_(cache, baseKey) {
+    const raw = cache.get(baseKey);
+    if (!raw) return null;
+    if (raw.indexOf(BOARD_CACHE_CHUNK_MANIFEST_PREFIX) !== 0) {
+        return raw;
+    }
+    const count = Number(raw.substring(BOARD_CACHE_CHUNK_MANIFEST_PREFIX.length));
+    if (!Number.isInteger(count) || count < 1 || count > BOARD_CACHE_MAX_CHUNKS) {
+        return null;
+    }
+    const keys = [];
+    for (let i = 0; i < count; i++) {
+        keys.push(baseKey + "_c" + i);
+    }
+    const found = typeof cache.getAll === "function"
+        ? cache.getAll(keys)
+        : (function () {
+            const out = {};
+            for (let i = 0; i < keys.length; i++) {
+                const v = cache.get(keys[i]);
+                if (v !== null && v !== undefined) out[keys[i]] = v;
+            }
+            return out;
+        })();
+    let joined = "";
+    for (let i = 0; i < keys.length; i++) {
+        const part = found && found[keys[i]];
+        if (typeof part !== "string" || part.length === 0) {
+            return null;
+        }
+        joined += part;
+    }
+    return joined;
 }
 
 /**
@@ -2528,8 +2684,9 @@ function readBoardContentRaw_(boardId) {
 
     const cache = CacheService.getScriptCache();
     const genBefore = getCacheGen_();
-    const cacheKey = "BOARD_" + genBefore + "_" + targetId;
-    const cached = cache.get(cacheKey);
+    const boardGenBefore = getBoardDataGen_(targetId);
+    const cacheKey = "BOARD_" + genBefore + "_" + boardGenBefore + "_" + targetId;
+    const cached = readBoardCacheChunked_(cache, cacheKey);
     if (cached) {
         try {
             const parsedCached = JSON.parse(cached);
@@ -2541,6 +2698,49 @@ function readBoardContentRaw_(boardId) {
     perfNote_("contentCacheHit", 0);
     perfLap_("contentCacheCheck");
 
+    let boardIds = [targetId];
+    try {
+        readBoardsMeta_().forEach(function (b) {
+            const bid = String(b.Board_ID || "").trim();
+            if (bid && boardIds.indexOf(bid) === -1) boardIds.push(bid);
+        });
+    } catch (e) {}
+
+    // [v1.6.1] 시트 4개를 읽기 전에 전역 세대와 모든 프로젝트 세대를 한 번에(getAll) 캡처한다.
+    // 읽은 뒤 다시 한 번에 읽어, 세대가 그대로인 프로젝트만 안전하게 캐시·예열한다.
+    const allGenKeys = [CACHE_GEN_KEY].concat(boardIds.map(function (bid) { return BOARD_DATA_GEN_PREFIX + bid; }));
+    const readGenSnapshot = function () {
+        if (typeof cache.getAll === "function") {
+            return cache.getAll(allGenKeys) || {};
+        }
+        const out = {};
+        for (let i = 0; i < allGenKeys.length; i++) {
+            const v = cache.get(allGenKeys[i]);
+            if (v !== null && v !== undefined) out[allGenKeys[i]] = v;
+        }
+        return out;
+    };
+    const beforeGenMap = readGenSnapshot();
+    const genMapInit = {};
+    boardIds.forEach(function (bid) {
+        const gk = BOARD_DATA_GEN_PREFIX + bid;
+        if (!beforeGenMap[gk]) {
+            const fresh = Utilities.getUuid();
+            beforeGenMap[gk] = fresh;
+            genMapInit[gk] = fresh;
+        }
+    });
+    if (Object.keys(genMapInit).length > 0) {
+        try {
+            if (typeof cache.putAll === "function") {
+                cache.putAll(genMapInit, SESSION_TTL_SEC);
+            } else {
+                Object.keys(genMapInit).forEach(function (k) { cache.put(k, genMapInit[k], SESSION_TTL_SEC); });
+            }
+        } catch (e) {}
+    }
+    const targetBoardGenBefore = beforeGenMap[BOARD_DATA_GEN_PREFIX + targetId] || boardGenBefore;
+
     const allTopics = getSheetDataAsObjects_(getSheet_("Topics"));
     perfLap_("readTopics");
     const allPosts = getSheetDataAsObjects_(getSheet_("Posts"));
@@ -2550,37 +2750,46 @@ function readBoardContentRaw_(boardId) {
     const allReactions = getSheetDataAsObjects_(getSheet_("Reactions"));
     perfLap_("readReactions");
 
-    let boardIds = [targetId];
-    try {
-        boardIds = boardIds.concat(readBoardsMeta_().map(function (b) { return String(b.Board_ID || "").trim(); }));
-    } catch (e) {}
     const byBoard = splitBoardContentBySheets_(allTopics, allPosts, allComments, allReactions, boardIds);
     const raw = byBoard[targetId] || { topics: [], posts: [], comments: [], reactionsByPost: {} };
     perfLap_("contentFilter");
 
+    const afterGenMap = readGenSnapshot();
     const jsonString = JSON.stringify(raw);
     perfNote_("contentKB", jsonString.length / 1024);
-    if (cache.get(CACHE_GEN_KEY) === genBefore) {
-        const stored = putCacheIfUnderLimit_(cache, cacheKey, jsonString, SESSION_TTL_SEC);
-        perfNote_("contentStored", stored ? 1 : 0);
-        // 다른 보드도 함께 채운다(크기 제한을 넘는 보드는 건너뛴다). 실패해도 이번 응답에는 영향 없다.
+    if (afterGenMap[CACHE_GEN_KEY] === genBefore) {
+        if (afterGenMap[BOARD_DATA_GEN_PREFIX + targetId] === targetBoardGenBefore) {
+            const targetSaveKey = "BOARD_" + genBefore + "_" + targetBoardGenBefore + "_" + targetId;
+            const stored = writeBoardCacheChunked_(cache, targetSaveKey, jsonString, SESSION_TTL_SEC);
+            perfNote_("contentStored", stored ? 1 : 0);
+        } else {
+            perfNote_("contentStored", 0);
+        }
+        // 시트를 읽는 동안 전역 세대와 해당 프로젝트 세대가 모두 그대로인 프로젝트만 예열한다(90KB 이하).
         try {
             const others = {};
             let otherCount = 0;
             Object.keys(byBoard).forEach(function (bid) {
                 if (bid === targetId) return;
+                const gk = BOARD_DATA_GEN_PREFIX + bid;
+                const bgBefore = beforeGenMap[gk];
+                const bgAfter = afterGenMap[gk];
+                if (!bgBefore || bgBefore !== bgAfter) return;
                 const otherJson = JSON.stringify(byBoard[bid]);
                 if (stringToUtf8Bytes_(otherJson).length > MAX_CACHE_BYTES) return;
-                others["BOARD_" + genBefore + "_" + bid] = otherJson;
+                others["BOARD_" + genBefore + "_" + bgBefore + "_" + bid] = otherJson;
                 otherCount++;
             });
-            if (otherCount > 0 && cache.get(CACHE_GEN_KEY) === genBefore) {
+            if (otherCount > 0) {
                 cache.putAll(others, SESSION_TTL_SEC);
             }
             perfNote_("contentWarmed", otherCount);
         } catch (warmErr) {
             console.warn("다른 보드 캐시 채우기 실패: ", warmErr);
         }
+    } else {
+        perfNote_("contentStored", 0);
+        perfNote_("contentWarmed", 0);
     }
     perfLap_("contentCachePut");
     return raw;
@@ -4191,12 +4400,22 @@ function doGet(e) {
 }
 
 function clearCache_(options) {
-    if (!(options && options.skipFlush)) {
+    const opts = options || {};
+    if (!opts.skipFlush) {
         SpreadsheetApp.flush(); // Force pending sheet edits to write immediately
+    }
+    const targetBoardId = opts.boardId ? String(opts.boardId).trim() : "";
+    if (targetBoardId) {
+        // [v1.6.1] 프로젝트별 캐시 세대만 올려 다른 프로젝트와 로비 캐시를 유지한다.
+        bumpBoardDataGen_(targetBoardId);
+        if (opts.lobbyCounts === true) {
+            try { invalidateLobbyCountsCache_(); } catch (err) { console.error("로비 집계 캐시 무효화 실패: ", err); }
+        }
+        return;
     }
     try {
         const cache = CacheService.getScriptCache();
-        // [2026-11-27] 세대 표식을 바꿔 모든 LOBBY_<gen>, BOARD_<gen>_<boardId> 캐시를 즉시 무효화한다.
+        // [2026-11-27] 세대 표식을 바꿔 모든 LOBBY_<gen>, BOARD_<gen>_<boardGen>_<boardId> 캐시를 즉시 무효화한다.
         cache.put(CACHE_GEN_KEY, Utilities.getUuid(), SESSION_TTL_SEC);
     } catch (err) {
         console.error("캐시 세대 무효화 실패: ", err);
@@ -4786,7 +5005,7 @@ function handleAddPost_(data) {
                     perfLap_("append");
                     runBestEffortCacheSteps_("addPost 커밋 후 캐시·버전 무효화", [
                         function () { invalidatePostsMetaCache_(); },
-                        function () { clearCache_({ skipFlush: true }); },
+                        function () { clearCache_({ skipFlush: true, boardId: verifiedBoardId, lobbyCounts: true }); },
                         function () { bumpBoardVersion_(verifiedBoardId); }
                     ]);
                 }
@@ -4866,7 +5085,7 @@ function handleAddTopic_(data) {
         sheet.appendRow(newRow);
         SpreadsheetApp.flush();
         invalidateTopicsMetaCache_();
-        clearCache_();
+        clearCache_({ skipFlush: true, boardId: targetBoardId, lobbyCounts: true });
         bumpBoardVersion_(targetBoardId);
         return null;
     });
@@ -4974,7 +5193,7 @@ function handleDeleteTopic_(data) {
         SpreadsheetApp.flush();
         invalidateTopicsMetaCache_();
         invalidatePostsMetaCache_();
-        clearCache_({ skipFlush: true });
+        clearCache_({ skipFlush: true, boardId: currentBoardId, lobbyCounts: true });
         bumpBoardVersion_(currentBoardId);
         return null;
     });
@@ -5082,7 +5301,7 @@ function handleAddComment_(data) {
         SpreadsheetApp.flush();
         // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
         runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신", [
-            function () { clearCache_({ skipFlush: true }); },
+            function () { clearCache_({ skipFlush: true, boardId: targetBoardId }); },
             function () { bumpBoardVersion_(targetBoardId); }
         ]);
         return null;
@@ -5165,7 +5384,7 @@ function handleDeleteComment_(data) {
         SpreadsheetApp.flush();
         // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
         runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신", [
-            function () { clearCache_(); },
+            function () { clearCache_({ skipFlush: true, boardId: targetBoardId }); },
             function () { bumpBoardVersion_(targetBoardId); }
         ]);
         return null;
@@ -5240,7 +5459,7 @@ function handleEditComment_(data) {
         SpreadsheetApp.flush();
         // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
         runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신", [
-            function () { clearCache_(); },
+            function () { clearCache_({ skipFlush: true, boardId: targetBoardId }); },
             function () { bumpBoardVersion_(targetBoardId); }
         ]);
         return null;
@@ -5344,7 +5563,7 @@ function handleDeletePost_(data) {
         SpreadsheetApp.flush();
         runBestEffortCacheSteps_("deletePost 커밋 후 캐시·버전 무효화", [
             function () { invalidatePostsMetaCache_(); },
-            function () { clearCache_(); },
+            function () { clearCache_({ skipFlush: true, boardId: targetBoardId, lobbyCounts: true }); },
             function () { bumpBoardVersion_(targetBoardId); }
         ]);
         return null;
@@ -5567,7 +5786,7 @@ function handleEditPost_(data) {
                         SpreadsheetApp.flush();
                         committed = true;
                         runBestEffortCacheSteps_("editPost 커밋 후 캐시·버전 무효화", [
-                            function () { clearCache_(); },
+                            function () { clearCache_({ skipFlush: true, boardId: targetBoardId, lobbyCounts: Boolean(uploadedFileId || removeFileFlag) }); },
                             function () { bumpBoardVersion_(targetBoardId); }
                         ]);
                     }
@@ -5794,7 +6013,7 @@ function handleMovePost_(data) {
         SpreadsheetApp.flush();
 
         runBestEffortCacheSteps_("movePost 커밋 후 캐시·버전 무효화", [
-            function () { clearCache_(); },
+            function () { clearCache_({ skipFlush: true, boardId: boardId, lobbyCounts: true }); },
             function () { bumpBoardVersion_(boardId); }
         ]);
         return JSONResponse_({ success: true, sortOrder: newOrder });
@@ -5849,7 +6068,7 @@ function handleEditTopic_(data) {
         SpreadsheetApp.flush();
         runBestEffortCacheSteps_("editTopic 커밋 후 캐시·버전 무효화", [
             function () { invalidateTopicsMetaCache_(); },
-            function () { clearCache_(); },
+            function () { clearCache_({ skipFlush: true, boardId: currentBoardId, lobbyCounts: true }); },
             function () { bumpBoardVersion_(currentBoardId); }
         ]);
         return null;
@@ -5913,7 +6132,7 @@ function handleReorderTopics_(data) {
         SpreadsheetApp.flush();
         runBestEffortCacheSteps_("reorderTopics 커밋 후 캐시·버전 무효화", [
             function () { invalidateTopicsMetaCache_(); },
-            function () { clearCache_(); },
+            function () { clearCache_({ skipFlush: true, boardId: currentBoardId, lobbyCounts: true }); },
             function () { bumpBoardVersion_(currentBoardId); }
         ]);
         return null;
@@ -8527,7 +8746,7 @@ function handleToggleReaction_(data) {
         SpreadsheetApp.flush();
         // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
         runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신", [
-            function () { clearCache_({ skipFlush: true }); },
+            function () { clearCache_({ skipFlush: true, boardId: targetBoardId }); },
             function () { bumpBoardVersion_(targetBoardId); }
         ]);
         return null;
@@ -8572,7 +8791,7 @@ function handlePinPost_(data) {
         if (pinIdx !== -1) sheet.getRange(postMeta.rowIndex, pinIdx + 1).setValue(pinned ? "TRUE" : "FALSE");
         if (pinAtIdx !== -1) sheet.getRange(postMeta.rowIndex, pinAtIdx + 1).setValue(pinned ? ("'" + pinnedAtVal) : "");
         SpreadsheetApp.flush();
-        clearCache_();
+        clearCache_({ skipFlush: true, boardId: targetBoardId });
         bumpBoardVersion_(targetBoardId);
         return null;
     });
@@ -8656,7 +8875,7 @@ function handleSetPostColor_(data) {
         SpreadsheetApp.flush();
         // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
         runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신", [
-            function () { clearCache_(); },
+            function () { clearCache_({ skipFlush: true, boardId: targetBoardId }); },
             function () { bumpBoardVersion_(targetBoardId); }
         ]);
         return null;
@@ -8741,7 +8960,7 @@ function handleApprovePost_(data) {
         SpreadsheetApp.flush();
         runBestEffortCacheSteps_("approvePost 커밋 후 캐시·버전 무효화", [
             function () { invalidatePostsMetaCache_(); },
-            function () { clearCache_(); },
+            function () { clearCache_({ skipFlush: true, boardId: targetBoardId, lobbyCounts: true }); },
             function () { bumpBoardVersion_(targetBoardId); }
         ]);
         return null;
@@ -8800,7 +9019,7 @@ function handleSetTopicHidden_(data) {
         SpreadsheetApp.flush();
         runBestEffortCacheSteps_("setTopicHidden 커밋 후 캐시·버전 무효화", [
             function () { invalidateTopicsMetaCache_(); },
-            function () { clearCache_(); },
+            function () { clearCache_({ skipFlush: true, boardId: boardId }); },
             function () { bumpBoardVersion_(boardId); }
         ]);
         return null;

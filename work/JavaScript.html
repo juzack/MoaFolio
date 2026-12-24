@@ -1105,10 +1105,10 @@
           return;
         }
         if (!result.success) {
+          pollConsecutiveFailures = Math.min(pollConsecutiveFailures + 1, 6);
           setSyncError(result.message || '데이터 버전을 확인하지 못했습니다.');
           return;
         }
-
         const snapshot = {
           boardId: boardId,
           lobbyVersion: result.lobbyVersion,
@@ -1121,12 +1121,21 @@
         );
         const safetyRefreshDue = Date.now() - lastFullRefreshAt >= FULL_REFRESH_INTERVAL_MS;
 
-        if (!scopeChanged && !versionChanged && !safetyRefreshDue) return;
+        if (!scopeChanged && !versionChanged && !safetyRefreshDue) {
+          pollConsecutiveFailures = 0;
+          return;
+        }
 
         const loaded = await loadData(false, true);
-        if (loaded === true) lastVersionSnapshot = snapshot;
+        if (loaded === true) {
+          lastVersionSnapshot = snapshot;
+          pollConsecutiveFailures = 0;
+        } else if (loaded === false) {
+          pollConsecutiveFailures = Math.min(pollConsecutiveFailures + 1, 6);
+        }
         if (versionChanged) lastUserActivityAt = Date.now();
       } catch (error) {
+        pollConsecutiveFailures = Math.min(pollConsecutiveFailures + 1, 6);
         console.error('데이터 버전 확인 실패:', error);
         setSyncError(error && error.message ? error.message : '데이터 버전을 확인하지 못했습니다.');
       } finally {
@@ -1135,7 +1144,10 @@
     }
 
     // [성능] 교실의 20~30대 기기가 같은 순간에 확인하지 않도록 간격을 ±20% 무작위로 흩뜨린다.
+    // 연속 실패 시에는 지수 백오프(상한 30초)로 간격을 늘리고, 성공하면 원래 간격으로 돌아간다.
     const POLL_JITTER_RATIO = 0.2;
+    const POLL_MAX_BACKOFF_MS = 30000;
+    let pollConsecutiveFailures = 0;
     function basePollDelay() {
       const idleMs = Date.now() - lastUserActivityAt;
       if (idleMs > 5 * 60000) return VERSION_POLL_LONG_IDLE_MS;
@@ -1144,9 +1156,13 @@
     }
 
     function currentPollDelay() {
-      const base = basePollDelay();
+      let base = basePollDelay();
+      if (pollConsecutiveFailures > 0) {
+        base = Math.min(POLL_MAX_BACKOFF_MS, base * Math.pow(2, pollConsecutiveFailures));
+      }
       const jitter = (Math.random() * 2 - 1) * POLL_JITTER_RATIO;
-      return Math.round(base * (1 + jitter));
+      const delayed = Math.round(base * (1 + jitter));
+      return pollConsecutiveFailures > 0 ? Math.min(POLL_MAX_BACKOFF_MS, delayed) : delayed;
     }
 
     function startSmartPolling() {
@@ -1476,8 +1492,16 @@
         const top = topOpenModalOverlay();
         return Boolean(top && !top.hasAttribute('data-close-on-backdrop'));
       };
+      const closeQrZoomOnEscape = (event) => {
+        const el = document.getElementById('qrZoomOverlay');
+        if (!el || el.hidden) return false;
+        event.preventDefault();
+        closeQrZoom();
+        return true;
+      };
       document.addEventListener('keydown', function (event) {
         if (event.key !== 'Escape' || event.defaultPrevented) return;
+        if (closeQrZoomOnEscape(event)) return;
         const present = document.getElementById('presentModeOverlay');
         if (present && !present.hidden) return;
         if (document.querySelector('.password-dialog-overlay') || hasBlockingModalOpen()) return;
@@ -1562,6 +1586,11 @@
 
           document.addEventListener('click', (event) => {
             if (!(event.target instanceof Element)) return;
+            const qrZoomOverlay = document.getElementById('qrZoomOverlay');
+            if (qrZoomOverlay && !qrZoomOverlay.hidden && event.target === qrZoomOverlay) {
+              closeQrZoom();
+              return;
+            }
             const modal = event.target.closest('.modal-overlay[data-close-on-backdrop]');
             if (modal && event.target === modal) {
               closeModal(modal.id);
@@ -1729,7 +1758,6 @@
                 );
                 break;
               case 'toggle-pending-filter': togglePendingFilter(); break;
-              case 'save-board-policy': saveBoardPolicy(); break;
               case 'restore-trash-item': restoreTrash(control.dataset.opId); break;
               case 'purge-trash-item': purgeTrash(control.dataset.opId); break;
               case 'empty-trash': emptyTrash(); break;
@@ -1750,6 +1778,10 @@
               case 'copy-share-link': copyShareLink(); break;
               case 'copy-join-link': copyJoinLink(); break;
               case 'rotate-join-link': rotateJoinKeyAction(); break;
+              case 'zoom-view-qr': openQrZoom('view'); break;
+              case 'zoom-join-qr': openQrZoom('join'); break;
+              case 'close-qr-zoom': closeQrZoom(); break;
+              case 'qr-zoom-retry-fullscreen': retryQrZoomFullscreen(); break;
               case 'trigger-file-select':
                 event.stopPropagation();
                 document.getElementById('postFile').click();
@@ -1804,6 +1836,9 @@
                 break;
               case 'present-dismiss-notice':
                 dismissPresentFallbackNotice();
+                break;
+              case 'present-retry-fullscreen':
+                retryPresentFullscreen();
                 break;
               case 'open-edit-post': openEditModal(control.dataset.postId); break;
               case 'delete-post': deletePost(control.dataset.postId); break;
@@ -4923,6 +4958,7 @@
         boardContainer.style.paddingTop = '';
       }
 
+      if (typeof closeQrZoom === 'function') closeQrZoom();
       if (typeof updateBoardTeacherControlsUI === 'function') updateBoardTeacherControlsUI();
       if (typeof renderStudentAuthBar === 'function') renderStudentAuthBar();
       if (typeof applyEffectiveTheme === 'function') applyEffectiveTheme();
@@ -6513,6 +6549,23 @@
       }
     }
 
+    function retryPresentFullscreen() {
+      const overlay = document.getElementById('presentModeOverlay');
+      if (!overlay || overlay.hidden) return;
+      if (!document.fullscreenEnabled || typeof overlay.requestFullscreen !== 'function') {
+        showPresentFallbackNotice();
+        return;
+      }
+      try {
+        Promise.resolve(overlay.requestFullscreen()).then(() => {
+          const notice = document.getElementById('presentFallbackNotice');
+          if (notice) notice.hidden = true;
+        }).catch(() => showPresentFallbackNotice());
+      } catch (error) {
+        showPresentFallbackNotice();
+      }
+    }
+
     function closePresentMode(exitFullscreen = true) {
       const overlay = document.getElementById('presentModeOverlay');
       if (!overlay || overlay.hidden) return;
@@ -6679,7 +6732,8 @@
             </aside>
           </div>
           <div id="presentFallbackNotice" class="present-fallback-notice" role="status" hidden>
-            ${renderIcon('info', { size: 20 })}<span>주소창까지 숨기려면 키보드 <strong>F11</strong>을 누르세요. 다시 누르면 돌아와요.</span>
+            ${renderIcon('info', { size: 20 })}<span>이 기기에서는 전체 화면을 열지 못했어요. 화면을 가로로 돌리거나 다시 시도해 주세요.</span>
+            <button type="button" class="present-retry-btn" data-action="present-retry-fullscreen">다시 시도</button>
             <button type="button" data-action="present-dismiss-notice" aria-label="안내 닫기">×</button>
           </div>
         </div>`;
@@ -7315,6 +7369,7 @@
       }
       if (modalId === 'shareModal') {
         shareModalRequestSeq++;
+        if (typeof closeQrZoom === 'function') closeQrZoom();
         clearShareModalJoinState();
         if (shareModalReturnFocus) {
           const back = shareModalReturnFocus;
@@ -7890,8 +7945,7 @@
       document.querySelectorAll('#boardPolicySection input[type="checkbox"]').forEach(input => {
         input.disabled = false;
       });
-      document.querySelector('[data-action="save-board-policy"]').disabled = false;
-      document.getElementById('boardPolicyStatus').textContent = '';
+      document.getElementById('boardPolicyStatus').textContent = '아래 [설정 저장]을 누르면 함께 저장됩니다.';
       editPolicyBoardId = String(boardId);
     }
 
@@ -8241,7 +8295,7 @@
       document.getElementById('editBoardModal').style.display = 'flex';
 
       const policyStatus = document.getElementById('boardPolicyStatus');
-      const policyKeys = ['isFrozen', 'allowComments', 'allowReactions', 'requireApproval'];
+      const policyKeys = ['isFrozen', 'allowComments', 'allowReactions', 'requireApproval', 'requireJoinKey'];
       const hasPolicy = board.policy && typeof board.policy === 'object'
         && policyKeys.every(key => Object.prototype.hasOwnProperty.call(board.policy, key));
       if (hasPolicy) {
@@ -8254,7 +8308,6 @@
       document.querySelectorAll('#boardPolicySection input[type="checkbox"]').forEach(input => {
         input.disabled = true;
       });
-      document.querySelector('[data-action="save-board-policy"]').disabled = true;
       const result = await sendGASRequest({ action: 'getBoardData', boardId: boardId });
       if (!result.success || !result.board || !result.board.policy) {
         policyStatus.textContent = result.message || '프로젝트 정책을 불러오지 못했습니다.';
@@ -8271,81 +8324,6 @@
       openEditBoardModal(currentBoardId, event);
     }
 
-    async function saveBoardPolicy() {
-      if (!isTeacherMode) return;
-      const boardId = document.getElementById('editBoardId').value;
-      if (!boardId || editPolicyBoardId !== String(boardId)) {
-        alert('프로젝트 정책을 먼저 불러와 주세요.');
-        return;
-      }
-      const board = allBoards.find(item => String(item.Board_ID) === String(boardId));
-      if (!board) return;
-
-      const policy = {
-        isFrozen: document.getElementById('policyIsFrozen').checked,
-        allowComments: document.getElementById('policyAllowComments').checked,
-        allowReactions: document.getElementById('policyAllowReactions').checked,
-        requireApproval: document.getElementById('policyRequireApproval').checked,
-        requireJoinKey: Boolean(document.getElementById('policyRequireJoinKey') && document.getElementById('policyRequireJoinKey').checked)
-      };
-      const previousPolicy = board.policy;
-      const turningOnJoinKey = policy.requireJoinKey && !(previousPolicy && previousPolicy.requireJoinKey);
-      if (turningOnJoinKey) {
-        const confirmed = await new Promise((resolve) => {
-          showConfirm(
-            "켜면 지금까지 나눠 준 링크는 '보기 전용'이 됩니다. 가입 없이 들어온 손님은 새 참여 링크가 있어야 글을 쓸 수 있어요. 켤까요?",
-            () => resolve(true),
-            () => resolve(false),
-            "참여 링크 필수 켜기"
-          );
-        });
-        if (!confirmed) return;
-      }
-      const previousTheme = board.theme || 'clean';
-      const selectedTheme = editBoardSelectedTheme;
-      const saveButton = document.querySelector('[data-action="save-board-policy"]');
-      saveButton.disabled = true;
-      document.querySelectorAll('#boardPolicySection input[type="checkbox"]').forEach(input => {
-        input.disabled = true;
-      });
-      document.getElementById('boardPolicyStatus').textContent = '프로젝트 정책을 저장하는 중입니다.';
-      board.policy = { ...previousPolicy, ...policy };
-
-      const result = await sendGASRequest({
-        action: 'updateBoardPolicy',
-        boardId: boardId,
-        isFrozen: policy.isFrozen,
-        allowComments: policy.allowComments,
-        allowReactions: policy.allowReactions,
-        requireApproval: policy.requireApproval,
-        requireJoinKey: policy.requireJoinKey,
-        theme: selectedTheme
-      });
-      saveButton.disabled = false;
-      if (!result.success) {
-        board.policy = previousPolicy;
-        board.theme = previousTheme;
-        previewBoardTheme = null;
-        setBoardThemePickerValue(previousTheme);
-        applyEffectiveTheme();
-        setBoardPolicyForm(boardId, previousPolicy);
-        document.getElementById('boardPolicyStatus').textContent =
-          result.message || '프로젝트 정책을 저장하지 못했습니다.';
-        renderBoard();
-        return;
-      }
-
-      if (result.policy) board.policy = { ...board.policy, ...result.policy };
-      board.theme = normalizeClientBoardTheme(result.theme || selectedTheme);
-      previewBoardTheme = null;
-      setBoardThemePickerValue(board.theme);
-      applyEffectiveTheme();
-      setBoardPolicyForm(boardId, board.policy);
-      document.getElementById('boardPolicyStatus').textContent = '프로젝트 정책을 저장했습니다.';
-      renderBoard();
-      syncState();
-    }
-
     async function submitEditBoard() {
       if (!isTeacherMode) {
         alert("관리자(교사) 권한이 필요합니다.");
@@ -8359,81 +8337,144 @@
       if (!newName) return alert("프로젝트 이름을 입력하세요.");
       const board = allBoards.find(b => b.Board_ID === boardId);
       if (!board || board.isPending) return;
-      
-      closeModal('editBoardModal');
-      
-      // 낙관적 UI
-      let oldName = "";
-      let oldHasPassword = false;
-      let oldTheme = 'clean';
-      const oldCoverSnap = snapshotBoardCoverFields(board);
+
       const selectedTheme = editBoardSelectedTheme;
       const selectedCover = editBoardCoverValue;
-      if (board) {
-        oldName = board.Board_Name;
-        oldHasPassword = Boolean(board.hasPassword);
-        oldTheme = board.theme || 'clean';
-        board.theme = selectedTheme;
-        if (selectedCover === 'none') {
-          board.coverSetting = 'none';
-          board.coverSource = 'none';
-          board.coverFileId = null;
-          board.coverThumbUrl = null;
-        } else if (selectedCover === 'auto') {
-          board.coverSetting = 'auto';
-          board.coverSource = 'auto';
-          board.coverFileId = board.autoCoverFileId || null;
-          board.coverThumbUrl = board.autoCoverThumbUrl || null;
-        } else if (editBoardCoverPreviewFileId) {
-          board.coverSetting = selectedCover;
-          board.coverSource = editBoardCoverMode === 'upload' ? 'upload' : 'post';
-          board.coverFileId = editBoardCoverPreviewFileId;
-          board.coverThumbUrl = editBoardCoverPreviewUrl || board.coverThumbUrl || null;
-        }
-        previewBoardTheme = null;
-        applyEffectiveTheme();
-        board.Board_Name = newName;
-        board.hasPassword = clearPassword ? false : (newPassword ? true : oldHasPassword);
-        renderLobby();
-        if (currentBoardId === boardId) {
-          const headerTitleEl = document.getElementById('headerProjectTitle');
-          if (headerTitleEl) headerTitleEl.innerText = newName;
-        }
+      const oldName = board.Board_Name;
+      const oldHasPassword = Boolean(board.hasPassword);
+      const oldTheme = board.theme || 'clean';
+      const oldCoverSetting = board.coverSetting || board.coverFileId || 'auto';
+      const oldCoverSnap = snapshotBoardCoverFields(board);
+
+      const previousPolicy = (board.policy && typeof board.policy === 'object')
+        ? {
+            isFrozen: Boolean(board.policy.isFrozen),
+            allowComments: board.policy.allowComments !== false,
+            allowReactions: board.policy.allowReactions !== false,
+            requireApproval: Boolean(board.policy.requireApproval),
+            requireJoinKey: Boolean(board.policy.requireJoinKey)
+          }
+        : null;
+      const policyReady = Boolean(editPolicyBoardId && String(editPolicyBoardId) === String(boardId) && previousPolicy);
+      const nextPolicy = policyReady
+        ? {
+            isFrozen: Boolean(document.getElementById('policyIsFrozen').checked),
+            allowComments: Boolean(document.getElementById('policyAllowComments').checked),
+            allowReactions: Boolean(document.getElementById('policyAllowReactions').checked),
+            requireApproval: Boolean(document.getElementById('policyRequireApproval').checked),
+            requireJoinKey: Boolean(document.getElementById('policyRequireJoinKey') && document.getElementById('policyRequireJoinKey').checked)
+          }
+        : null;
+      const policyChanged = Boolean(
+        policyReady
+        && (
+          nextPolicy.isFrozen !== previousPolicy.isFrozen
+          || nextPolicy.allowComments !== previousPolicy.allowComments
+          || nextPolicy.allowReactions !== previousPolicy.allowReactions
+          || nextPolicy.requireApproval !== previousPolicy.requireApproval
+          || nextPolicy.requireJoinKey !== previousPolicy.requireJoinKey
+        )
+      );
+      const settingsChanged = (
+        newName !== String(oldName || '').replace(/^'/, '')
+        || Boolean(newPassword)
+        || clearPassword
+        || selectedTheme !== oldTheme
+        || selectedCover !== oldCoverSetting
+      );
+
+      if (policyChanged && nextPolicy.requireJoinKey && !previousPolicy.requireJoinKey) {
+        const confirmed = await new Promise((resolve) => {
+          showConfirm(
+            "켜면 지금까지 나눠 준 링크는 '보기 전용'이 됩니다. 가입 없이 들어온 손님은 새 참여 링크가 있어야 글을 쓸 수 있어요. 켤까요?",
+            () => resolve(true),
+            () => resolve(false),
+            "참여 링크 필수 켜기"
+          );
+        });
+        if (!confirmed) return;
       }
-      
+
+      const policyStatus = document.getElementById('boardPolicyStatus');
+      const saveBtn = document.querySelector('[data-action="submit-edit-board"]');
+      if (saveBtn) saveBtn.disabled = true;
       showLoading(true);
-      const result = await sendGASRequest({
-        action: 'editBoard',
-        boardId: boardId,
-        newBoardName: newName,
-        password: clearPassword ? '' : newPassword,
-        clearPassword: clearPassword,
-        theme: selectedTheme,
-        cover: selectedCover
-      });
-      showLoading(false);
-      
-      if (!result.success) {
-        alert("수정 실패: " + result.message);
-        if (board) {
-          board.Board_Name = oldName;
-          board.hasPassword = oldHasPassword;
-          board.theme = oldTheme;
-          restoreBoardCoverFields(board, oldCoverSnap);
-          previewBoardTheme = null;
-          applyEffectiveTheme();
-          renderLobby();
+
+      let settingsSaved = false;
+      try {
+        if (settingsChanged || !policyChanged) {
+          const editRes = await sendGASRequest({
+            action: 'editBoard',
+            boardId: boardId,
+            newBoardName: newName,
+            password: clearPassword ? '' : newPassword,
+            clearPassword: clearPassword,
+            theme: selectedTheme,
+            cover: selectedCover
+          });
+          if (!editRes || !editRes.success) {
+            restoreBoardCoverFields(board, oldCoverSnap);
+            const msg = policyChanged
+              ? '설정을 저장하지 못했어요. 운영 정책도 아직 저장하지 않았어요. 다시 [설정 저장]을 눌러 주세요.'
+              : ('수정 실패: ' + ((editRes && editRes.message) || '오류가 발생했습니다.'));
+            if (policyStatus) policyStatus.textContent = msg;
+            alert(msg);
+            return;
+          }
+          settingsSaved = true;
+          board.Board_Name = newName;
+          board.hasPassword = clearPassword ? false : (newPassword ? true : oldHasPassword);
+          board.theme = selectedTheme;
+          if (typeof applyBoardCoverResponseToBoard === 'function') {
+            applyBoardCoverResponseToBoard(board, editRes);
+          }
           if (currentBoardId === boardId) {
             const headerTitleEl = document.getElementById('headerProjectTitle');
-            if (headerTitleEl) headerTitleEl.innerText = oldName;
+            if (headerTitleEl) headerTitleEl.innerText = newName;
           }
         }
-      } else {
-        if (board) {
-          applyBoardCoverResponseToBoard(board, result);
-          renderLobby();
+
+        if (policyChanged) {
+          const policyPayload = {
+            action: 'updateBoardPolicy',
+            boardId: boardId,
+            isFrozen: nextPolicy.isFrozen,
+            allowComments: nextPolicy.allowComments,
+            allowReactions: nextPolicy.allowReactions,
+            requireApproval: nextPolicy.requireApproval,
+            theme: selectedTheme
+          };
+          // 참여 링크 스위치는 실제로 바꾼 경우에만 보낸다(옛 화면 값으로 켜진 보호를 끄지 않게).
+          if (nextPolicy.requireJoinKey !== previousPolicy.requireJoinKey) {
+            policyPayload.requireJoinKey = nextPolicy.requireJoinKey;
+          }
+          const polRes = await sendGASRequest(policyPayload);
+          if (!polRes || !polRes.success) {
+            const msg = settingsSaved
+              ? '설정은 저장했지만 운영 정책은 저장하지 못했어요. 다시 [설정 저장]을 눌러 주세요.'
+              : ((polRes && polRes.message) || '운영 정책을 저장하지 못했어요.');
+            if (policyStatus) policyStatus.textContent = msg;
+            alert(msg);
+            if (settingsSaved) {
+              renderLobby();
+              applyEffectiveTheme();
+            }
+            return;
+          }
+          board.policy = polRes.policy ? { ...previousPolicy, ...polRes.policy } : { ...previousPolicy, ...nextPolicy };
+          if (polRes.theme) board.theme = normalizeClientBoardTheme(polRes.theme);
+          setBoardPolicyForm(boardId, board.policy);
         }
+
+        previewBoardTheme = null;
+        applyEffectiveTheme();
+        renderLobby();
+        if (currentBoardId === boardId) renderBoard();
+        closeModal('editBoardModal');
         syncState();
+      } finally {
+        showLoading(false);
+        if (saveBtn) saveBtn.disabled = false;
       }
     }
 
@@ -10992,7 +11033,120 @@ var qrcode = function() {
       return url.toString();
     }
 
+    let qrZoomSeq = 0;
+    let qrZoomBoardId = '';
+    let qrZoomReturnFocus = null;
+
+    function renderLargeQrDataUrl(text) {
+      try {
+        if (typeof qrcode !== 'function' || !text) return '';
+        const qr = qrcode(0, 'M');
+        qr.addData(String(text));
+        qr.make();
+        const modCount = qr.getModuleCount();
+        const minSide = Math.min(window.innerWidth || 720, window.innerHeight || 720);
+        const targetPx = Math.max(280, Math.round(minSide * 0.7));
+        const cellSize = Math.max(4, Math.min(20, Math.floor(targetPx / (modCount + 8))));
+        return qr.createDataURL(cellSize, cellSize * 4);
+      } catch (e) {
+        console.warn('큰 QR 생성 실패:', e);
+        return '';
+      }
+    }
+
+    function openQrZoom(kind) {
+      const shareModal = document.getElementById('shareModal');
+      const overlay = document.getElementById('qrZoomOverlay');
+      if (!overlay || !shareModal || shareModal.style.display !== 'flex' || !currentBoardId) return;
+      const isJoin = kind === 'join';
+      const inputEl = document.getElementById(isJoin ? 'joinShareUrlInput' : 'shareUrlInput');
+      const url = inputEl ? String(inputEl.value || '').trim() : '';
+      if (!url) return;
+
+      const dataUrl = renderLargeQrDataUrl(url);
+      if (!dataUrl) {
+        showToastNotification('QR을 만들지 못했어요. 주소 복사를 이용해 주세요.', 'error');
+        return;
+      }
+
+      const seq = ++qrZoomSeq;
+      qrZoomBoardId = String(currentBoardId);
+      qrZoomReturnFocus = document.getElementById(isJoin ? 'joinQrZoomBtn' : 'viewQrZoomBtn');
+
+      const boardObj = (typeof allBoards !== 'undefined' && Array.isArray(allBoards))
+        ? allBoards.find(b => String(b.Board_ID) === qrZoomBoardId)
+        : null;
+      const titleEl = document.getElementById('qrZoomBoardTitle');
+      const imgEl = document.getElementById('qrZoomImage');
+      const captionEl = document.getElementById('qrZoomCaption');
+      const noticeEl = document.getElementById('qrZoomFullscreenNotice');
+      const closeBtn = document.getElementById('qrZoomCloseBtn');
+
+      if (titleEl) titleEl.textContent = boardObj ? String(boardObj.Board_Name || '').replace(/^'/, '') : '';
+      if (captionEl) {
+        captionEl.textContent = isJoin
+          ? '손님 참여 링크 — 글·댓글을 올릴 수 있어요'
+          : '일반 보기 링크 — 볼 수만 있어요';
+      }
+      if (imgEl) {
+        imgEl.alt = isJoin ? '손님 참여 QR 코드 크게 보기' : '일반 보기 QR 코드 크게 보기';
+        imgEl.src = dataUrl;
+      }
+      if (noticeEl) noticeEl.hidden = true;
+      overlay.hidden = false;
+      if (closeBtn && typeof closeBtn.focus === 'function') closeBtn.focus();
+
+      // 큰 QR 창은 앱 화면 전체를 덮으므로, 전체 화면은 되면 쓰고 안 되면(Apps Script 틀 안 등) 안내 없이 창으로 둔다.
+      if (!document.fullscreenEnabled || typeof overlay.requestFullscreen !== 'function') return;
+      try {
+        Promise.resolve(overlay.requestFullscreen()).catch(() => {});
+      } catch (e) {}
+    }
+
+    function retryQrZoomFullscreen() {
+      const overlay = document.getElementById('qrZoomOverlay');
+      const noticeEl = document.getElementById('qrZoomFullscreenNotice');
+      if (!overlay || overlay.hidden) return;
+      if (!document.fullscreenEnabled || typeof overlay.requestFullscreen !== 'function') {
+        if (noticeEl) noticeEl.hidden = false;
+        return;
+      }
+      try {
+        Promise.resolve(overlay.requestFullscreen()).then(() => {
+          if (noticeEl) noticeEl.hidden = true;
+        }).catch(() => {
+          if (noticeEl) noticeEl.hidden = false;
+        });
+      } catch (e) {
+        if (noticeEl) noticeEl.hidden = false;
+      }
+    }
+
+    function closeQrZoom() {
+      qrZoomSeq++;
+      qrZoomBoardId = '';
+      const overlay = document.getElementById('qrZoomOverlay');
+      const imgEl = document.getElementById('qrZoomImage');
+      const noticeEl = document.getElementById('qrZoomFullscreenNotice');
+      if (!overlay || overlay.hidden) {
+        qrZoomReturnFocus = null;
+        return;
+      }
+      overlay.hidden = true;
+      if (imgEl) imgEl.src = '';
+      if (noticeEl) noticeEl.hidden = true;
+      if (document.fullscreenElement === overlay && typeof document.exitFullscreen === 'function') {
+        try { Promise.resolve(document.exitFullscreen()).catch(() => {}); } catch (e) {}
+      }
+      const back = qrZoomReturnFocus;
+      qrZoomReturnFocus = null;
+      if (back && typeof back.focus === 'function' && (!document.contains || document.contains(back))) {
+        back.focus();
+      }
+    }
+
     function clearShareModalJoinState() {
+      if (typeof closeQrZoom === 'function') closeQrZoom();
       const joinSection = document.getElementById('shareJoinSection');
       const joinInput = document.getElementById('joinShareUrlInput');
       const joinQrImg = document.getElementById('joinQrCodeImage');

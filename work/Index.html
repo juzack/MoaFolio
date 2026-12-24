@@ -315,7 +315,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.6.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.6.1</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -525,10 +525,12 @@
         <p id="shareViewHeading" hidden style="font-weight: 700; font-size: 0.95rem; margin-bottom: 8px; color: var(--on-surface);">일반 보기 링크 — 학부모·다른 반용, 볼 수만 있어요</p>
         <div
           style="background: var(--surface-white); padding: 15px; border-radius: 1rem; box-shadow: var(--ambient-shadow); margin-bottom: 12px; display: inline-block;">
-          <img id="qrCodeImage" src="" alt="프로젝트 공유 QR 코드" style="width: 180px; height: 180px; display: none;">
-          <div id="qrLoading"
-            style="width: 180px; height: 180px; display: flex; justify-content: center; align-items: center; color: var(--color-muted-text); padding: 8px; box-sizing: border-box; font-size: 0.9rem; line-height: 1.4;">
-            생성 중...</div>
+          <button type="button" id="viewQrZoomBtn" class="qr-zoom-trigger" data-action="zoom-view-qr" aria-label="QR 크게 보기">
+            <img id="qrCodeImage" src="" alt="프로젝트 공유 QR 코드" style="width: 180px; height: 180px; display: none;">
+            <div id="qrLoading"
+              style="width: 180px; height: 180px; display: flex; justify-content: center; align-items: center; color: var(--color-muted-text); padding: 8px; box-sizing: border-box; font-size: 0.9rem; line-height: 1.4;">
+              생성 중...</div>
+          </button>
         </div>
         <div style="width: 100%; display: flex; gap: 8px;">
           <input type="text" id="shareUrlInput" readonly
@@ -543,10 +545,12 @@
         <p style="color: var(--on-surface-variant); font-size: 0.8rem; margin-bottom: 10px;">이 링크를 받은 사람은 누구나 글을 쓸 수 있어요. 반 밖으로 퍼지면 새로 만들어 주세요.</p>
         <div
           style="background: var(--surface-white); padding: 15px; border-radius: 1rem; box-shadow: var(--ambient-shadow); margin-bottom: 12px; display: inline-block;">
-          <img id="joinQrCodeImage" src="" alt="손님 참여 QR 코드" style="width: 180px; height: 180px; display: none;">
-          <div id="joinQrLoading"
-            style="width: 180px; height: 180px; display: flex; justify-content: center; align-items: center; color: var(--color-muted-text); padding: 8px; box-sizing: border-box; font-size: 0.9rem; line-height: 1.4;">
-            생성 중...</div>
+          <button type="button" id="joinQrZoomBtn" class="qr-zoom-trigger" data-action="zoom-join-qr" aria-label="QR 크게 보기">
+            <img id="joinQrCodeImage" src="" alt="손님 참여 QR 코드" style="width: 180px; height: 180px; display: none;">
+            <div id="joinQrLoading"
+              style="width: 180px; height: 180px; display: flex; justify-content: center; align-items: center; color: var(--color-muted-text); padding: 8px; box-sizing: border-box; font-size: 0.9rem; line-height: 1.4;">
+              생성 중...</div>
+          </button>
         </div>
         <div style="width: 100%; display: flex; gap: 8px;">
           <input type="text" id="joinShareUrlInput" readonly
@@ -557,6 +561,17 @@
         <button type="button" id="rotateJoinLinkBtn" data-action="rotate-join-link" class="cancel-btn"
           style="margin-top: 10px; padding: 8px 14px; font-size: 0.85rem;">참여 링크 새로 만들기</button>
       </div>
+    </div>
+  </div>
+
+  <div id="qrZoomOverlay" class="qr-zoom-overlay" role="dialog" aria-modal="true" aria-labelledby="qrZoomBoardTitle" hidden>
+    <div class="qr-zoom-card">
+      <button type="button" id="qrZoomCloseBtn" class="modal-close" data-action="close-qr-zoom" aria-label="닫기">&times;</button>
+      <h2 id="qrZoomBoardTitle" class="display-font qr-zoom-title"></h2>
+      <div class="qr-zoom-frame">
+        <img id="qrZoomImage" src="" alt="크게 보기 QR 코드" class="qr-zoom-img">
+      </div>
+      <p id="qrZoomCaption" class="qr-zoom-caption"></p>
     </div>
   </div>
 
@@ -856,9 +871,6 @@
           <input type="checkbox" id="policyRequireJoinKey" role="switch" disabled>
         </label>
         <p style="font-size: 0.8rem; color: var(--on-surface-variant); margin: -2px 0 8px;">켜면 지금까지 나눠 준 링크는 '보기 전용'이 됩니다. 학생 계정·동결·승인 후 게시는 그대로 적용됩니다.</p>
-        <button type="button" class="cancel-btn board-policy-save" data-action="save-board-policy" disabled>
-          정책 저장
-        </button>
       </section>
 
       </div>
