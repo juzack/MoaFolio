@@ -4,7 +4,7 @@ const CACHE_GEN_KEY = "DASHBOARD_DATA_GEN";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-11-29-q2-lobby-subtitle";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.5.2";
+const APP_VERSION = "1.5.4";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -2935,8 +2935,22 @@ function isRowActive_(statusVal) {
 /**
  * 시트 끝에 필요한 컬럼들이 없으면 기존 컬럼 순서를 유지한 채 추가한다(기존 행은 빈 칸 유지).
  */
-function ensureColumns_(sheet, columnNames) {
+function ensureColumns_(sheet, columnNames, existingHeadersOpt) {
     if (!sheet || !Array.isArray(columnNames)) return [];
+    // 넘겨받은 머리글에 필요한 열이 모두 있을 때만 빠른 경로로 시트 읽기를 건너뛴다.
+    // 하나라도 없으면 시트에서 실제 머리글을 다시 읽어 오래된 값으로 덮어쓰지 않는다.
+    if (Array.isArray(existingHeadersOpt) && existingHeadersOpt.length > 0) {
+        let allPresent = true;
+        for (let i = 0; i < columnNames.length; i++) {
+            if (existingHeadersOpt.indexOf(columnNames[i]) === -1) {
+                allPresent = false;
+                break;
+            }
+        }
+        if (allPresent) {
+            return existingHeadersOpt.slice();
+        }
+    }
     const lastCol = sheet.getLastColumn();
     if (lastCol <= 0) return [];
     const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
@@ -3031,8 +3045,8 @@ function ensureReactionsSheet_() {
  * 시트에 소프트 삭제 5개 컬럼이 없으면 기존 컬럼 순서를 유지한 채 끝에 추가한다.
  * 기존 행의 값은 일괄로 채우지 않는다(빈 칸 = Active).
  */
-function ensureSoftDeleteColumns_(sheet) {
-    return ensureColumns_(sheet, SOFT_DELETE_COLUMNS);
+function ensureSoftDeleteColumns_(sheet, existingHeadersOpt) {
+    return ensureColumns_(sheet, SOFT_DELETE_COLUMNS, existingHeadersOpt);
 }
 
 /**
@@ -3211,6 +3225,34 @@ function findActiveRowIndex_(sheet, idColumnName, targetIdValue) {
         }
     }
     return -1;
+}
+
+/**
+ * 지정된 시트에서 활성(Status !== Deleted) 행의 1-based 번호와 헤더 기준 객체를 한 번의 읽기로 반환한다.
+ */
+function findActiveRowObject_(sheet, idColumnName, targetIdValue) {
+    if (!sheet) return null;
+    const values = sheet.getDataRange().getValues();
+    if (values.length <= 1) return null;
+
+    const headers = values[0] || [];
+    const idIndex = headers.indexOf(idColumnName);
+    if (idIndex === -1) return null;
+    const statusIdx = headers.indexOf("Status");
+
+    const targetStr = String(targetIdValue || "").trim();
+    if (!targetStr) return null;
+    for (let i = 1; i < values.length; i++) {
+        if (statusIdx !== -1 && isRowDeleted_(values[i][statusIdx])) continue;
+        if (String(values[i][idIndex]).trim() === targetStr) {
+            const obj = {};
+            for (let c = 0; c < headers.length; c++) {
+                obj[headers[c]] = values[i][c];
+            }
+            return { rowIndex: i + 1, obj: obj };
+        }
+    }
+    return null;
 }
 
 /**
@@ -3648,7 +3690,12 @@ function uploadFileToDrive_(fileData, fileName, fileMimeType, boardName, authorN
 
     const blob = Utilities.newBlob(decodedBytes, mime, newFileName);
     const file = targetFolder.createFile(blob);
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    try {
+        file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    } catch (shareErr) {
+        try { file.setTrashed(true); } catch (trashErr) {}
+        throw shareErr;
+    }
     
     return {
         fileId: file.getId(),
@@ -3697,8 +3744,10 @@ function doGet(e) {
         .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
-function clearCache_() {
-    SpreadsheetApp.flush(); // Force pending sheet edits to write immediately
+function clearCache_(options) {
+    if (!(options && options.skipFlush)) {
+        SpreadsheetApp.flush(); // Force pending sheet edits to write immediately
+    }
     try {
         const cache = CacheService.getScriptCache();
         // [2026-11-27] 세대 표식을 바꿔 모든 LOBBY_<gen>, BOARD_<gen>_<boardId> 캐시를 즉시 무효화한다.
@@ -4192,19 +4241,14 @@ function handleAddPost_(data) {
     let committed = false;
     try {
         const bSheet = getSheet_("Boards");
-        const bRowIdx = findActiveRowIndex_(bSheet, "Board_ID", verifiedBoardId);
-        if (bRowIdx === -1) {
+        const liveBoardEntry = findActiveRowObject_(bSheet, "Board_ID", verifiedBoardId);
+        if (!liveBoardEntry) {
             trashDriveFileSafe_(fileId);
             lockErrorResponse = JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         } else {
             // 잠금 안에서 최신 보드 행으로 쓰기 정책(전역/보드 동결·권한·가입모드) 및 Require_Approval 재확인
-            const bValues = bSheet.getDataRange().getValues();
             perfLap_("boardRecheck");
-            const bHeaders = bValues[0] || [];
-            const liveBoardObj = {};
-            for (let c = 0; c < bHeaders.length; c++) {
-                liveBoardObj[bHeaders[c]] = bValues[bRowIdx - 1][c];
-            }
+            const liveBoardObj = liveBoardEntry.obj;
             const latestPolicyCheck = checkWritePolicy_(
                 writeAuth.session,
                 verifiedBoardId,
@@ -4248,9 +4292,13 @@ function handleAddPost_(data) {
 
                     postId = Utilities.getUuid();
                     const timestamp = new Date().toISOString();
-                    ensureSoftDeleteColumns_(sheet);
-                    ensureColumns_(sheet, POST_M4_COLUMNS);
-                    const headers = ensureColumns_(sheet, POST_M5_COLUMNS);
+                    // [v1.5.4] 열 매핑 직전에 실제 머리글을 한 번 읽어(앞서 읽은 hdr는 쓰지 않음) 세 번의 열 확인에 함께 쓴다.
+                    // 교사가 시트에서 열을 옮겨도 값이 엉뚱한 열에 들어가지 않게 한다.
+                    const liveLastCol = sheet.getLastColumn();
+                    const liveHdr = liveLastCol > 0 ? sheet.getRange(1, 1, 1, liveLastCol).getValues()[0] : [];
+                    let headers = ensureSoftDeleteColumns_(sheet, liveHdr);
+                    headers = ensureColumns_(sheet, POST_M4_COLUMNS, headers);
+                    headers = ensureColumns_(sheet, POST_M5_COLUMNS, headers);
 
                     const rowDataObj = {
                         "Board_ID": verifiedBoardId,
@@ -4289,7 +4337,7 @@ function handleAddPost_(data) {
                     perfLap_("append");
                     runBestEffortCacheSteps_("addPost 커밋 후 캐시·버전 무효화", [
                         function () { invalidatePostsMetaCache_(); },
-                        function () { clearCache_(); },
+                        function () { clearCache_({ skipFlush: true }); },
                         function () { bumpBoardVersion_(verifiedBoardId); }
                     ]);
                 }
@@ -4477,7 +4525,7 @@ function handleDeleteTopic_(data) {
         SpreadsheetApp.flush();
         invalidateTopicsMetaCache_();
         invalidatePostsMetaCache_();
-        clearCache_();
+        clearCache_({ skipFlush: true });
         bumpBoardVersion_(currentBoardId);
         return null;
     });
@@ -4539,7 +4587,8 @@ function handleAddComment_(data) {
     // 잠금 안에서 부모 글과 보드가 여전히 Active 및 공개 상태인지 재확인 후 추가
     const lockRes = withScriptLock_(function () {
         const bSheet = getSheet_("Boards");
-        if (findActiveRowIndex_(bSheet, "Board_ID", targetBoardId) === -1) {
+        const liveBoardEntry = findActiveRowObject_(bSheet, "Board_ID", targetBoardId);
+        if (!liveBoardEntry) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
         const latestPostMeta = findActivePostMetaById_(targetPostId);
@@ -4553,7 +4602,8 @@ function handleAddComment_(data) {
         if (!latestVis.ok) {
             return JSONResponse_(latestVis.error);
         }
-        const latestPolicy = checkWritePolicy_(writeAuth.session, targetBoardId, "addComment", null, { insideLock: true });
+        // 잠금 안 최신 행 기준, 화면의 canComment/canReact는 최대 60초 늦을 수 있음
+        const latestPolicy = checkWritePolicy_(writeAuth.session, targetBoardId, "addComment", liveBoardEntry.obj, { insideLock: true });
         if (!latestPolicy.ok) {
             return JSONResponse_(latestPolicy.error);
         }
@@ -4583,7 +4633,7 @@ function handleAddComment_(data) {
         SpreadsheetApp.flush();
         // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
         runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신", [
-            function () { clearCache_(); },
+            function () { clearCache_({ skipFlush: true }); },
             function () { bumpBoardVersion_(targetBoardId); }
         ]);
         return null;
@@ -7844,7 +7894,8 @@ function handleToggleReaction_(data) {
     let likeCount = 0;
     const lockRes = withScriptLock_(function () {
         const bSheet = getSheet_("Boards");
-        if (findActiveRowIndex_(bSheet, "Board_ID", targetBoardId) === -1) {
+        const liveBoardEntry = findActiveRowObject_(bSheet, "Board_ID", targetBoardId);
+        if (!liveBoardEntry) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
         const latestPostMeta = findActivePostMetaById_(targetPostId);
@@ -7855,7 +7906,8 @@ function handleToggleReaction_(data) {
         if (!latestVis.ok) {
             return JSONResponse_(latestVis.error);
         }
-        const latestPolicy = checkWritePolicy_(writeAuth.session, targetBoardId, "react", null, { insideLock: true });
+        // 잠금 안 최신 행 기준, 화면의 canComment/canReact는 최대 60초 늦을 수 있음
+        const latestPolicy = checkWritePolicy_(writeAuth.session, targetBoardId, "react", liveBoardEntry.obj, { insideLock: true });
         if (!latestPolicy.ok) {
             return JSONResponse_(latestPolicy.error);
         }
@@ -7904,7 +7956,7 @@ function handleToggleReaction_(data) {
         SpreadsheetApp.flush();
         // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
         runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신", [
-            function () { clearCache_(); },
+            function () { clearCache_({ skipFlush: true }); },
             function () { bumpBoardVersion_(targetBoardId); }
         ]);
         return null;

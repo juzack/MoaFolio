@@ -1424,17 +1424,35 @@
         }
       });
       // [접근성] 바깥을 눌러 닫을 수 있는 창(data-close-on-backdrop)은 Esc로도 닫는다. 맨 위(나중) 창부터.
-      // 발표 모드·암호 입력 창은 각자 Esc를 처리하므로 열려 있으면 건드리지 않는다.
+      // 발표 모드·암호 입력 창·바깥 클릭으로 닫을 수 없는 차단 창(#reloginModal 등)이 열려 있으면 아무것도 닫지 않는다.
+      // [v1.5.4] 맨 위에 보이는 창 하나만 본다(z-index가 높고, 같으면 문서에서 나중 것). 그 창이 차단 창이면 아무것도 닫지 않는다.
+      const topOpenModalOverlay = () => {
+        const shown = Array.from(document.querySelectorAll('.modal-overlay'))
+          .filter(el => el.style && (el.style.display === 'flex' || el.style.display === 'block'));
+        let top = null, topZ = -Infinity;
+        shown.forEach(el => {
+          let z = parseInt(el.style.zIndex, 10);
+          if (isNaN(z) && typeof window.getComputedStyle === 'function') {
+            try { z = parseInt(window.getComputedStyle(el).zIndex, 10); } catch (e) {}
+          }
+          if (isNaN(z)) z = 0;
+          if (z >= topZ) { topZ = z; top = el; }
+        });
+        return top;
+      };
+      const hasBlockingModalOpen = () => {
+        const top = topOpenModalOverlay();
+        return Boolean(top && !top.hasAttribute('data-close-on-backdrop'));
+      };
       document.addEventListener('keydown', function (event) {
         if (event.key !== 'Escape' || event.defaultPrevented) return;
         const present = document.getElementById('presentModeOverlay');
         if (present && !present.hidden) return;
-        if (document.querySelector('.password-dialog-overlay')) return;
-        const open = Array.from(document.querySelectorAll('.modal-overlay[data-close-on-backdrop]'))
-          .filter(el => el.id && el.style.display === 'flex');
-        if (!open.length) return;
+        if (document.querySelector('.password-dialog-overlay') || hasBlockingModalOpen()) return;
+        const top = topOpenModalOverlay();
+        if (!top || !top.id || !top.hasAttribute('data-close-on-backdrop')) return;
         event.preventDefault();
-        closeModal(open[open.length - 1].id);
+        closeModal(top.id);
       });
       const snapshotShown = showLobbySnapshotIfAny();
       // 새 탭처럼 세션이 없을 때는 로비 데이터도 같은 요청으로 받는다(왕복 1회 절약).
@@ -2080,9 +2098,9 @@
       return `${baseName}.jpg`;
     }
 
-    function compressImage(file) {
+    function compressImageToDataUrl(file) {
       return new Promise((resolve, reject) => {
-        if (!file.type.startsWith('image/')) return resolve(file);
+        if (!file || !file.type || !file.type.startsWith('image/')) return resolve(null);
         const reader = new FileReader();
         reader.readAsDataURL(file);
         reader.onload = (event) => {
@@ -2102,13 +2120,11 @@
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, width, height);
             const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
-            const byteString = atob(dataUrl.split(',')[1]);
-            const ab = new ArrayBuffer(byteString.length);
-            const ia = new Uint8Array(ab);
-            for (let i = 0; i < byteString.length; i++) {
-              ia[i] = byteString.charCodeAt(i);
-            }
-            resolve(new File([ab], jpegFileName(file.name), { type: 'image/jpeg' }));
+            resolve({
+              dataUrl,
+              fileName: jpegFileName(file.name),
+              mimeType: 'image/jpeg'
+            });
           };
           img.onerror = reject;
         };
@@ -2123,7 +2139,7 @@
       const file = event.target.files[0];
       if (!file) return;
       // [2026-09-14] 업로드 전 크기 검사.
-      // 사진은 compressImage()가 1200px로 줄이지만 동영상/PDF는 원본 그대로
+      // 사진은 compressImageToDataUrl()이 1200px로 줄이지만 동영상/PDF는 원본 그대로
       // base64(+33%)로 전송되어, 용량이 크면 서버에서 조용히 실패했다.
       const MAX_UPLOAD_MB = 20;
       const isImage = (file.type || '').startsWith('image/');
@@ -3553,23 +3569,37 @@
       try {
         if (currentSelectedFile) {
           const selectedFile = currentSelectedFile;
-          let fileToUpload = selectedFile;
-          try {
-            fileToUpload = await compressImage(selectedFile);
-          } catch (error) {
-            console.warn("이미지 압축 실패, 원본 업로드 진행:", error);
+          let preparedName = selectedFile.name;
+          let preparedMime = selectedFile.type;
+          let encodedFileData = '';
+          let compressed = null;
+          if ((selectedFile.type || '').startsWith('image/')) {
+            try {
+              compressed = await compressImageToDataUrl(selectedFile);
+            } catch (error) {
+              console.warn("이미지 압축 실패, 원본 업로드 진행:", error);
+            }
           }
-          if (!isAllowedUploadFile(fileToUpload)) {
-            throw new Error('파일 확장자와 형식이 일치하지 않거나 허용되지 않는 파일입니다.');
+          if (compressed && compressed.dataUrl) {
+            preparedName = compressed.fileName;
+            preparedMime = compressed.mimeType;
+            encodedFileData = compressed.dataUrl;
+            if (!isAllowedUploadFile({ name: preparedName, type: preparedMime })) {
+              throw new Error('파일 확장자와 형식이 일치하지 않거나 허용되지 않는 파일입니다.');
+            }
+          } else {
+            if (!isAllowedUploadFile(selectedFile)) {
+              throw new Error('파일 확장자와 형식이 일치하지 않거나 허용되지 않는 파일입니다.');
+            }
+            encodedFileData = await getBase64(selectedFile);
           }
-          const encodedFileData = await getBase64(fileToUpload);
           const dataUrlMimeMatch = /^data:([^;,]+)(?:;[^,]*)?,/i.exec(String(encodedFileData || ''));
-          const declaredFileMime = String(fileToUpload.type || '').split(';')[0].trim().toLowerCase();
+          const declaredFileMime = String(preparedMime || '').split(';')[0].trim().toLowerCase();
           if (!dataUrlMimeMatch || dataUrlMimeMatch[1].trim().toLowerCase() !== declaredFileMime) {
             throw new Error('첨부 파일의 MIME 형식이 일치하지 않습니다.');
           }
-          fileName = fileToUpload.name;
-          fileMimeType = fileToUpload.type;
+          fileName = preparedName;
+          fileMimeType = preparedMime;
           fileData = encodedFileData;
           removeFilePreview();
         }
@@ -6769,25 +6799,39 @@
 
       try {
         if (editSelectedFile) {
-          let fileToUpload = editSelectedFile;
-          try {
-            fileToUpload = await compressImage(editSelectedFile);
-          } catch (error) {
-            console.warn('이미지 압축 실패, 원본 업로드 진행:', error);
+          let preparedName = editSelectedFile.name;
+          let preparedMime = editSelectedFile.type;
+          let fileData = '';
+          let compressed = null;
+          if ((editSelectedFile.type || '').startsWith('image/')) {
+            try {
+              compressed = await compressImageToDataUrl(editSelectedFile);
+            } catch (error) {
+              console.warn('이미지 압축 실패, 원본 업로드 진행:', error);
+            }
           }
-          if (!isAllowedUploadFile(fileToUpload)) {
-            throw new Error('파일 확장자와 형식이 일치하지 않거나 허용되지 않는 파일입니다.');
+          if (compressed && compressed.dataUrl) {
+            preparedName = compressed.fileName;
+            preparedMime = compressed.mimeType;
+            fileData = compressed.dataUrl;
+            if (!isAllowedUploadFile({ name: preparedName, type: preparedMime })) {
+              throw new Error('파일 확장자와 형식이 일치하지 않거나 허용되지 않는 파일입니다.');
+            }
+          } else {
+            if (!isAllowedUploadFile(editSelectedFile)) {
+              throw new Error('파일 확장자와 형식이 일치하지 않거나 허용되지 않는 파일입니다.');
+            }
+            fileData = await getBase64(editSelectedFile);
           }
-          const fileData = await getBase64(fileToUpload);
           const dataUrlMimeMatch = /^data:([^;,]+)(?:;[^,]*)?,/i.exec(String(fileData || ''));
-          const fileMimeType = String(fileToUpload.type || '').split(';')[0].trim().toLowerCase();
+          const fileMimeType = String(preparedMime || '').split(';')[0].trim().toLowerCase();
           if (!dataUrlMimeMatch || dataUrlMimeMatch[1].trim().toLowerCase() !== fileMimeType) {
             throw new Error('첨부 파일의 MIME 형식이 일치하지 않습니다.');
           }
           filePayload = {
             fileData,
-            fileName: fileToUpload.name,
-            fileMimeType: fileToUpload.type
+            fileName: preparedName,
+            fileMimeType: preparedMime
           };
         }
 
@@ -7080,8 +7124,10 @@
       document.getElementById('boardModal').style.display = 'flex';
     }
 
-    // [접근성] 상세 창을 연 요소를 기억해 닫을 때 그곳으로 초점을 돌려준다.
+    // [접근성] 상세 창/공유 창을 연 요소를 기억해 닫을 때 그곳으로 초점을 돌려준다.
     let viewModalReturnFocus = null;
+    let shareModalReturnFocus = null;
+    let shareModalRequestSeq = 0;
 
     function closeModal(modalId) {
       const modal = document.getElementById(modalId);
@@ -7090,6 +7136,21 @@
         const back = viewModalReturnFocus;
         viewModalReturnFocus = null;
         setTimeout(() => { if (document.contains(back)) back.focus(); }, 0);
+      }
+      if (modalId === 'shareModal') {
+        shareModalRequestSeq++;
+        if (shareModalReturnFocus) {
+          const back = shareModalReturnFocus;
+          shareModalReturnFocus = null;
+          // 닫은 직후 공유 창이 다시 열렸거나 다른 창(재로그인 등)이 떠 있으면 그 창의 초점을 빼앗지 않는다.
+          setTimeout(() => {
+            if (modal.style.display === 'flex') return;
+            const otherOpen = Array.from(document.querySelectorAll('.modal-overlay'))
+              .some(el => el.style && (el.style.display === 'flex' || el.style.display === 'block'));
+            if (otherOpen) return;
+            if (document.contains(back)) back.focus();
+          }, 0);
+        }
       }
       if (modalId === 'cloneBoardModal' && cloneRequestInProgress) return;
       modal.style.display = 'none';
@@ -8384,33 +8445,64 @@
      */
     async function openShareModal() {
       if (!currentBoardId) return;
+      const reqBoardId = currentBoardId;
+      const reqSeq = ++shareModalRequestSeq;
       const sharePageUrl = new URL(GAS_URL || window.location.href);
-      sharePageUrl.searchParams.set('boardId', currentBoardId);
+      sharePageUrl.searchParams.set('boardId', reqBoardId);
       const longUrl = sharePageUrl.toString();
+      const shareModal = document.getElementById('shareModal');
       const urlInput = document.getElementById('shareUrlInput');
       const qrImg = document.getElementById('qrCodeImage');
       const qrLoading = document.getElementById('qrLoading');
-      
-      urlInput.value = "단축 주소 생성 중...";
+      const copyBtn = document.getElementById('copyShareLinkBtn');
+      const shareTrigger = Array.from(document.querySelectorAll('[data-action="open-share"]'))
+        .find(el => !el.hidden && (el.offsetParent !== null || el.getClientRects?.().length > 0))
+        || document.querySelector('[data-action="open-share"]');
+      shareModalReturnFocus = shareTrigger
+        || document.querySelector('.header-project-wrapper')
+        || document.getElementById('currentBoardTitle');
+
+      const isCurrentRequest = () => (
+        reqSeq === shareModalRequestSeq
+        && currentBoardId === reqBoardId
+        && shareModal
+        && shareModal.style.display === 'flex'
+      );
+
+      // 처음부터 유효한 긴 주소를 넣어 언제 복사해도 깨지지 않게 한다.
+      urlInput.value = longUrl;
       qrImg.style.display = 'none';
+      qrLoading.textContent = "생성 중...";
       qrLoading.style.display = 'flex';
-      document.getElementById('shareModal').style.display = 'flex';
+      shareModal.style.display = 'flex';
+      if (copyBtn && typeof copyBtn.focus === 'function') {
+        copyBtn.focus();
+      }
       
       let shareUrl = longUrl;
       if (isTeacherMode) {
         const res = await sendGASRequest({ action: 'shortenUrl', longUrl: longUrl });
-        if (res.success) {
+        if (!isCurrentRequest()) return;
+        if (res && res.success && res.shortUrl) {
           shareUrl = res.shortUrl;
-        } else {
+        } else if (res && res.message) {
           showToastNotification('단축 주소를 만들지 못했습니다: ' + res.message, 'error');
         }
       }
+      if (!isCurrentRequest()) return;
       urlInput.value = shareUrl;
       
       const qrApiUrl = "https:\/\/api.qrserver.com/v1/create-qr-code/?size=250x250&data=" + encodeURIComponent(shareUrl);
       qrImg.onload = () => {
+        if (!isCurrentRequest()) return;
         qrLoading.style.display = 'none';
         qrImg.style.display = 'block';
+      };
+      qrImg.onerror = () => {
+        if (!isCurrentRequest()) return;
+        qrImg.style.display = 'none';
+        qrLoading.textContent = "QR을 만들지 못했어요. 주소 복사를 이용해 주세요.";
+        qrLoading.style.display = 'flex';
       };
       qrImg.src = qrApiUrl;
     }

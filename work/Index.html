@@ -315,7 +315,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.5.2</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.5.4</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -515,23 +515,23 @@
   <div id="presentModeOverlay" class="present-mode-overlay" role="dialog" aria-modal="true"
     aria-label="발표 모드" tabindex="-1" hidden></div>
 
-  <div class="modal-overlay" id="shareModal">
-    <div class="modal-content" style="max-width: 450px; text-align: center; align-items: center;">
+  <div class="modal-overlay" id="shareModal" data-close-on-backdrop>
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle" tabindex="-1" style="max-width: 450px; text-align: center; align-items: center;">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="shareModal" aria-label="닫기">&times;</button>
-      <h2 class="display-font" style="margin-bottom: 5px;">프로젝트 공유하기</h2>
+      <h2 id="shareModalTitle" class="display-font" style="margin-bottom: 5px;">프로젝트 공유하기</h2>
       <p style="color: var(--on-surface-variant); font-size: 0.9rem; margin-bottom: 20px;">QR코드를 스캔하거나 링크를 복사하여 공유하세요.
       </p>
       <div
         style="background: var(--surface-white); padding: 15px; border-radius: 1rem; box-shadow: var(--ambient-shadow); margin-bottom: 20px; display: inline-block;">
-        <img id="qrCodeImage" src="" alt="QR Code" style="width: 180px; height: 180px; display: none;">
+        <img id="qrCodeImage" src="" alt="프로젝트 공유 QR 코드" style="width: 180px; height: 180px; display: none;">
         <div id="qrLoading"
-          style="width: 180px; height: 180px; display: flex; justify-content: center; align-items: center; color: var(--color-muted-text);">
+          style="width: 180px; height: 180px; display: flex; justify-content: center; align-items: center; color: var(--color-muted-text); padding: 8px; box-sizing: border-box; font-size: 0.9rem; line-height: 1.4;">
           생성 중...</div>
       </div>
       <div style="width: 100%; display: flex; gap: 8px;">
         <input type="text" id="shareUrlInput" readonly
           style="flex: 1; background: var(--surface-container-high); font-size: 0.85rem; color: var(--color-muted-text-dark);">
-        <button data-action="copy-share-link" class="submit-btn"
+        <button id="copyShareLinkBtn" data-action="copy-share-link" class="submit-btn"
           style="margin: 0; padding: 0 20px; border-radius: 8px; font-size: 0.9rem; white-space: nowrap;">주소 복사</button>
       </div>
     </div>
