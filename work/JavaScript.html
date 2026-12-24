@@ -11136,60 +11136,115 @@ var qrcode = function() {
     let qrZoomSeq = 0;
     let qrZoomBoardId = '';
     let qrZoomReturnFocus = null;
-    let qrZoomCurrentUrl = '';
     let qrZoomCurrentPx = 0;
-    let qrZoomRenderedPx = 0;
-    let qrZoomRenderedCellSize = 0;
-    let qrZoomModCount = 0;
+    let qrZoomRatio = 0.9;
     let qrZoomEventsBound = false;
-    const QR_ZOOM_STEP_PX = 48;
+    const QR_ZOOM_MIN_RATIO = 0.4;
+    const QR_ZOOM_DEFAULT_RATIO = 1.0; /* 처음부터 위아래 글자 자리를 뺀 가장 큰 크기 */
+    const QR_ZOOM_MAX_RATIO = 1.0;
+    const QR_ZOOM_STEP_RATIO = 0.1;
+    // v1.6.4: [제목·링크 설명] - QR - [−][+]를 한 덩어리로 화면 가운데에 둔다.
+    // QR 그림에는 흰 테두리를 넣지 않아, 링크 길이(칸 수)와 상관없이 검은 영역이 같은 크기가 된다.
+    // 찍기에 필요한 흰 여백은 QR과 글자·버튼 사이(GAP)와 화면 둘레(SIDE)로 둔다.
+    const QR_ZOOM_TOP_BAND = 56;
+    const QR_ZOOM_BOTTOM_BAND = 44;
+    const QR_ZOOM_GAP = 24;
+    const QR_ZOOM_EDGE = 8;
+    const QR_ZOOM_SIDE = 24;
 
-    function getQrZoomBounds() {
-      const vw = window.innerWidth || 720;
-      const vh = window.innerHeight || 720;
-      const minSide = Math.min(vw, vh);
-      const basePx = Math.max(160, Math.round(Math.min(minSide * 0.7, vh * 0.62, 560)));
-      const chromeH = vw <= 680 ? 220 : 200;
-      const chromeW = vw <= 680 ? 80 : 120;
-      const maxPx = Math.max(basePx, Math.floor(Math.min(vw - chromeW, vh - chromeH)));
-      return { basePx, maxPx };
+    function computeQrZoomLayout(vw, vh, ratio) {
+      const safeW = Math.max(1, vw || 720);
+      const safeH = Math.max(1, vh || 720);
+      const minSide = Math.min(safeW, safeH);
+      const maxPx = Math.max(0, Math.floor(Math.min(safeW - QR_ZOOM_SIDE * 2, safeH - QR_ZOOM_TOP_BAND - QR_ZOOM_BOTTOM_BAND - QR_ZOOM_GAP * 2 - QR_ZOOM_EDGE * 2)));
+      const basePx = Math.min(Math.floor(minSide * QR_ZOOM_DEFAULT_RATIO), maxPx);
+      const minPx = Math.min(Math.floor(minSide * QR_ZOOM_MIN_RATIO), maxPx);
+      const desiredPx = (ratio !== undefined)
+        ? Math.floor(minSide * ratio)
+        : basePx;
+      const sizePx = Math.max(minPx, Math.min(maxPx, desiredPx));
+      return {
+        layout: 'stacked',
+        minSide,
+        minPx,
+        basePx,
+        maxPx,
+        sizePx
+      };
     }
 
-    function updateQrZoomButtons(basePx, maxPx) {
+    function getQrZoomBounds() {
+      return computeQrZoomLayout(getQrZoomViewport().width, getQrZoomViewport().height, qrZoomRatio);
+    }
+
+    function applyQrZoomLayoutClass(overlay, layout) {
+      if (!overlay || !overlay.classList) return;
+      overlay.classList.toggle('is-side', layout === 'side');
+      overlay.classList.toggle('is-stacked', layout !== 'side');
+    }
+
+    function updateQrZoomButtons(minPx, maxPx) {
       const outBtn = document.getElementById('qrZoomOutBtn');
       const inBtn = document.getElementById('qrZoomInBtn');
-      if (outBtn) outBtn.disabled = qrZoomCurrentPx <= basePx;
+      if (outBtn) outBtn.disabled = qrZoomCurrentPx <= minPx;
       if (inBtn) inBtn.disabled = qrZoomCurrentPx >= maxPx;
     }
 
-    function applyQrZoomSize(requestedPx, options) {
+    function computeQrZoomAnchors(vh, maxPx) {
+      const groupH = QR_ZOOM_TOP_BAND + QR_ZOOM_GAP + maxPx + QR_ZOOM_GAP + QR_ZOOM_BOTTOM_BAND;
+      const headTop = Math.max(QR_ZOOM_EDGE, Math.floor(((vh || 0) - groupH) / 2));
+      return {
+        headTop,
+        qrCenter: headTop + QR_ZOOM_TOP_BAND + QR_ZOOM_GAP + Math.floor(maxPx / 2),
+        footerTop: headTop + QR_ZOOM_TOP_BAND + QR_ZOOM_GAP + maxPx + QR_ZOOM_GAP
+      };
+    }
+
+    function applyQrZoomSize(ratioOverride) {
+      const overlay = document.getElementById('qrZoomOverlay');
       const imgEl = document.getElementById('qrZoomImage');
-      const { basePx, maxPx } = getQrZoomBounds();
-      const clampedPx = Math.max(basePx, Math.min(maxPx, Math.round(requestedPx || basePx)));
-      qrZoomCurrentPx = clampedPx;
-      if (imgEl) {
-        if (imgEl.style) {
-          imgEl.style.width = clampedPx + 'px';
-          imgEl.style.height = clampedPx + 'px';
-        }
-        if (!(options && options.skipRerender) && qrZoomCurrentUrl && clampedPx > qrZoomRenderedPx && qrZoomRenderedCellSize < 40) {
-          const neededCell = Math.min(40, Math.ceil(clampedPx / ((qrZoomModCount || 33) + 8)));
-          if (neededCell > qrZoomRenderedCellSize) {
-            const sharperUrl = renderLargeQrDataUrl(qrZoomCurrentUrl, neededCell * ((qrZoomModCount || 33) + 8));
-            if (sharperUrl) imgEl.src = sharperUrl;
-          }
-        }
+      const ratio = (ratioOverride !== undefined) ? ratioOverride : qrZoomRatio;
+      const vp = getQrZoomViewport();
+      const info = computeQrZoomLayout(vp.width, vp.height, ratio);
+      qrZoomCurrentPx = info.sizePx;
+      applyQrZoomLayoutClass(overlay, info.layout);
+      // 오버레이도 실제로 보이는 높이에 맞춰, 아래 띠(캡션·버튼)가 주소창 밑으로 숨지 않게 한다.
+      if (overlay && overlay.style) {
+        overlay.style.top = (vp.top || 0) + 'px';
+        overlay.style.height = vp.height + 'px';
+        overlay.style.bottom = 'auto';
       }
-      updateQrZoomButtons(basePx, maxPx);
-      return clampedPx;
+      // 제목·버튼 자리와 QR 중심은 처음(가장 큰) 크기 기준으로 고정하고, 확대·축소 때는 QR 크기만 바꾼다.
+      const anchor = computeQrZoomAnchors(vp.height, info.maxPx);
+      const headEl = document.getElementById('qrZoomHead');
+      const footerEl = document.getElementById('qrZoomFooter');
+      if (headEl && headEl.style) headEl.style.top = anchor.headTop + 'px';
+      if (footerEl && footerEl.style) footerEl.style.top = anchor.footerTop + 'px';
+      if (imgEl && imgEl.style) {
+        imgEl.style.width = info.sizePx + 'px';
+        imgEl.style.height = info.sizePx + 'px';
+        imgEl.style.top = anchor.qrCenter + 'px';
+      }
+      updateQrZoomButtons(info.minPx, info.maxPx);
+      return info.sizePx;
     }
 
     function stepQrZoom(direction) {
       const overlay = document.getElementById('qrZoomOverlay');
       if (!overlay || overlay.hidden) return;
-      const { basePx } = getQrZoomBounds();
-      const current = qrZoomCurrentPx || basePx;
-      applyQrZoomSize(current + direction * QR_ZOOM_STEP_PX);
+      // 실제로 보이는 크기에서 한 단계 움직인다(위아래 띠 때문에 최대에 막혀 있을 때 [−]가 헛눌리지 않게).
+      const vp = getQrZoomViewport();
+      const minSide = Math.max(1, Math.min(vp.width || 720, vp.height || 720));
+      const info = computeQrZoomLayout(vp.width, vp.height, qrZoomRatio);
+      const currentRatio = (qrZoomCurrentPx > 0 ? qrZoomCurrentPx : info.sizePx) / minSide;
+      const nextRatio = Math.max(
+        QR_ZOOM_MIN_RATIO,
+        Math.min(QR_ZOOM_MAX_RATIO, Math.round((currentRatio + direction * QR_ZOOM_STEP_RATIO) * 100) / 100)
+      );
+      const maxRatio = (info.maxPx + 0.5) / minSide;
+      // 키울 때 최대에 반 단계 이내로 다가가면 최대로 맞춘다(처음 크기로 정확히 돌아오게).
+      qrZoomRatio = (direction > 0 && nextRatio >= maxRatio - QR_ZOOM_STEP_RATIO / 2) ? maxRatio : Math.min(nextRatio, maxRatio);
+      applyQrZoomSize(qrZoomRatio);
     }
 
     function handleQrZoomWheel(event) {
@@ -11229,36 +11284,51 @@ var qrcode = function() {
       if (qrZoomEventsBound) return;
       qrZoomEventsBound = true;
       const overlay = document.getElementById('qrZoomOverlay');
-      const card = overlay && overlay.querySelector ? overlay.querySelector('.qr-zoom-card') : null;
-      if (card && typeof card.addEventListener === 'function') {
-        card.addEventListener('wheel', handleQrZoomWheel, { passive: false });
+      if (overlay && typeof overlay.addEventListener === 'function') {
+        overlay.addEventListener('wheel', handleQrZoomWheel, { passive: false });
       }
       if (typeof document.addEventListener === 'function') {
         document.addEventListener('keydown', handleQrZoomKeydown);
       }
       if (typeof window.addEventListener === 'function') {
-        window.addEventListener('resize', function () {
+        const onViewportChange = function () {
           const ov = document.getElementById('qrZoomOverlay');
           if (!ov || ov.hidden) return;
-          applyQrZoomSize(qrZoomCurrentPx);
-        });
+          applyQrZoomSize(qrZoomRatio);
+        };
+        window.addEventListener('resize', onViewportChange);
+        if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+          window.visualViewport.addEventListener('resize', onViewportChange);
+          window.visualViewport.addEventListener('scroll', onViewportChange);
+        }
       }
     }
 
-    function renderLargeQrDataUrl(text, targetPxOverride) {
+    // 휴대폰 주소창이 나타나고 사라질 때 실제로 보이는 높이가 window.innerHeight와 다를 수 있어,
+    // 손가락 확대(scale≠1)가 아닐 때는 visualViewport의 더 작은 값을 쓴다.
+    function getQrZoomViewport() {
+      let width = window.innerWidth || 720;
+      let height = window.innerHeight || 720;
+      let top = 0;
+      const vv = window.visualViewport;
+      if (vv && Math.abs((vv.scale || 1) - 1) < 0.01) {
+        if (vv.width > 0) width = Math.min(width, Math.floor(vv.width));
+        if (vv.height > 0) height = Math.min(height, Math.floor(vv.height));
+        if (vv.offsetTop > 0) top = Math.floor(vv.offsetTop);
+      }
+      return { width, height, top };
+    }
+
+    function renderLargeQrDataUrl(text) {
       try {
         if (typeof qrcode !== 'function' || !text) return '';
         const qr = qrcode(0, 'M');
         qr.addData(String(text));
         qr.make();
-        const modCount = qr.getModuleCount();
-        const minSide = Math.min(window.innerWidth || 720, window.innerHeight || 720);
-        const targetPx = Math.max(280, Math.round(targetPxOverride || (minSide * 0.7)));
-        const cellSize = Math.max(4, Math.min(40, Math.floor(targetPx / (modCount + 8))));
-        qrZoomModCount = modCount;
-        qrZoomRenderedCellSize = cellSize;
-        qrZoomRenderedPx = cellSize * (modCount + 8);
-        return qr.createDataURL(cellSize, cellSize * 4);
+        // 벡터 SVG로 한 번만 그려 어떤 크기(4K 포함)로 키워도 선명하고 다시 그릴 필요가 없다.
+        const rawSvg = qr.createSvgTag({ cellSize: 1, margin: 0, scalable: true }) /* 검은 영역 = 그림 크기. 흰 여백은 화면 배치로 둔다 */;
+        const crispSvg = rawSvg.replace(new RegExp('<' + 'svg\\b'), '<' + 'svg shape-rendering="crispEdges"');
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(crispSvg);
       } catch (e) {
         console.warn('큰 QR 생성 실패:', e);
         return '';
@@ -11274,8 +11344,7 @@ var qrcode = function() {
       const url = inputEl ? String(inputEl.value || '').trim() : '';
       if (!url) return;
 
-      const { basePx } = getQrZoomBounds();
-      const dataUrl = renderLargeQrDataUrl(url, basePx);
+      const dataUrl = renderLargeQrDataUrl(url);
       if (!dataUrl) {
         showToastNotification('QR을 만들지 못했어요. 주소 복사를 이용해 주세요.', 'error');
         return;
@@ -11284,7 +11353,7 @@ var qrcode = function() {
       bindQrZoomEvents();
       const seq = ++qrZoomSeq;
       qrZoomBoardId = String(currentBoardId);
-      qrZoomCurrentUrl = url;
+      qrZoomRatio = QR_ZOOM_DEFAULT_RATIO;
       qrZoomReturnFocus = document.getElementById(isJoin ? 'joinQrZoomBtn' : 'viewQrZoomBtn');
 
       const boardObj = (typeof allBoards !== 'undefined' && Array.isArray(allBoards))
@@ -11306,7 +11375,7 @@ var qrcode = function() {
         imgEl.alt = isJoin ? '손님 참여 QR 코드 크게 보기' : '일반 보기 QR 코드 크게 보기';
         imgEl.src = dataUrl;
       }
-      applyQrZoomSize(basePx, { skipRerender: true });
+      applyQrZoomSize(QR_ZOOM_DEFAULT_RATIO);
       if (noticeEl) noticeEl.hidden = true;
       overlay.hidden = false;
       if (closeBtn && typeof closeBtn.focus === 'function') closeBtn.focus();
@@ -11340,11 +11409,8 @@ var qrcode = function() {
     function closeQrZoom() {
       qrZoomSeq++;
       qrZoomBoardId = '';
-      qrZoomCurrentUrl = '';
       qrZoomCurrentPx = 0;
-      qrZoomRenderedPx = 0;
-      qrZoomRenderedCellSize = 0;
-      qrZoomModCount = 0;
+      qrZoomRatio = QR_ZOOM_DEFAULT_RATIO;
       const overlay = document.getElementById('qrZoomOverlay');
       const imgEl = document.getElementById('qrZoomImage');
       const noticeEl = document.getElementById('qrZoomFullscreenNotice');
@@ -11353,13 +11419,27 @@ var qrcode = function() {
         return;
       }
       overlay.hidden = true;
+      if (overlay.style) {
+        overlay.style.top = '';
+        overlay.style.height = '';
+        overlay.style.bottom = '';
+      }
+      if (overlay.classList) {
+        overlay.classList.remove('is-side');
+        overlay.classList.remove('is-stacked');
+      }
       if (imgEl) {
         imgEl.src = '';
         if (imgEl.style) {
           imgEl.style.width = '';
           imgEl.style.height = '';
+          imgEl.style.top = '';
         }
       }
+      ['qrZoomHead', 'qrZoomFooter'].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el && el.style) el.style.top = '';
+      });
       if (noticeEl) noticeEl.hidden = true;
       if (document.fullscreenElement === overlay && typeof document.exitFullscreen === 'function') {
         try { Promise.resolve(document.exitFullscreen()).catch(() => {}); } catch (e) {}

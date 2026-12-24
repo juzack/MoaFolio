@@ -315,7 +315,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.6.2</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.6.4</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -378,11 +378,11 @@
         <h2 class="display-font">새 프로젝트 만들기</h2>
         <p>새로운 탐구 활동이나 전시회를 위한 공간을 만듭니다.</p>
       </div>
-      <label class="input-label">프로젝트 이름</label>
+      <label class="input-label" for="newBoardName">프로젝트 이름</label>
       <input type="text" id="newBoardName" placeholder="예) 6학년 2반 디자인 전시회" required style="margin-bottom: 10px;">
 
       <!-- 방 잠금 기능 추가 -->
-      <label class="input-label">입장 암호 (선택)</label>
+      <label class="input-label" for="newBoardPassword">입장 암호 (선택)</label>
       <input type="text" id="newBoardPassword" maxlength="100" placeholder="비워두면 누구나 자유롭게 입장 가능" style="margin-bottom: 10px;">
 
       <div class="modal-actions">
@@ -411,12 +411,12 @@
 
       <div class="modal-form-grid">
       <div class="modal-form-col">
-      <label class="input-label" style="margin-top: 0;">작성자 이름</label>
+      <label class="input-label" for="postAuthor" style="margin-top: 0;">작성자 이름</label>
       <input type="text" id="postAuthor" maxlength="30" placeholder="본인의 이름을 적어주세요" required style="margin-bottom: 10px;">
 
-      <label class="input-label">작품 제목</label>
+      <label class="input-label" for="postName">작품 제목</label>
       <input type="text" id="postName" maxlength="100" placeholder="포스트의 제목을 입력하세요" required>
-      <label class="input-label">작품 내용 및 설명</label>
+      <label class="input-label" for="postContent">작품 내용 및 설명</label>
       <textarea id="postContent" maxlength="10000" placeholder="당신의 생각이나 프로젝트 제작 과정에 대해 자유롭게 설명해 주세요..." required
         style="height: 120px;"></textarea>
       <label class="input-label" for="postLink">관련 링크 (선택)</label>
@@ -427,7 +427,7 @@
       </div>
       </div>
       <div class="modal-form-col">
-      <label class="input-label">미디어 업로드</label>
+      <label class="input-label" for="postFile">미디어 업로드</label>
       <div class="file-upload-zone" id="fileUploadZone">
         <div class="file-icon-wrapper"><span class="ui-icon" data-icon="upload"></span></div>
         <div class="file-text-wrapper">
@@ -472,9 +472,9 @@
       <input type="hidden" id="editPostId">
       <div class="modal-form-grid">
       <div class="modal-form-col">
-      <label class="input-label" style="margin-top: 0;">작품 제목</label>
+      <label class="input-label" for="editPostName" style="margin-top: 0;">작품 제목</label>
       <input type="text" id="editPostName" maxlength="100" placeholder="작품 제목을 입력하세요" required>
-      <label class="input-label">작품 내용 및 설명</label>
+      <label class="input-label" for="editPostContent">작품 내용 및 설명</label>
       <textarea id="editPostContent" maxlength="10000" placeholder="작품에 대한 설명을 자유롭게 수정해 주세요..." required
         style="height: 120px;"></textarea>
       <label class="input-label" for="editPostLink">관련 링크 (선택)</label>
@@ -565,18 +565,16 @@
   </div>
 
   <div id="qrZoomOverlay" class="qr-zoom-overlay" role="dialog" aria-modal="true" aria-labelledby="qrZoomBoardTitle" hidden>
-    <div class="qr-zoom-card">
-      <button type="button" id="qrZoomCloseBtn" class="modal-close" data-action="close-qr-zoom" aria-label="닫기">&times;</button>
+    <div id="qrZoomHead" class="qr-zoom-head">
       <h2 id="qrZoomBoardTitle" class="display-font qr-zoom-title"></h2>
-      <div class="qr-zoom-frame">
-        <img id="qrZoomImage" src="" alt="크게 보기 QR 코드" class="qr-zoom-img">
-      </div>
-      <div class="qr-zoom-footer">
-        <p id="qrZoomCaption" class="qr-zoom-caption"></p>
-        <div class="qr-zoom-controls" role="group" aria-label="QR 크기 조절">
-          <button type="button" id="qrZoomOutBtn" class="qr-zoom-step-btn" data-action="qr-zoom-out" aria-label="QR 작게">−</button>
-          <button type="button" id="qrZoomInBtn" class="qr-zoom-step-btn" data-action="qr-zoom-in" aria-label="QR 크게">+</button>
-        </div>
+      <p id="qrZoomCaption" class="qr-zoom-caption"></p>
+    </div>
+    <button type="button" id="qrZoomCloseBtn" class="modal-close qr-zoom-close" data-action="close-qr-zoom" aria-label="닫기">&times;</button>
+    <img id="qrZoomImage" src="" alt="크게 보기 QR 코드" class="qr-zoom-img">
+    <div id="qrZoomFooter" class="qr-zoom-footer">
+      <div class="qr-zoom-controls" role="group" aria-label="QR 크기 조절">
+        <button type="button" id="qrZoomOutBtn" class="qr-zoom-step-btn" data-action="qr-zoom-out" aria-label="QR 작게">−</button>
+        <button type="button" id="qrZoomInBtn" class="qr-zoom-step-btn" data-action="qr-zoom-in" aria-label="QR 크게">+</button>
       </div>
     </div>
   </div>
