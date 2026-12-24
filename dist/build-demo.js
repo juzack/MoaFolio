@@ -427,14 +427,14 @@ function renderIndex() {
   html = html.replace(/<\?!=\s*include\('([A-Za-z]+)'\);?\s*\?>/g, (_, name) => { includes++; return read("work/" + name + ".html"); });
   html = html.replace(/<\?=\s*gasUrl\s*\?>/g, "");
   html = html.replace(/<\?=\s*requestedBoardId\s*\?>/g, "");
+  html = html.replace(/<\?=\s*requestedJoinKey\s*\?>/g, "");
   if (includes < 2) throw new Error("include 스크립틀릿을 찾지 못했습니다.");
   if (/<\?/.test(html.replace(/"<" \+ "\?"/g, ""))) console.warn("주의: 처리하지 않은 스크립틀릿이 남아 있습니다.");
 
   // Drive 주소를 가짜 표지/업로드 blob 으로 바꿔 끼운다(구글로 요청이 나가지 않게).
-  const counts = { thumb: 0, preview: 0, qr: 0 };
+  const counts = { thumb: 0, preview: 0 };
   html = html.replace(/"https:\\\/\\\/drive\.google\.com\/thumbnail\?id=" \+ (\w+) \+ "&sz=w(\d+)"/g, (_, v, w) => { counts.thumb++; return `__moaThumb(${v}, ${w})`; });
   html = html.replace(/"https:\\\/\\\/drive\.google\.com\/file\/d\/" \+ (\w+) \+ "\/preview"/g, (_, v) => { counts.preview++; return `__moaPreview(${v})`; });
-  html = html.replace(/"https:\\\/\\\/api\.qrserver\.com\/v1\/create-qr-code\/\?size=250x250&data=" \+ encodeURIComponent\((\w+)\)/g, (_, v) => { counts.qr++; return `__moaQr(${v})`; });
 
   html = html.replace(/<head([^>]*)>/i, (m) => m + '\n  <link rel="icon" href="data:,">\n  <script src="trial-runtime.js"></script>');
   html = html.replace(/<title>[^<]*<\/title>/i, "<title>MoaFolio 체험판</title>");

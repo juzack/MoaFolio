@@ -315,7 +315,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.5.4</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.6.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -516,23 +516,46 @@
     aria-label="발표 모드" tabindex="-1" hidden></div>
 
   <div class="modal-overlay" id="shareModal" data-close-on-backdrop>
-    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle" tabindex="-1" style="max-width: 450px; text-align: center; align-items: center;">
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle" tabindex="-1" style="max-width: 520px; text-align: center; align-items: center;">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="shareModal" aria-label="닫기">&times;</button>
       <h2 id="shareModalTitle" class="display-font" style="margin-bottom: 5px;">프로젝트 공유하기</h2>
-      <p style="color: var(--on-surface-variant); font-size: 0.9rem; margin-bottom: 20px;">QR코드를 스캔하거나 링크를 복사하여 공유하세요.
+      <p id="shareModalSubtitle" style="color: var(--on-surface-variant); font-size: 0.9rem; margin-bottom: 16px;">QR코드를 스캔하거나 링크를 복사하여 공유하세요.
       </p>
-      <div
-        style="background: var(--surface-white); padding: 15px; border-radius: 1rem; box-shadow: var(--ambient-shadow); margin-bottom: 20px; display: inline-block;">
-        <img id="qrCodeImage" src="" alt="프로젝트 공유 QR 코드" style="width: 180px; height: 180px; display: none;">
-        <div id="qrLoading"
-          style="width: 180px; height: 180px; display: flex; justify-content: center; align-items: center; color: var(--color-muted-text); padding: 8px; box-sizing: border-box; font-size: 0.9rem; line-height: 1.4;">
-          생성 중...</div>
+      <div id="shareViewSection" style="width: 100%; display: flex; flex-direction: column; align-items: center;">
+        <p id="shareViewHeading" hidden style="font-weight: 700; font-size: 0.95rem; margin-bottom: 8px; color: var(--on-surface);">일반 보기 링크 — 학부모·다른 반용, 볼 수만 있어요</p>
+        <div
+          style="background: var(--surface-white); padding: 15px; border-radius: 1rem; box-shadow: var(--ambient-shadow); margin-bottom: 12px; display: inline-block;">
+          <img id="qrCodeImage" src="" alt="프로젝트 공유 QR 코드" style="width: 180px; height: 180px; display: none;">
+          <div id="qrLoading"
+            style="width: 180px; height: 180px; display: flex; justify-content: center; align-items: center; color: var(--color-muted-text); padding: 8px; box-sizing: border-box; font-size: 0.9rem; line-height: 1.4;">
+            생성 중...</div>
+        </div>
+        <div style="width: 100%; display: flex; gap: 8px;">
+          <input type="text" id="shareUrlInput" readonly
+            style="flex: 1; background: var(--surface-container-high); font-size: 0.85rem; color: var(--color-muted-text-dark);">
+          <button id="copyShareLinkBtn" data-action="copy-share-link" class="submit-btn"
+            style="margin: 0; padding: 0 20px; border-radius: 8px; font-size: 0.9rem; white-space: nowrap;">주소 복사</button>
+        </div>
+        <p id="shareJoinHint" style="color: var(--on-surface-variant); font-size: 0.8rem; margin-top: 12px;">보기만 하는 링크를 따로 주려면 프로젝트 설정에서 '참여 링크가 있어야 글쓰기'를 켜세요.</p>
       </div>
-      <div style="width: 100%; display: flex; gap: 8px;">
-        <input type="text" id="shareUrlInput" readonly
-          style="flex: 1; background: var(--surface-container-high); font-size: 0.85rem; color: var(--color-muted-text-dark);">
-        <button id="copyShareLinkBtn" data-action="copy-share-link" class="submit-btn"
-          style="margin: 0; padding: 0 20px; border-radius: 8px; font-size: 0.9rem; white-space: nowrap;">주소 복사</button>
+      <div id="shareJoinSection" hidden style="width: 100%; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--outline-variant); display: none; flex-direction: column; align-items: center;">
+        <p style="font-weight: 700; font-size: 0.95rem; margin-bottom: 4px; color: var(--on-surface);">손님 참여 링크 — 우리 반 학생용, 글·댓글을 올릴 수 있어요</p>
+        <p style="color: var(--on-surface-variant); font-size: 0.8rem; margin-bottom: 10px;">이 링크를 받은 사람은 누구나 글을 쓸 수 있어요. 반 밖으로 퍼지면 새로 만들어 주세요.</p>
+        <div
+          style="background: var(--surface-white); padding: 15px; border-radius: 1rem; box-shadow: var(--ambient-shadow); margin-bottom: 12px; display: inline-block;">
+          <img id="joinQrCodeImage" src="" alt="손님 참여 QR 코드" style="width: 180px; height: 180px; display: none;">
+          <div id="joinQrLoading"
+            style="width: 180px; height: 180px; display: flex; justify-content: center; align-items: center; color: var(--color-muted-text); padding: 8px; box-sizing: border-box; font-size: 0.9rem; line-height: 1.4;">
+            생성 중...</div>
+        </div>
+        <div style="width: 100%; display: flex; gap: 8px;">
+          <input type="text" id="joinShareUrlInput" readonly
+            style="flex: 1; background: var(--surface-container-high); font-size: 0.85rem; color: var(--color-muted-text-dark);">
+          <button id="copyJoinLinkBtn" data-action="copy-join-link" class="submit-btn"
+            style="margin: 0; padding: 0 20px; border-radius: 8px; font-size: 0.9rem; white-space: nowrap;">참여 링크 복사</button>
+        </div>
+        <button type="button" id="rotateJoinLinkBtn" data-action="rotate-join-link" class="cancel-btn"
+          style="margin-top: 10px; padding: 8px 14px; font-size: 0.85rem;">참여 링크 새로 만들기</button>
       </div>
     </div>
   </div>
@@ -828,6 +851,11 @@
           <span>학생·게스트 글 승인 후 게시</span>
           <input type="checkbox" id="policyRequireApproval" role="switch" disabled>
         </label>
+        <label class="policy-switch" for="policyRequireJoinKey">
+          <span>참여 링크가 있어야 글쓰기 (가입 없이 들어온 손님에게만 적용)</span>
+          <input type="checkbox" id="policyRequireJoinKey" role="switch" disabled>
+        </label>
+        <p style="font-size: 0.8rem; color: var(--on-surface-variant); margin: -2px 0 8px;">켜면 지금까지 나눠 준 링크는 '보기 전용'이 됩니다. 학생 계정·동결·승인 후 게시는 그대로 적용됩니다.</p>
         <button type="button" class="cancel-btn board-policy-save" data-action="save-board-policy" disabled>
           정책 저장
         </button>
@@ -1026,7 +1054,7 @@
     </div>
   </div>
 
-  <div id="appBootConfig" hidden data-gas-url="<?= gasUrl ?>" data-board-id="<?= requestedBoardId ?>"></div>
+  <div id="appBootConfig" hidden data-gas-url="<?= gasUrl ?>" data-board-id="<?= requestedBoardId ?>" data-join-key="<?= requestedJoinKey ?>"></div>
   <script>
     var _bootEl = document.getElementById('appBootConfig');
     var GAS_URL = _bootEl ? String(_bootEl.getAttribute('data-gas-url') || '').trim() : '';
@@ -1034,6 +1062,10 @@
       GAS_URL = "";
     }
     var serverRequestedBoardId = _bootEl ? String(_bootEl.getAttribute('data-board-id') || '') : '';
+    var serverRequestedJoinKey = _bootEl ? String(_bootEl.getAttribute('data-join-key') || '').trim() : '';
+    if (serverRequestedJoinKey.startsWith("<" + "?")) {
+      serverRequestedJoinKey = "";
+    }
   </script>
   <?!= include('JavaScript'); ?>
 

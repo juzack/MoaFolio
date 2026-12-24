@@ -2,9 +2,9 @@
 const CACHE_GEN_KEY = "DASHBOARD_DATA_GEN";
 // [2026-11-28] 스키마 정리를 요청마다 돌리지 않기 위한 버전 표식.
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
-const SCHEMA_VERSION = "2026-11-29-q2-lobby-subtitle";
+const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.5.4";
+const APP_VERSION = "1.6.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -55,6 +55,10 @@ const BOARD_POLICY_COLUMNS = ["Is_Frozen", "Allow_Comments", "Allow_Reactions", 
 const BOARD_THEME_COLUMNS = ["Board_Theme"];
 const ALLOWED_BOARD_THEMES = ["clean", "classic", "midnight", "pop"];
 const BOARD_COVER_COLUMNS = ["Board_Cover", "Board_Cover_File_IDs"];
+const BOARD_JOIN_COLUMNS = ["Join_Key_Required", "Join_Key"];
+const JOIN_GEN_CACHE_PREFIX = "AUTH_JOIN_GEN_";
+const JOIN_GEN_EPOCH_PREFIX = "AUTH_EPOCH_JOIN_GEN_";
+const JOIN_KEY_MIN_LEN = 32;
 const ALLOWED_COVER_IMAGE_MIMES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const BOARD_COVER_PHOTOS_MAX = 30;
 const POST_M4_COLUMNS = ["Is_Pinned", "Pinned_At", "Card_Color", "Approval"];
@@ -195,7 +199,7 @@ function getBoardUploadFolder_(mainFolder, safeBoardName) {
     }
     if (!targetFolder) {
         targetFolder = mainFolder.createFolder(safeBoardName);
-        targetFolder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+        // [v1.6.0] 새 폴더 자체에는 링크 공유를 걸지 않는다(파일별 공유는 업로드·복제 시 유지).
     }
     try { cache.put(key, targetFolder.getId(), UPLOAD_FOLDER_CACHE_TTL_SEC); } catch (e) {}
     return targetFolder;
@@ -265,7 +269,7 @@ function initializeSpace_() {
         filesFolder = filesIterator.next();
     } else {
         filesFolder = spaceFolder.createFolder(filesContainerName);
-        filesFolder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+        // [v1.6.0] 새 폴더 자체에는 링크 공유를 걸지 않는다(파일별 공유는 업로드·복제 시 유지).
     }
     
     const targetFolderId = filesFolder.getId();
@@ -619,8 +623,130 @@ function extractBoardPolicy_(boardRow) {
         isFrozen: normalizeSheetText_(src.Is_Frozen).toUpperCase() === "TRUE",
         allowComments: normalizeSheetText_(src.Allow_Comments).toUpperCase() !== "FALSE",
         allowReactions: normalizeSheetText_(src.Allow_Reactions).toUpperCase() !== "FALSE",
-        requireApproval: normalizeSheetText_(src.Require_Approval).toUpperCase() === "TRUE"
+        requireApproval: normalizeSheetText_(src.Require_Approval).toUpperCase() === "TRUE",
+        requireJoinKey: normalizeSheetText_(src.Join_Key_Required).toUpperCase() === "TRUE"
     };
+}
+
+function generateJoinKey_() {
+    return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, "");
+}
+
+function isValidJoinKey_(raw) {
+    if (typeof raw !== "string") return false;
+    const trimmed = normalizeSheetText_(raw);
+    return trimmed.length >= JOIN_KEY_MIN_LEN && /^[A-Za-z0-9_-]+$/.test(trimmed);
+}
+
+function invalidateJoinGenCache_(boardId) {
+    const id = String(boardId || "").trim();
+    if (!id) return;
+    bumpCacheEpoch_(JOIN_GEN_EPOCH_PREFIX + id, JOIN_GEN_CACHE_PREFIX + id);
+}
+
+/**
+ * 잠금 안에서 중첩 잠금 없이 비밀값 세대 번호를 동기화한다.
+ * 반드시 ScriptLock을 이미 잡은 상태에서만 호출한다.
+ */
+function syncSecretGenerationNoLock_(key, currentPlaintext) {
+    const keyStr = String(key || "").trim();
+    const propKey = "SECRET_STATE_" + keyStr;
+    const currentFp = computeFingerprint_(normalizeSheetText_(currentPlaintext));
+    const props = PropertiesService.getScriptProperties();
+
+    let latest = null;
+    const raw = props.getProperty(propKey);
+    if (raw) {
+        try { latest = JSON.parse(raw); } catch (e) { latest = null; }
+    }
+    if (latest && latest.fp === currentFp && typeof latest.gen === "number") {
+        return latest.gen;
+    }
+
+    const nextGen = latest ? (Number(latest.gen) || 0) + 1 : 1;
+    const finalState = { gen: nextGen, fp: currentFp };
+    props.setProperty(propKey, JSON.stringify(finalState));
+    if (keyStr.indexOf("BOARD_") === 0) {
+        invalidateBoardGenCache_(keyStr.substring(6));
+    } else if (keyStr.indexOf("JOIN_") === 0) {
+        invalidateJoinGenCache_(keyStr.substring(5));
+    } else {
+        invalidateSettingsCache_();
+    }
+    return finalState.gen;
+}
+
+function getJoinKeyGen_(boardId, currentJoinKey, options) {
+    const id = String(boardId || "").trim();
+    const keyVal = normalizeSheetText_(currentJoinKey);
+    const readOnly = Boolean(options && options.readOnly);
+    const currentFp = computeFingerprint_(keyVal);
+    if (options && options.insideLock) {
+        if (readOnly) {
+            const props = PropertiesService.getScriptProperties();
+            const raw = props.getProperty("SECRET_STATE_JOIN_" + id);
+            if (raw) {
+                try {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && typeof parsed.gen === "number") {
+                        return parsed.fp === currentFp ? parsed.gen : -1;
+                    }
+                } catch (e) {}
+            }
+            return -1;
+        }
+        return syncSecretGenerationNoLock_("JOIN_" + id, keyVal);
+    }
+
+    // 잠금 밖 읽기 경로는 세대 상태를 절대 쓰거나 올리지 않는다(옛 열쇠로 세대를 덮어쓰는 경합 차단).
+    const cache = CacheService.getScriptCache();
+    const epochKey = JOIN_GEN_EPOCH_PREFIX + id;
+    const cacheKey = JOIN_GEN_CACHE_PREFIX + id;
+    const epInfo = ensureCacheEpoch_(epochKey);
+    const epochBefore = epInfo.epoch;
+    if (!epInfo.created) {
+        const cachedRaw = cache.get(cacheKey);
+        if (cachedRaw) {
+            try {
+                const parsed = JSON.parse(cachedRaw);
+                if (parsed && parsed.epoch === epochBefore && typeof parsed.gen === "number" && parsed.fp === currentFp) {
+                    return parsed.gen;
+                }
+            } catch (e) {}
+        }
+    }
+
+    let gen = -1;
+    const props = PropertiesService.getScriptProperties();
+    const raw = props.getProperty("SECRET_STATE_JOIN_" + id);
+    if (raw) {
+        try {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed.gen === "number" && parsed.fp === currentFp) {
+                gen = parsed.gen;
+            }
+        } catch (e) {}
+    }
+    if (gen >= 0 && cache.get(epochKey) === epochBefore) {
+        try {
+            cache.put(cacheKey, JSON.stringify({ epoch: epochBefore, gen: gen, fp: currentFp }), BOARD_GEN_CACHE_TTL_SEC);
+        } catch (e) {}
+    }
+    return gen;
+}
+
+function hasValidJoinGrant_(session, boardId, currentJoinKey, options) {
+    const id = String(boardId || "").trim();
+    const keyVal = normalizeSheetText_(currentJoinKey);
+    if (!isValidJoinKey_(keyVal)) return false;
+    if (!session || !session.grants || !session.grants.join) return false;
+    const entry = session.grants.join[id];
+    if (!entry || typeof entry !== "object") return false;
+    if (typeof entry.gen !== "number" || typeof entry.fp !== "string") return false;
+    const currentGen = getJoinKeyGen_(id, keyVal, Object.assign({}, options, { readOnly: true }));
+    if (currentGen < 0) return false;
+    const currentFp = computeFingerprint_(keyVal);
+    return entry.gen === currentGen && constantTimeEquals_(entry.fp, currentFp);
 }
 
 /**
@@ -1327,6 +1453,8 @@ function syncSecretGeneration_(key, currentPlaintext) {
             props.setProperty(propKey, JSON.stringify(finalState));
             if (keyStr.indexOf("BOARD_") === 0) {
                 invalidateBoardGenCache_(keyStr.substring(6));
+            } else if (keyStr.indexOf("JOIN_") === 0) {
+                invalidateJoinGenCache_(keyStr.substring(5));
             } else {
                 invalidateSettingsCache_();
             }
@@ -1619,7 +1747,7 @@ function deleteSession_(token) {
  * 로그인(clearGrants 미지정) 시 view/boards grant는 유지하고, 로그아웃(clearGrants: true) 시 모두 버립니다.
  * admin grant는 새 신원이 관리자일 때만 부여합니다.
  */
-function rotateSession_(oldToken, newIdentity, extraGrants, guestIdOverride, options) {
+function rotateSessionNoLock_(oldToken, newIdentity, extraGrants, guestIdOverride, options) {
     const oldSession = oldToken ? readSession_(oldToken) : null;
     if (oldToken) {
         deleteSession_(oldToken);
@@ -1630,6 +1758,7 @@ function rotateSession_(oldToken, newIdentity, extraGrants, guestIdOverride, opt
     if (!clearGrants && oldSession && oldSession.grants) {
         if (oldSession.grants.view) carriedGrants.view = oldSession.grants.view;
         if (oldSession.grants.boards) carriedGrants.boards = oldSession.grants.boards;
+        if (oldSession.grants.join) carriedGrants.join = oldSession.grants.join;
     }
     if (newIdentity.kind === "admin" && extraGrants && extraGrants.admin) {
         carriedGrants.admin = extraGrants.admin;
@@ -1649,6 +1778,18 @@ function rotateSession_(oldToken, newIdentity, extraGrants, guestIdOverride, opt
     }
     saveSession_(newToken, sessionObj);
     return { token: newToken, session: sessionObj };
+}
+
+function rotateSession_(oldToken, newIdentity, extraGrants, guestIdOverride, options) {
+    let rotated = null;
+    const lockRes = withScriptLock_(function () {
+        rotated = rotateSessionNoLock_(oldToken, newIdentity, extraGrants, guestIdOverride, options);
+        return null;
+    });
+    if (lockRes) {
+        throw new Error("LOCK_BUSY: 서버가 혼잡하여 세션을 갱신하지 못했습니다.");
+    }
+    return rotated;
 }
 
 /**
@@ -1884,6 +2025,32 @@ function checkWritePolicy_(session, boardId, kind, boardMetaOpt, options) {
                 }
             };
         }
+    } else if (identityKind === "guest" && boardPolicy.requireJoinKey) {
+        const joinKey = normalizeSheetText_(boardMeta && boardMeta.Join_Key);
+        if (!isValidJoinKey_(joinKey)) {
+            return {
+                ok: false,
+                reason: "join_key_missing",
+                error: {
+                    success: false,
+                    code: "FORBIDDEN",
+                    reason: "join_key_missing",
+                    message: "선생님이 참여 링크를 준비 중이에요."
+                }
+            };
+        }
+        if (!hasValidJoinGrant_(session, boardId, joinKey, { insideLock: insideLock })) {
+            return {
+                ok: false,
+                reason: "view_link",
+                error: {
+                    success: false,
+                    code: "FORBIDDEN",
+                    reason: "view_link",
+                    message: "보기 링크로 열렸어요. 선생님께 참여 링크(QR)를 받아 들어오면 글을 올릴 수 있어요."
+                }
+            };
+        }
     }
 
     if (kind === "addComment" && !boardPolicy.allowComments) {
@@ -1962,9 +2129,40 @@ function handleStartSession_(data) {
         guestToken: resolved.guestToken,
         identity: identity
     };
+    // [성능] 첫 화면: 직접 링크(?boardId=)로 들어오면 로비 대신 그 프로젝트 응답을 한 번의 왕복으로 담는다.
+    // 잠겼거나 없으면(locked / NOT_FOUND) 아래 withLobby 경로로 폴백해 기존처럼 로비·암호 화면을 보여 준다.
+    let prefetchedBoardOk = false;
+    if (data && typeof data.withBoardId === "string" && data.withBoardId.trim()) {
+        try {
+            const targetBoardId = data.withBoardId.trim();
+            if (typeof data.joinKey === "string" && data.joinKey.trim()) {
+                const verifyRes = handleVerifyJoinKey_({
+                    session: newToken,
+                    boardId: targetBoardId,
+                    joinKey: data.joinKey.trim()
+                });
+                const parsedVerify = (verifyRes && typeof verifyRes.getContent === "function")
+                    ? JSON.parse(verifyRes.getContent())
+                    : verifyRes;
+                if (parsedVerify) {
+                    out.joinStatus = parsedVerify;
+                }
+            }
+            const boardResponse = handleGetBoardData_({ session: newToken, boardId: targetBoardId });
+            const parsedBoard = (boardResponse && typeof boardResponse.getContent === "function")
+                ? JSON.parse(boardResponse.getContent())
+                : boardResponse;
+            if (parsedBoard && parsedBoard.success === true && !parsedBoard.locked) {
+                out.board = parsedBoard;
+                prefetchedBoardOk = true;
+            }
+        } catch (boardErr) {
+            console.error("첫 화면 프로젝트 동시 불러오기 실패: ", boardErr);
+        }
+    }
     // [성능] 첫 화면: 세션 시작과 로비 불러오기를 한 번의 왕복으로 처리한다.
     // 방금 만든 손님 세션으로 일반 getLobbyData와 똑같이 처리하므로 권한 판단은 그대로다.
-    if (data && data.withLobby === true) {
+    if (!prefetchedBoardOk && data && data.withLobby === true) {
         try {
             const lobbyResponse = handleGetLobbyData_({ session: newToken });
             out.lobby = (lobbyResponse && typeof lobbyResponse.getContent === "function")
@@ -2001,7 +2199,7 @@ function handleLogout_(data) {
     }
 
     const identity = { kind: "guest", userId: guestId };
-    // 로그아웃 시 view/boards/admin grant를 모두 버린다.
+    // 로그아웃 시 view/boards/admin/join grant를 모두 버린다.
     const rotated = rotateSession_(oldToken, identity, null, guestId, { clearGrants: true });
     return JSONResponse_({
         success: true,
@@ -2059,14 +2257,28 @@ function buildPublicIdentity_(identity) {
 /**
  * Boards 행에서 Board_Password를 제거하고 hasPassword(boolean)를 추가한다.
  */
+/**
+ * Boards 행에서 허용 목록 필드만 추려 반환한다(Join_Key, Board_Password 등 비밀값 원천 차단).
+ */
+const BOARD_PUBLIC_ALLOWLIST_ = [
+    "Board_ID", "Board_Name", "Created_At", "Last_Accessed", "Is_Visible",
+    "Status", "Deleted_At", "Deleted_By", "Delete_Op_ID", "Deleted_Root",
+    "Is_Frozen", "Allow_Comments", "Allow_Reactions", "Require_Approval",
+    "Board_Theme", "Join_Key_Required"
+];
+
 function maskBoard_(boardRow) {
+    const src = boardRow || {};
     const masked = {};
-    for (const k in boardRow) {
-        if (k === "Board_Password" || k === "Board_Cover" || k === "Board_Cover_File_IDs") continue;
-        masked[k] = boardRow[k];
+    for (let i = 0; i < BOARD_PUBLIC_ALLOWLIST_.length; i++) {
+        const k = BOARD_PUBLIC_ALLOWLIST_[i];
+        if (src[k] !== undefined) {
+            masked[k] = src[k];
+        }
     }
-    masked.hasPassword = normalizeSheetText_(boardRow.Board_Password) !== "";
-    masked.theme = normalizeBoardTheme_(boardRow.Board_Theme);
+    masked.hasPassword = normalizeSheetText_(src.Board_Password) !== "";
+    masked.theme = normalizeBoardTheme_(src.Board_Theme);
+    masked.requireJoinKey = normalizeSheetText_(src.Join_Key_Required).toUpperCase() === "TRUE";
     return masked;
 }
 
@@ -2852,6 +3064,239 @@ function handleVerifyBoardPassword_(data) {
             message: "프로젝트 암호가 틀렸습니다."
         });
     }
+}
+
+/**
+ * 손님 참여 열쇠 검증 핸들러 (verifyJoinKey).
+ * 열쇠 교체 직후 반 전체가 막히지 않도록 시도 제한은 두지 않는다.
+ * 성공 시 세션에 grants.join[boardId] = 현재 세대 번호 추가 (최대 50개, 오래된 것부터 제거).
+ */
+function handleVerifyJoinKey_(data) {
+    const auth = resolveWriteSession_(data && data.session);
+    if (!auth.ok) {
+        return JSONResponse_(auth.error);
+    }
+
+    const boardId = String((data && data.boardId) || "").trim();
+    if (!boardId) {
+        return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
+    }
+
+    const inputKey = String((data && data.joinKey) || "").trim();
+
+    // 잠금 밖 사전 검사: 꺼져 있거나 열쇠가 틀리면 전역 잠금을 잡지 않고 바로 응답한다.
+    const preEntry = findActiveRowObject_(getSheet_("Boards"), "Board_ID", boardId);
+    if (!preEntry) {
+        return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
+    }
+    const preMeta = preEntry.obj;
+    if (String(preMeta.Is_Visible || "").trim().toUpperCase() === "FALSE" && !auth.isAdmin) {
+        return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
+    }
+    if (normalizeSheetText_(preMeta.Join_Key_Required).toUpperCase() !== "TRUE") {
+        return JSONResponse_({ success: true, valid: true, required: false });
+    }
+    const preSavedKey = normalizeSheetText_(preMeta.Join_Key);
+    if (!isValidJoinKey_(preSavedKey)) {
+        return JSONResponse_({
+            success: false,
+            code: "FORBIDDEN",
+            reason: "join_key_missing",
+            message: "선생님이 참여 링크를 준비 중이에요."
+        });
+    }
+    if (!constantTimeEquals_(preSavedKey, inputKey)) {
+        return JSONResponse_({
+            success: false,
+            code: "INVALID_CREDENTIALS",
+            reason: "invalid_join_key",
+            message: "참여 링크가 바뀌었어요. 선생님께 새 참여 링크를 받아 주세요."
+        });
+    }
+
+    let resultPayload = null;
+    const lockRes = withScriptLock_(function () {
+        const liveEntry = findActiveRowObject_(getSheet_("Boards"), "Board_ID", boardId);
+        if (!liveEntry) {
+            resultPayload = { success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." };
+            return null;
+        }
+        const boardMeta = liveEntry.obj;
+        const isHidden = String(boardMeta.Is_Visible || "").trim().toUpperCase() === "FALSE";
+        if (isHidden && !auth.isAdmin) {
+            resultPayload = { success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." };
+            return null;
+        }
+
+        const required = normalizeSheetText_(boardMeta.Join_Key_Required).toUpperCase() === "TRUE";
+        if (!required) {
+            resultPayload = { success: true, valid: true, required: false };
+            return null;
+        }
+
+        const savedKey = normalizeSheetText_(boardMeta.Join_Key);
+        if (!isValidJoinKey_(savedKey)) {
+            resultPayload = {
+                success: false,
+                code: "FORBIDDEN",
+                reason: "join_key_missing",
+                message: "선생님이 참여 링크를 준비 중이에요."
+            };
+            return null;
+        }
+
+        if (!constantTimeEquals_(savedKey, inputKey)) {
+            resultPayload = {
+                success: false,
+                code: "INVALID_CREDENTIALS",
+                reason: "invalid_join_key",
+                message: "참여 링크가 바뀌었어요. 선생님께 새 참여 링크를 받아 주세요."
+            };
+            return null;
+        }
+
+        // 참여 확인은 세대를 절대 올리지 않고 최신 세대를 읽기만 한다.
+        const joinGen = getJoinKeyGen_(boardId, savedKey, { insideLock: true, readOnly: true });
+        if (joinGen < 0) {
+            resultPayload = {
+                success: false,
+                code: "INVALID_CREDENTIALS",
+                reason: "invalid_join_key",
+                message: "참여 링크가 바뀌었어요. 선생님께 새 참여 링크를 받아 주세요."
+            };
+            return null;
+        }
+
+        // 로그아웃·회전으로 이미 사라진 세션이면 다시 저장하지 않는다.
+        const latestSess = readSession_(data.session);
+        if (!latestSess) {
+            resultPayload = {
+                success: false,
+                code: "SESSION_EXPIRED",
+                message: "세션이 만료되었습니다. 다시 접속해 주세요."
+            };
+            return null;
+        }
+        if (!latestSess.grants) latestSess.grants = {};
+        if (!latestSess.grants.join) latestSess.grants.join = {};
+        delete latestSess.grants.join[boardId];
+        latestSess.grants.join[boardId] = { gen: joinGen, fp: computeFingerprint_(savedKey) };
+        const joinKeys = Object.keys(latestSess.grants.join);
+        while (joinKeys.length > MAX_BOARD_GRANTS) {
+            const oldestKey = joinKeys.shift();
+            delete latestSess.grants.join[oldestKey];
+        }
+        saveSession_(String(data.session).trim(), latestSess);
+        resultPayload = { success: true, valid: true, required: true };
+        return null;
+    });
+    if (lockRes) return lockRes;
+    return JSONResponse_(resultPayload);
+}
+
+/**
+ * 교사용 참여 링크 정보 조회 (getJoinLink).
+ * 열쇠가 없거나 손상된 경우 잠금 안에서 새 열쇠를 만들어 저장·반환한다.
+ */
+function handleGetJoinLink_(data) {
+    const auth = requireAdminOrForbidden_(data && data.session);
+    if (!auth.ok) {
+        return JSONResponse_(auth.error);
+    }
+    const boardId = String((data && data.boardId) || "").trim();
+    if (!boardId) {
+        return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
+    }
+
+    let resultKey = "";
+    let resultRequired = false;
+    const lockRes = withScriptLock_(function () {
+        const sheet = getSheet_("Boards");
+        const rowIndex = findActiveRowIndex_(sheet, "Board_ID", boardId);
+        if (rowIndex === -1) {
+            return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
+        }
+        const headers = ensureColumns_(sheet, BOARD_JOIN_COLUMNS);
+        const reqIdx = headers.indexOf("Join_Key_Required");
+        const keyIdx = headers.indexOf("Join_Key");
+        const rowVals = sheet.getRange(rowIndex, 1, 1, headers.length).getValues()[0];
+        resultRequired = normalizeSheetText_(reqIdx !== -1 ? rowVals[reqIdx] : "").toUpperCase() === "TRUE";
+        let currentKey = normalizeSheetText_(keyIdx !== -1 ? rowVals[keyIdx] : "");
+        if (!isValidJoinKey_(currentKey)) {
+            currentKey = generateJoinKey_();
+            if (keyIdx !== -1) {
+                sheet.getRange(rowIndex, keyIdx + 1).setValue("'" + currentKey);
+            }
+            SpreadsheetApp.flush();
+            syncSecretGenerationNoLock_("JOIN_" + boardId, currentKey);
+            runBestEffortCacheSteps_("getJoinLink 열쇠 생성 후 캐시 무효화", [
+                function () { invalidateBoardsMetaCache_(); },
+                function () { clearCache_({ skipFlush: true }); },
+                function () { bumpBoardVersion_(boardId); }
+            ]);
+        } else {
+            // 시트 직접 편집 뒤 onEdit 트리거가 빠졌을 때 교사가 공유 창을 열면 세대 상태를 회복한다.
+            syncSecretGenerationNoLock_("JOIN_" + boardId, currentKey);
+        }
+        resultKey = currentKey;
+        return null;
+    });
+    if (lockRes) return lockRes;
+    return JSONResponse_({
+        success: true,
+        boardId: boardId,
+        requireJoinKey: resultRequired,
+        joinKey: resultKey
+    });
+}
+
+/**
+ * 교사용 참여 링크 새로 만들기 (rotateJoinKey).
+ * 새 열쇠를 발급하고 같은 잠금 안에서 세대 번호를 올려 이전 참여 링크를 무효화한다.
+ */
+function handleRotateJoinKey_(data) {
+    const auth = requireAdminOrForbidden_(data && data.session);
+    if (!auth.ok) {
+        return JSONResponse_(auth.error);
+    }
+    const boardId = String((data && data.boardId) || "").trim();
+    if (!boardId) {
+        return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
+    }
+
+    let newKey = "";
+    let resultRequired = false;
+    const lockRes = withScriptLock_(function () {
+        const sheet = getSheet_("Boards");
+        const rowIndex = findActiveRowIndex_(sheet, "Board_ID", boardId);
+        if (rowIndex === -1) {
+            return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
+        }
+        const headers = ensureColumns_(sheet, BOARD_JOIN_COLUMNS);
+        const reqIdx = headers.indexOf("Join_Key_Required");
+        const keyIdx = headers.indexOf("Join_Key");
+        const rowVals = sheet.getRange(rowIndex, 1, 1, headers.length).getValues()[0];
+        resultRequired = normalizeSheetText_(reqIdx !== -1 ? rowVals[reqIdx] : "").toUpperCase() === "TRUE";
+        newKey = generateJoinKey_();
+        if (keyIdx !== -1) {
+            sheet.getRange(rowIndex, keyIdx + 1).setValue("'" + newKey);
+        }
+        SpreadsheetApp.flush();
+        syncSecretGenerationNoLock_("JOIN_" + boardId, newKey);
+        runBestEffortCacheSteps_("rotateJoinKey 커밋 후 캐시 무효화", [
+            function () { invalidateBoardsMetaCache_(); },
+            function () { clearCache_({ skipFlush: true }); },
+            function () { bumpBoardVersion_(boardId); }
+        ]);
+        return null;
+    });
+    if (lockRes) return lockRes;
+    return JSONResponse_({
+        success: true,
+        boardId: boardId,
+        requireJoinKey: resultRequired,
+        joinKey: newKey
+    });
 }
 
 /**
@@ -3730,6 +4175,7 @@ function doGet(e) {
     
     // e.parameter가 없는 환경에서도 에러가 나지 않도록 안전 장치 추가
     template.requestedBoardId = (e.parameter && e.parameter.boardId) ? e.parameter.boardId : "";
+    template.requestedJoinKey = (e.parameter && e.parameter.join) ? String(e.parameter.join).trim() : "";
 
     // 웹 앱 URL을 동적으로 전달하여 하드코딩된 URL 문제를 해결합니다.
     try {
@@ -3804,6 +4250,9 @@ const ACTION_HANDLERS_ = {
     getLobbyData: handleGetLobbyData_,
     getBoardData: handleGetBoardData_,
     verifyBoardPassword: handleVerifyBoardPassword_,
+    verifyJoinKey: handleVerifyJoinKey_,
+    getJoinLink: handleGetJoinLink_,
+    rotateJoinKey: handleRotateJoinKey_,
     startSession: handleStartSession_,
     logout: handleLogout_,
     resetStudentPassword: handleResetStudentPassword_,
@@ -4688,10 +5137,11 @@ function handleDeleteComment_(data) {
                 return JSONResponse_({ success: false, code: "NOT_FOUND", message: "댓글을 찾을 수 없습니다." });
             }
         }
-        const latestBoardMeta = findBoardMeta_(targetBoardId);
-        if (!latestBoardMeta) {
+        const latestBoardEntry = findActiveRowObject_(getSheet_("Boards"), "Board_ID", targetBoardId);
+        if (!latestBoardEntry) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
+        const latestBoardMeta = latestBoardEntry.obj;
         const latestPolicy = checkWritePolicy_(writeAuth.session, targetBoardId, "deleteComment", latestBoardMeta, { insideLock: true });
         if (!latestPolicy.ok) {
             return JSONResponse_(latestPolicy.error);
@@ -4769,10 +5219,11 @@ function handleEditComment_(data) {
                 return JSONResponse_({ success: false, code: "NOT_FOUND", message: "댓글을 찾을 수 없습니다." });
             }
         }
-        const latestBoardMeta = findBoardMeta_(targetBoardId);
-        if (!latestBoardMeta) {
+        const latestBoardEntry = findActiveRowObject_(getSheet_("Boards"), "Board_ID", targetBoardId);
+        if (!latestBoardEntry) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
+        const latestBoardMeta = latestBoardEntry.obj;
         const latestPolicy = checkWritePolicy_(writeAuth.session, targetBoardId, "editComment", latestBoardMeta, { insideLock: true });
         if (!latestPolicy.ok) {
             return JSONResponse_(latestPolicy.error);
@@ -4843,10 +5294,11 @@ function handleDeletePost_(data) {
         if (!latestVis.ok) {
             return JSONResponse_(latestVis.error);
         }
-        const latestBoardMeta = findBoardMeta_(targetBoardId);
-        if (!latestBoardMeta) {
+        const latestBoardEntry = findActiveRowObject_(getSheet_("Boards"), "Board_ID", targetBoardId);
+        if (!latestBoardEntry) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
+        const latestBoardMeta = latestBoardEntry.obj;
         const latestPolicy = checkWritePolicy_(writeAuth.session, targetBoardId, "deletePost", latestBoardMeta, { insideLock: true });
         if (!latestPolicy.ok) {
             return JSONResponse_(latestPolicy.error);
@@ -5023,11 +5475,12 @@ function handleEditPost_(data) {
                 trashDriveFileSafe_(uploadedFileId);
                 lockErrorResponse = JSONResponse_(latestVis.error);
             } else {
-                const latestBoardMeta = findBoardMeta_(targetBoardId);
-                if (!latestBoardMeta) {
+                const latestBoardEntry = findActiveRowObject_(getSheet_("Boards"), "Board_ID", targetBoardId);
+                if (!latestBoardEntry) {
                     trashDriveFileSafe_(uploadedFileId);
                     lockErrorResponse = JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
                 } else {
+                    const latestBoardMeta = latestBoardEntry.obj;
                     const latestPolicy = checkWritePolicy_(writeAuth.session, targetBoardId, "editPost", latestBoardMeta, { insideLock: true });
                     if (!latestPolicy.ok) {
                         trashDriveFileSafe_(uploadedFileId);
@@ -5235,10 +5688,11 @@ function handleMovePost_(data) {
             return JSONResponse_({ success: false, code: "FORBIDDEN", message: "다른 프로젝트로 게시글을 이동할 수 없습니다." });
         }
 
-        const latestBoardMeta = findBoardMeta_(boardId);
-        if (!latestBoardMeta) {
+        const latestBoardEntry = findActiveRowObject_(getSheet_("Boards"), "Board_ID", boardId);
+        if (!latestBoardEntry) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
+        const latestBoardMeta = latestBoardEntry.obj;
         const latestPolicy = checkWritePolicy_(writeAuth.session, boardId, "movePost", latestBoardMeta, { insideLock: true });
         if (!latestPolicy.ok) {
             return JSONResponse_(latestPolicy.error);
@@ -5778,7 +6232,52 @@ function isAllowedShortenUrl_(longUrl) {
     return false;
 }
 
-// 무료 API(is.gd)를 활용한 공유 URL 단축 기능 (관리자 전용 + 현재 웹앱 주소만 허용)
+function decodeParamComponentMax3_(str) {
+    let cur = String(str || "");
+    for (let i = 0; i < 3; i++) {
+        try {
+            const next = decodeURIComponent(cur);
+            if (next === cur) break;
+            cur = next;
+        } catch (e) {
+            return null;
+        }
+    }
+    return cur;
+}
+
+function isAllowedShortenViewUrl_(longUrl) {
+    const target = String(longUrl || "").trim();
+    if (!target || !isAllowedShortenUrl_(target)) return false;
+    // 해시 조각(#) 포함 주소는 허용하지 않는다.
+    if (target.indexOf("#") !== -1) return false;
+    const qIdx = target.indexOf("?");
+    if (qIdx === -1) return false;
+    const queryStr = target.substring(qIdx + 1);
+    // 추가 '?'가 있거나 빈 쿼리는 허용하지 않는다.
+    if (!queryStr || queryStr.indexOf("?") !== -1) return false;
+    const parts = queryStr.split("&");
+    let boardIdCount = 0;
+    for (let i = 0; i < parts.length; i++) {
+        const pair = parts[i];
+        if (!pair) return false;
+        const eqIdx = pair.indexOf("=");
+        if (eqIdx === -1) return false;
+        const rawKey = pair.substring(0, eqIdx);
+        const rawVal = pair.substring(eqIdx + 1);
+        const decodedKey = decodeParamComponentMax3_(rawKey);
+        const decodedVal = decodeParamComponentMax3_(rawVal);
+        if (decodedKey === null || decodedVal === null) return false;
+        const keyLower = decodedKey.trim().toLowerCase();
+        if (keyLower !== "boardid") return false;
+        const cleanVal = decodedVal.trim();
+        if (!/^[A-Za-z0-9_-]{1,100}$/.test(cleanVal)) return false;
+        boardIdCount++;
+    }
+    return boardIdCount === 1;
+}
+
+// 무료 API(is.gd)를 활용한 공유 URL 단축 기능 (관리자 전용 + 현재 웹앱 주소의 boardId 단일 보기 링크만 허용)
 function handleShortenUrl_(data) {
     const auth = requireAdminOrForbidden_(data && data.session);
     if (!auth.ok) {
@@ -5786,11 +6285,11 @@ function handleShortenUrl_(data) {
     }
 
     const longUrl = String((data && data.longUrl) || "").trim();
-    if (!isAllowedShortenUrl_(longUrl)) {
+    if (!isAllowedShortenViewUrl_(longUrl)) {
         return JSONResponse_({
             success: false,
             code: "FORBIDDEN",
-            message: "현재 웹앱 주소만 단축할 수 있습니다."
+            message: "프로젝트 보기 주소(boardId만 포함)만 단축할 수 있습니다."
         });
     }
 
@@ -6346,6 +6845,7 @@ function checkAndInitSchema_() {
     ensureColumns_(boardsSheet, BOARD_POLICY_COLUMNS);
     ensureColumns_(boardsSheet, BOARD_THEME_COLUMNS);
     ensureColumns_(boardsSheet, BOARD_COVER_COLUMNS);
+    ensureColumns_(boardsSheet, BOARD_JOIN_COLUMNS);
     ensureColumns_(postsSheet, POST_M4_COLUMNS);
     ensureColumns_(topicsSheet, TOPIC_M4_COLUMNS);
     ensureReactionsSheet_();
@@ -6416,6 +6916,7 @@ function handleStudentRegister_(data) {
 
     let createdUserId = null;
     let duplicateFound = false;
+    let rotated = null;
 
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(20000)) {
@@ -6454,6 +6955,9 @@ function handleStudentRegister_(data) {
             sheet.appendRow(newRow);
             SpreadsheetApp.flush();
             invalidateUsersCache_();
+            const pwFp = computeFingerprint_(hashedPassword);
+            const identity = { kind: "student", userId: createdUserId, userName: userName, pwFp: pwFp };
+            rotated = rotateSessionNoLock_(data && data.session, identity);
         }
     } finally {
         try { lock.releaseLock(); } catch (e) {}
@@ -6462,10 +6966,6 @@ function handleStudentRegister_(data) {
     if (duplicateFound) {
         return JSONResponse_({ success: false, message: "이미 가입된 이름입니다. 다른 이름을 사용해 주세요." });
     }
-
-    const pwFp = computeFingerprint_(hashedPassword);
-    const identity = { kind: "student", userId: createdUserId, userName: userName, pwFp: pwFp };
-    const rotated = rotateSession_(data && data.session, identity);
 
     return JSONResponse_({
         success: true,
@@ -7647,7 +8147,7 @@ function handleUpdateBoardPolicy_(data) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
 
-        const headers = ensureColumns_(sheet, BOARD_POLICY_COLUMNS.concat(BOARD_THEME_COLUMNS).concat(BOARD_COVER_COLUMNS));
+        const headers = ensureColumns_(sheet, BOARD_POLICY_COLUMNS.concat(BOARD_THEME_COLUMNS).concat(BOARD_COVER_COLUMNS).concat(BOARD_JOIN_COLUMNS));
         const beforeVals = sheet.getRange(rowIndex, 1, 1, headers.length).getValues()[0];
         const beforeObj = {};
         for (let c = 0; c < headers.length; c++) beforeObj[headers[c]] = beforeVals[c];
@@ -7668,24 +8168,95 @@ function handleUpdateBoardPolicy_(data) {
             }
         };
 
-        if (data.isFrozen !== undefined) setBoolCol("Is_Frozen", Boolean(data.isFrozen));
-        if (data.allowComments !== undefined) setBoolCol("Allow_Comments", Boolean(data.allowComments));
-        if (data.allowReactions !== undefined) setBoolCol("Allow_Reactions", Boolean(data.allowReactions));
-        if (data.requireApproval !== undefined) setBoolCol("Require_Approval", Boolean(data.requireApproval));
-        if (validatedTheme !== null) {
-            const themeIdx = headers.indexOf("Board_Theme");
-            if (themeIdx !== -1) {
-                sheet.getRange(rowIndex, themeIdx + 1).setValue(validatedTheme);
+        const enableJoin = data.requireJoinKey === true;
+        const disableJoin = data.requireJoinKey === false;
+        const reqIdx = headers.indexOf("Join_Key_Required");
+        const keyIdx = headers.indexOf("Join_Key");
+        const prevReqVal = reqIdx !== -1 ? beforeObj.Join_Key_Required : "";
+        const prevKeyVal = keyIdx !== -1 ? beforeObj.Join_Key : "";
+        let generatedJoinKey = "";
+
+        const restorePreviousPolicy = function (restoreJoinKeyToo) {
+            let restoreOk = true;
+            const restoreCol = function (colName, val) {
+                const idx = headers.indexOf(colName);
+                if (idx !== -1) sheet.getRange(rowIndex, idx + 1).setValue(val !== undefined ? val : "");
+            };
+            try {
+                if (reqIdx !== -1) sheet.getRange(rowIndex, reqIdx + 1).setValue(prevReqVal !== undefined ? prevReqVal : "");
+                if (restoreJoinKeyToo && keyIdx !== -1) sheet.getRange(rowIndex, keyIdx + 1).setValue(prevKeyVal !== undefined ? prevKeyVal : "");
+                if (data.isFrozen !== undefined) restoreCol("Is_Frozen", beforeObj.Is_Frozen);
+                if (data.allowComments !== undefined) restoreCol("Allow_Comments", beforeObj.Allow_Comments);
+                if (data.allowReactions !== undefined) restoreCol("Allow_Reactions", beforeObj.Allow_Reactions);
+                if (data.requireApproval !== undefined) restoreCol("Require_Approval", beforeObj.Require_Approval);
+                if (validatedTheme !== null) restoreCol("Board_Theme", beforeObj.Board_Theme);
+                if (validatedCover !== null) restoreCol("Board_Cover", beforeObj.Board_Cover);
+                SpreadsheetApp.flush();
+            } catch (restoreErr) {
+                restoreOk = false;
+                console.error("참여 링크 정책 복원 실패: ", restoreErr);
             }
-        }
-        if (validatedCover !== null) {
-            const coverIdx = headers.indexOf("Board_Cover");
-            if (coverIdx !== -1) {
-                sheet.getRange(rowIndex, coverIdx + 1).setValue(validatedCover.sheetValue);
+            return restoreOk;
+        };
+
+        // 1단계: 참여 링크를 켜는 요청이면 열쇠 준비·저장·세대 갱신을 먼저 끝낸다(실패 시 다른 정책 필드도 쓰지 않음).
+        if (enableJoin) {
+            const existingJoinKey = normalizeSheetText_(beforeObj.Join_Key);
+            if (!isValidJoinKey_(existingJoinKey) && keyIdx !== -1) {
+                let keyCellWritten = false;
+                try {
+                    generatedJoinKey = generateJoinKey_();
+                    sheet.getRange(rowIndex, keyIdx + 1).setValue("'" + generatedJoinKey);
+                    keyCellWritten = true;
+                    SpreadsheetApp.flush();
+                    syncSecretGenerationNoLock_("JOIN_" + boardId, generatedJoinKey);
+                } catch (keyErr) {
+                    const restoreOk = keyCellWritten ? restorePreviousPolicy(true) : true;
+                    return JSONResponse_({
+                        success: false,
+                        restoreOk: restoreOk,
+                        message: restoreOk
+                            ? "참여 열쇠를 만들지 못해 아무 설정도 바꾸지 않았습니다."
+                            : "참여 열쇠 저장과 복원에 실패했습니다. 시트를 확인해 주세요."
+                    });
+                }
             }
         }
 
-        SpreadsheetApp.flush();
+        // 2단계: 다른 정책 필드 저장 -> 3단계: 마지막에 참여 링크 스위치 켜기
+        try {
+            if (data.isFrozen !== undefined) setBoolCol("Is_Frozen", Boolean(data.isFrozen));
+            if (data.allowComments !== undefined) setBoolCol("Allow_Comments", Boolean(data.allowComments));
+            if (data.allowReactions !== undefined) setBoolCol("Allow_Reactions", Boolean(data.allowReactions));
+            if (data.requireApproval !== undefined) setBoolCol("Require_Approval", Boolean(data.requireApproval));
+            if (validatedTheme !== null) {
+                const themeIdx = headers.indexOf("Board_Theme");
+                if (themeIdx !== -1) {
+                    sheet.getRange(rowIndex, themeIdx + 1).setValue(validatedTheme);
+                }
+            }
+            if (validatedCover !== null) {
+                const coverIdx = headers.indexOf("Board_Cover");
+                if (coverIdx !== -1) {
+                    sheet.getRange(rowIndex, coverIdx + 1).setValue(validatedCover.sheetValue);
+                }
+            }
+            if (enableJoin && reqIdx !== -1) {
+                sheet.getRange(rowIndex, reqIdx + 1).setValue("TRUE");
+            } else if (disableJoin) {
+                setBoolCol("Join_Key_Required", false);
+            }
+            SpreadsheetApp.flush();
+        } catch (saveErr) {
+            const restoreOk = restorePreviousPolicy(Boolean(generatedJoinKey));
+            return JSONResponse_({
+                success: false,
+                restoreOk: restoreOk,
+                message: restoreOk
+                    ? "정책을 저장하지 못해 이전 상태로 되돌렸습니다."
+                    : "정책 저장과 이전 상태 복원에 실패했습니다. 시트를 확인해 주세요."
+            });
+        }
 
         const rowVals = sheet.getRange(rowIndex, 1, 1, headers.length).getValues()[0];
         const rowObj = {};
@@ -7695,7 +8266,7 @@ function handleUpdateBoardPolicy_(data) {
         updatedRowObj = rowObj;
         runBestEffortCacheSteps_("updateBoardPolicy 커밋 후 캐시·버전 무효화", [
             function () { invalidateBoardsMetaCache_(); },
-            function () { clearCache_(); },
+            function () { clearCache_({ skipFlush: true }); },
             function () { bumpLobbyVersion_(); },
             function () { bumpBoardVersion_(boardId); }
         ]);
@@ -8064,10 +8635,11 @@ function handleSetPostColor_(data) {
         if (!latestVis.ok) {
             return JSONResponse_(latestVis.error);
         }
-        const latestBoardMeta = findBoardMeta_(targetBoardId);
-        if (!latestBoardMeta) {
+        const latestBoardEntry = findActiveRowObject_(getSheet_("Boards"), "Board_ID", targetBoardId);
+        if (!latestBoardEntry) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
+        const latestBoardMeta = latestBoardEntry.obj;
         const latestPolicy = checkWritePolicy_(writeAuth.session, targetBoardId, "setPostColor", latestBoardMeta, { insideLock: true });
         if (!latestPolicy.ok) {
             return JSONResponse_(latestPolicy.error);
@@ -9556,7 +10128,7 @@ function handleCloneBoard_(data) {
             } else {
                 // 쓰기 전에 4개 시트의 행 데이터를 모두 준비한다.
                 ensureSoftDeleteColumns_(bSheet);
-                const bHeaders = ensureColumns_(bSheet, BOARD_POLICY_COLUMNS.concat(BOARD_THEME_COLUMNS));
+                const bHeaders = ensureColumns_(bSheet, BOARD_POLICY_COLUMNS.concat(BOARD_THEME_COLUMNS).concat(BOARD_JOIN_COLUMNS));
                 const bRowVals = bSheet.getRange(bRowIdx, 1, 1, bHeaders.length).getValues()[0];
                 const srcBoard = {};
                 for (let c = 0; c < bHeaders.length; c++) srcBoard[bHeaders[c]] = bRowVals[c];
@@ -9582,7 +10154,9 @@ function handleCloneBoard_(data) {
                     "Allow_Comments": srcPolicy.allowComments ? "TRUE" : "FALSE",
                     "Allow_Reactions": srcPolicy.allowReactions ? "TRUE" : "FALSE",
                     "Require_Approval": srcPolicy.requireApproval ? "TRUE" : "FALSE",
-                    "Board_Theme": srcTheme
+                    "Board_Theme": srcTheme,
+                    "Join_Key_Required": srcPolicy.requireJoinKey ? "TRUE" : "FALSE",
+                    "Join_Key": srcPolicy.requireJoinKey ? ("'" + generateJoinKey_()) : ""
                 };
                 const newBoardRow = bHeaders.map(function (h) {
                     return newBoardObj[h] !== undefined ? newBoardObj[h] : "";
@@ -11137,6 +11711,7 @@ function onEdit(e) {
                 const headers = bValues[0];
                 const idIdx = headers.indexOf("Board_ID");
                 const pwIdx = headers.indexOf("Board_Password");
+                const joinKeyIdx = headers.indexOf("Join_Key");
                 if (idIdx !== -1) {
                     const startRow = typeof e.range.getRow === "function" ? e.range.getRow() : 2;
                     const numRows = typeof e.range.getNumRows === "function" ? e.range.getNumRows() : (bValues.length - 1);
@@ -11149,6 +11724,10 @@ function onEdit(e) {
                         if (pwIdx !== -1) {
                             syncSecretGeneration_("BOARD_" + bid, normalizeSheetText_(bValues[r][pwIdx]));
                             invalidateBoardGenCache_(bid);
+                        }
+                        if (joinKeyIdx !== -1) {
+                            syncSecretGeneration_("JOIN_" + bid, normalizeSheetText_(bValues[r][joinKeyIdx]));
+                            invalidateJoinGenCache_(bid);
                         }
                     }
                 }
