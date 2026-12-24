@@ -315,7 +315,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.6.1</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.6.2</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -571,7 +571,13 @@
       <div class="qr-zoom-frame">
         <img id="qrZoomImage" src="" alt="크게 보기 QR 코드" class="qr-zoom-img">
       </div>
-      <p id="qrZoomCaption" class="qr-zoom-caption"></p>
+      <div class="qr-zoom-footer">
+        <p id="qrZoomCaption" class="qr-zoom-caption"></p>
+        <div class="qr-zoom-controls" role="group" aria-label="QR 크기 조절">
+          <button type="button" id="qrZoomOutBtn" class="qr-zoom-step-btn" data-action="qr-zoom-out" aria-label="QR 작게">−</button>
+          <button type="button" id="qrZoomInBtn" class="qr-zoom-step-btn" data-action="qr-zoom-in" aria-label="QR 크게">+</button>
+        </div>
+      </div>
     </div>
   </div>
 

@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.6.1";
+const APP_VERSION = "1.6.2";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -507,7 +507,23 @@ function signGuestId_(guestId) {
     return guestId + "." + signGuestSignature_(guestId);
 }
 
-function resolveGuestToken_(rawGuestToken) {
+function promoteLegacyGuestNoLock_(guestId) {
+    try {
+        const hash24 = computeSha256Hex_(String(guestId)).substring(0, 24);
+        const propKey = "GUEST_PROMOTED_" + hash24;
+        const props = PropertiesService.getScriptProperties();
+        if (props.getProperty(propKey)) {
+            return false;
+        }
+        props.setProperty(propKey, new Date().toISOString());
+        return true;
+    } catch (e) {
+        console.warn("옛 손님 열쇠 승격 기록 실패, 새 신분 발급: ", e);
+        return false;
+    }
+}
+
+function resolveGuestToken_(rawGuestToken, options) {
     const raw = String(rawGuestToken || "").trim();
     if (raw) {
         const dotIdx = raw.indexOf(".");
@@ -521,12 +537,82 @@ function resolveGuestToken_(rawGuestToken) {
                 }
             }
         } else if (/^guest_[A-Za-z0-9_-]{4,80}$/.test(raw)) {
-            // M1 호환: 서명 없는 옛 guest_ 토큰을 동일 guestId로 1회 승격
-            return { guestId: raw, guestToken: signGuestId_(raw) };
+            // M1/v1.6.2: 서명 없는 옛 guest_ 토큰은 ScriptProperties 기록으로 정말 1회만 승격한다.
+            let promoted = false;
+            if (options && options.insideLock) {
+                promoted = promoteLegacyGuestNoLock_(raw);
+            } else {
+                const lockRes = withScriptLock_(function () {
+                    promoted = promoteLegacyGuestNoLock_(raw);
+                    return null;
+                });
+                if (lockRes) {
+                    promoted = false;
+                }
+            }
+            if (promoted) {
+                return { guestId: raw, guestToken: signGuestId_(raw) };
+            }
         }
     }
     const newGuestId = "guest_" + Utilities.getUuid();
     return { guestId: newGuestId, guestToken: signGuestId_(newGuestId) };
+}
+
+/**
+ * [v1.6.2] 오프라인/재시도 중복 방지용 요청 ID 헬퍼.
+ * 보장 범위: CacheService 기반이라 6시간(21600초) 안·캐시가 지워지지 않은 경우에만 중복을 막는다.
+ */
+const REQUEST_ID_REGEX_ = /^req_[A-Za-z0-9_-]{16,64}$/;
+const REQUEST_DEDUPE_PREFIX_ = "REQ_";
+
+function normalizeClientRequestId_(raw) {
+    if (typeof raw !== "string") return "";
+    const trimmed = raw.trim();
+    return REQUEST_ID_REGEX_.test(trimmed) ? trimmed : "";
+}
+
+function checkRequestDedupe_(boardId, action, requestId, authorId) {
+    if (!boardId || !action || !requestId) return { hit: false };
+    try {
+        const raw = CacheService.getScriptCache().get(REQUEST_DEDUPE_PREFIX_ + boardId + "_" + action + "_" + requestId);
+        if (!raw) return { hit: false };
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || !parsed.response) return { hit: false };
+        if (String(parsed.authorId || "") !== String(authorId || "")) {
+            return {
+                hit: true,
+                conflict: true,
+                error: {
+                    success: false,
+                    code: "CONFLICT",
+                    message: "요청이 겹쳤어요. 다시 시도해 주세요."
+                }
+            };
+        }
+        return {
+            hit: true,
+            conflict: false,
+            response: Object.assign({}, parsed.response, { duplicate: true })
+        };
+    } catch (e) {
+        console.warn("중복 요청 확인 실패 (계속 진행): ", e);
+        return { hit: false };
+    }
+}
+
+function saveRequestDedupe_(boardId, action, requestId, authorId, responseObj) {
+    if (!boardId || !action || !requestId || !responseObj) return;
+    try {
+        const key = REQUEST_DEDUPE_PREFIX_ + boardId + "_" + action + "_" + requestId;
+        const val = JSON.stringify({
+            authorId: String(authorId || ""),
+            response: responseObj
+        });
+        CacheService.getScriptCache().put(key, val, SESSION_TTL_SEC);
+    } catch (e) {
+        console.warn("중복 요청 기록 저장 실패 (쓰기는 성공 처리): ", e);
+    }
 }
 
 /**
@@ -4816,6 +4902,19 @@ function handleAddPost_(data) {
     const verifiedBoardId = String(accessCheck.board.Board_ID).trim();
     const verifiedBoardName = normalizeSheetText_(accessCheck.board.Board_Name);
 
+    // 작성자 ID는 세션에서만 결정(요청의 authorId 무시). 학생 표시 이름은 identity.userName으로 덮어쓴다.
+    const authorInfo = resolveAuthorFromSession_(writeAuth);
+    const authorId = authorInfo.authorId;
+    const clientRequestId = normalizeClientRequestId_(data && data.requestId);
+    // [v1.6.2] 이미 완료된 같은 요청의 중복 재전송은 현재 쓰기 정책(동결·참여 링크·승인 등) 검사 전에 먼저 확인한다.
+    // 돌려주는 값은 캐시에 저장된 과거 결과(postId 등)뿐이며 새로운 쓰기 권한을 부여하는 것이 아니다.
+    if (clientRequestId) {
+        const preDedupe = checkRequestDedupe_(verifiedBoardId, "addPost", clientRequestId, authorId);
+        if (preDedupe.hit) {
+            return JSONResponse_(preDedupe.conflict ? preDedupe.error : preDedupe.response);
+        }
+    }
+
     const policyCheck = checkWritePolicy_(writeAuth.session, verifiedBoardId, "addPost", accessCheck.board);
     if (!policyCheck.ok) {
         return JSONResponse_(policyCheck.error);
@@ -4826,9 +4925,6 @@ function handleAddPost_(data) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "해당 프로젝트에 존재하지 않는 주제입니다." });
     }
 
-    // 작성자 ID는 세션에서만 결정(요청의 authorId 무시). 학생 표시 이름은 identity.userName으로 덮어쓴다.
-    const authorInfo = resolveAuthorFromSession_(writeAuth);
-    const authorId = authorInfo.authorId;
     const authorName = authorInfo.kind === "student"
         ? authorInfo.userName
         : String(data.authorName || "시스템").trim();
@@ -4907,6 +5003,7 @@ function handleAddPost_(data) {
     let finalApproval = "Approved";
     let lockErrorResponse = null;
     let committed = false;
+    let dedupeResponse = null;
     try {
         const bSheet = getSheet_("Boards");
         const liveBoardEntry = findActiveRowObject_(bSheet, "Board_ID", verifiedBoardId);
@@ -4928,6 +5025,11 @@ function handleAddPost_(data) {
                 trashDriveFileSafe_(fileId);
                 lockErrorResponse = JSONResponse_(latestPolicyCheck.error);
             } else {
+                const dedupeCheck = clientRequestId ? checkRequestDedupe_(verifiedBoardId, "addPost", clientRequestId, authorId) : { hit: false };
+                if (dedupeCheck.hit) {
+                    trashDriveFileSafe_(fileId);
+                    dedupeResponse = JSONResponse_(dedupeCheck.conflict ? dedupeCheck.error : dedupeCheck.response);
+                } else {
                 const requireApprovalNow = extractBoardPolicy_(liveBoardObj).requireApproval;
                 finalApproval = (!writeAuth.isAdmin && requireApprovalNow) ? "Pending" : "Approved";
 
@@ -5002,12 +5104,24 @@ function handleAddPost_(data) {
                     sheet.appendRow(newRow);
                     SpreadsheetApp.flush();
                     committed = true;
+                    if (clientRequestId) {
+                        saveRequestDedupe_(verifiedBoardId, "addPost", clientRequestId, authorId, {
+                            success: true,
+                            postId: postId,
+                            fileId: fileId,
+                            fileMimeType: fileMimeType,
+                            approval: finalApproval,
+                            link: savedLink,
+                            message: "게시글이 등록되었습니다."
+                        });
+                    }
                     perfLap_("append");
                     runBestEffortCacheSteps_("addPost 커밋 후 캐시·버전 무효화", [
                         function () { invalidatePostsMetaCache_(); },
                         function () { clearCache_({ skipFlush: true, boardId: verifiedBoardId, lobbyCounts: true }); },
                         function () { bumpBoardVersion_(verifiedBoardId); }
                     ]);
+                }
                 }
             }
         }
@@ -5021,6 +5135,9 @@ function handleAddPost_(data) {
         try { lock.releaseLock(); } catch (e) {}
     }
 
+    if (dedupeResponse) {
+        return dedupeResponse;
+    }
     if (lockErrorResponse) {
         return lockErrorResponse;
     }
@@ -5232,6 +5349,18 @@ function handleAddComment_(data) {
         return JSONResponse_({ success: false, code: "FORBIDDEN", message: "요청한 프로젝트와 게시글의 프로젝트가 일치하지 않습니다." });
     }
 
+    // 작성자 ID는 서버가 결정(요청의 authorId 무시). 학생 표시 이름은 identity.userName으로 덮어쓴다.
+    const authorInfo = resolveAuthorFromSession_(writeAuth);
+    const clientRequestId = normalizeClientRequestId_(data && data.requestId);
+    // [v1.6.2] 이미 완료된 같은 요청의 중복 재전송은 현재 쓰기 정책(동결·댓글 허용·참여 링크·승인 등) 검사 전에 먼저 확인한다.
+    // 돌려주는 값은 캐시에 저장된 과거 결과(commentId 등)뿐이며 새로운 쓰기 권한을 부여하는 것이 아니다.
+    if (clientRequestId) {
+        const preDedupe = checkRequestDedupe_(targetBoardId, "addComment", clientRequestId, authorInfo.authorId);
+        if (preDedupe.hit) {
+            return JSONResponse_(preDedupe.conflict ? preDedupe.error : preDedupe.response);
+        }
+    }
+
     const policyCheck = checkWritePolicy_(writeAuth.session, targetBoardId, "addComment", accessCheck.board);
     if (!policyCheck.ok) {
         return JSONResponse_(policyCheck.error);
@@ -5242,8 +5371,7 @@ function handleAddComment_(data) {
         return JSONResponse_({ success: false, code: "FORBIDDEN", message: "승인 대기 중인 글은 공개된 후 댓글을 남길 수 있습니다." });
     }
 
-    // 작성자 ID와 Comment_ID는 서버가 결정(요청의 authorId·commentId 무시). 학생 표시 이름은 identity.userName으로 덮어쓴다.
-    const authorInfo = resolveAuthorFromSession_(writeAuth);
+    // Comment_ID는 서버가 결정(요청의 commentId 무시). 학생 표시 이름은 identity.userName으로 덮어쓴다.
     const commenterName = authorInfo.kind === "student"
         ? authorInfo.userName
         : String(data.commenterName || "익명").trim();
@@ -5251,6 +5379,8 @@ function handleAddComment_(data) {
         return JSONResponse_(reservedGuestNameError_());
     }
     const commentId = "c_" + Utilities.getUuid();
+
+    let dedupeResponse = null;
 
     // 잠금 안에서 부모 글과 보드가 여전히 Active 및 공개 상태인지 재확인 후 추가
     const lockRes = withScriptLock_(function () {
@@ -5278,6 +5408,11 @@ function handleAddComment_(data) {
         if (!writeAuth.isAdmin && latestVis.isPending) {
             return JSONResponse_({ success: false, code: "FORBIDDEN", message: "승인 대기 중인 글은 공개된 후 댓글을 남길 수 있습니다." });
         }
+        const dedupeCheck = clientRequestId ? checkRequestDedupe_(targetBoardId, "addComment", clientRequestId, authorInfo.authorId) : { hit: false };
+        if (dedupeCheck.hit) {
+            dedupeResponse = JSONResponse_(dedupeCheck.conflict ? dedupeCheck.error : dedupeCheck.response);
+            return null;
+        }
 
         const sheet = getSheet_("Comments");
         const headers = ensureSoftDeleteColumns_(sheet);
@@ -5304,11 +5439,21 @@ function handleAddComment_(data) {
             function () { clearCache_({ skipFlush: true, boardId: targetBoardId }); },
             function () { bumpBoardVersion_(targetBoardId); }
         ]);
+        if (clientRequestId) {
+            saveRequestDedupe_(targetBoardId, "addComment", clientRequestId, authorInfo.authorId, {
+                success: true,
+                commentId: commentId,
+                message: "댓글이 등록되었습니다."
+            });
+        }
         return null;
     });
 
     if (lockRes) {
         return lockRes;
+    }
+    if (dedupeResponse) {
+        return dedupeResponse;
     }
 
     return JSONResponse_({ success: true, commentId: commentId, message: "댓글이 등록되었습니다." });

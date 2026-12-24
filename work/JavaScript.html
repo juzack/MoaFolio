@@ -155,16 +155,83 @@
       }
     }
 
+    function generateClientRequestId() {
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+      let out = 'req_';
+      if (typeof crypto !== 'undefined' && crypto && typeof crypto.getRandomValues === 'function') {
+        const bytes = new Uint8Array(24);
+        crypto.getRandomValues(bytes);
+        for (let i = 0; i < bytes.length; i++) {
+          out += alphabet[bytes[i] & 63];
+        }
+        return out;
+      }
+      for (let i = 0; i < 24; i++) {
+        out += alphabet[Math.floor(Math.random() * 64)];
+      }
+      return out;
+    }
+
+    // 요청 ID: 보낼 때마다 새로 만든다. 응답을 못 받아(결과 불명) 글쓰기 창·댓글 입력칸이 다시 채워졌을 때만
+    // 그 ID를 초안 내용(서명)별로 남겨 두고, 같은 내용을 다시 보내면 그 ID를 한 번 다시 쓴다(서버가 중복이면 이전 결과를 돌려줌).
+    // 일부러 같은 내용을 또 올리는 것은 새 ID라 막히지 않는다. 다른 초안을 먼저 보내도 남겨 둔 ID는 지우지 않는다.
+    // 결과 불명일 때만 쌓이고 개수 상한이 있어(글 10, 댓글 50) 계속 늘지 않는다.
+    const retryablePostDrafts = new Map();
+    const RETRYABLE_POST_DRAFT_MAX = 10;
+    let attachmentSelectionGen = 0;
+    const retryableCommentDrafts = new Map();
+    const RETRYABLE_COMMENT_DRAFT_MAX = 50;
+    function rememberRetryable_(map, key, requestId, max) {
+      map.delete(key);
+      map.set(key, requestId);
+      while (map.size > max) map.delete(map.keys().next().value);
+    }
+    function takeRetryable_(map, key) {
+      if (!map.has(key)) return '';
+      const id = map.get(key);
+      map.delete(key);
+      return id;
+    }
+
+    function isUncertainWriteResponse(result) {
+      if (!result || typeof result !== 'object') return true;
+      if (result.code === 'TIMEOUT' || result.code === 'NETWORK_ERROR') return true;
+      // 서버가 명시적 오류 코드(INVALID_INPUT/FORBIDDEN/FROZEN/NOT_FOUND/CONFLICT 등) 없이 실패를 돌려준 경우는 응답 불명으로 본다.
+      if (!result.code && result.success === false) return true;
+      return false;
+    }
+
+    function resolvePostDraftRequestId(signature) {
+      return takeRetryable_(retryablePostDrafts, String(signature)) || generateClientRequestId();
+    }
+
+    function markPostDraftRetryable(signature, requestId) {
+      if (requestId) rememberRetryable_(retryablePostDrafts, String(signature), requestId, RETRYABLE_POST_DRAFT_MAX);
+    }
+
+    // 사용자가 글쓰기 창을 닫으면(취소) 남겨 둔 글 재시도 ID를 버린다.
+    function clearPostDraftRequestId() {
+      retryablePostDrafts.clear();
+    }
+
+    function resolveCommentDraftRequestId(postId, signature) {
+      return takeRetryable_(retryableCommentDrafts, JSON.stringify([String(postId || ''), String(signature)]))
+        || generateClientRequestId();
+    }
+
+    function markCommentDraftRetryable(postId, signature, requestId) {
+      if (requestId) {
+        rememberRetryable_(retryableCommentDrafts, JSON.stringify([String(postId || ''), String(signature)]), requestId, RETRYABLE_COMMENT_DRAFT_MAX);
+      }
+    }
+
     // 학생 권한 관리 및 세션 변수 추가
     // [오류 방지] 브라우저 저장소가 막힌 기기(일부 내장 브라우저·저장 공간 부족)에서도 앱이 열리게,
     // 시작할 때의 저장소 접근은 모두 실패를 견딘다(실패하면 이 탭 안에서만 기억).
-    let guestToken = null;
-    try { guestToken = localStorage.getItem('moafolio_guest_token'); } catch (e) {}
-    if (!guestToken) {
-      guestToken = 'guest_' + Math.random().toString(36).substr(2, 9) + '_' + Date.now();
-      try { localStorage.setItem('moafolio_guest_token', guestToken); } catch (e) {}
-    }
-    let guestId = guestToken.split('.')[0];
+    // [v1.6.2] 처음 방문할 때 클라이언트에서 서명 없는 손님 열쇠를 만들지 않고 빈 값으로 시작해 서버가 발급하게 한다.
+    let guestToken = '';
+    try { guestToken = localStorage.getItem('moafolio_guest_token') || ''; } catch (e) {}
+    let guestId = guestToken ? String(guestToken).split('.')[0] : '';
     let sessionToken = '';
     try { sessionToken = sessionStorage.getItem('moafolio_session') || ''; } catch (e) {}
     // 예전 전체 캐시(padfolio_cache)는 읽는 곳이 없고 교사 화면 데이터까지 남을 수 있어 지운다.
@@ -1380,6 +1447,16 @@
                 showToastNotification('[온라인 연결 감지] 현재 계정의 미전송 글을 업로드합니다...', 'info');
                 uploadNoticeShown = true;
               }
+              if (item && item.payload && !item.payload.requestId) {
+                item.payload.requestId = generateClientRequestId();
+                if (!saveOfflineQueue()) {
+                  delete item.payload.requestId;
+                  holdCounts.deferred++;
+                  updateOfflineQueueBadge(item, '[전송 보류] 기기 저장 공간이 부족해 보내기를 잠시 멈췄어요.', 'var(--color-queue-error-bg)', 'var(--color-queue-error-text)', 'var(--color-queue-error-border)');
+                  ownerMismatch = true;
+                  break;
+                }
+              }
               updateOfflineQueueBadge(item, '[전송 중...]', 'var(--color-queue-info-bg)', 'var(--color-queue-info-text)', 'var(--color-queue-info-border)');
               result = await sendGASRequest(item.payload, { retryAfterSessionRefresh: false });
 
@@ -1781,6 +1858,8 @@
               case 'zoom-view-qr': openQrZoom('view'); break;
               case 'zoom-join-qr': openQrZoom('join'); break;
               case 'close-qr-zoom': closeQrZoom(); break;
+              case 'qr-zoom-in': stepQrZoom(1); break;
+              case 'qr-zoom-out': stepQrZoom(-1); break;
               case 'qr-zoom-retry-fullscreen': retryQrZoomFullscreen(); break;
               case 'trigger-file-select':
                 event.stopPropagation();
@@ -2204,7 +2283,7 @@
     /**
      * 파일 선택 시 미리보기 영역을 구성합니다.
      */
-    function handleFileSelect(event) {
+    function handleFileSelect(event, options) {
       const file = event.target.files[0];
       if (!file) return;
       // [2026-09-14] 업로드 전 크기 검사.
@@ -2236,6 +2315,9 @@
         );
         event.target.value = '';
         return;
+      }
+      if (!(options && options.preserveSelectionGen)) {
+        attachmentSelectionGen++;
       }
       currentSelectedFile = file;
       const fileUploadZone = document.getElementById('fileUploadZone');
@@ -2412,7 +2494,7 @@
     /**
      * 업로드할 선택된 파일 및 미리보기를 제거합니다.
      */
-    function removeFilePreview() {
+    function removeFilePreview(options) {
       const fileUploadZone = document.getElementById('fileUploadZone');
       const previewContent = document.getElementById('mediaPreviewContent');
       const fileInput = document.getElementById('postFile');
@@ -2427,6 +2509,9 @@
       
       if (fileInput) fileInput.value = '';
       if (fileUploadZone) fileUploadZone.classList.remove('file-selected');
+      if (!(options && options.preserveSelectionGen)) {
+        attachmentSelectionGen++;
+      }
       currentSelectedFile = null;
     }
 
@@ -3649,7 +3734,8 @@
       if (!authorName) return alert('작성자 이름을 입력해 주세요.');
       if (!name || !content) return alert('제목과 내용을 모두 입력해 주세요.');
 
-      closeModal('postModal');
+      const draftAttachmentGen = attachmentSelectionGen;
+      closeModal('postModal', { keepPostDraftId: true });
       
       // 비차단 미니 업로드 토스트 카드 생성
       const uploadId = 'up_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
@@ -3713,12 +3799,12 @@
         document.getElementById('postName').value = draft.name;
         document.getElementById('postContent').value = draft.content;
         document.getElementById('postLink').value = draft.link;
-        removeFilePreview();
+        removeFilePreview({ preserveSelectionGen: true });
         // [UX] 고른 첨부 파일을 그대로 다시 붙여 준다(실패 후 파일을 다시 찾지 않아도 되게).
         let fileRestored = false;
         if (draft.file) {
           try {
-            handleFileSelect({ target: { files: [draft.file], value: '' } });
+            handleFileSelect({ target: { files: [draft.file], value: '' } }, { preserveSelectionGen: true });
             fileRestored = currentSelectedFile === draft.file;
           } catch (e) {}
         }
@@ -3768,7 +3854,7 @@
           fileName = preparedName;
           fileMimeType = preparedMime;
           fileData = encodedFileData;
-          removeFilePreview();
+          removeFilePreview({ preserveSelectionGen: true });
         }
       } catch (error) {
         console.error('첨부 파일 준비 실패:', error);
@@ -3794,6 +3880,7 @@
         
         const payload = {
           action: 'addPost',
+          requestId: generateClientRequestId(),
           boardId: currentBoardId,
           boardName: boardName,
           topic: topic,
@@ -3869,8 +3956,10 @@
         safeStorageSet(localStorage, 'moafolio_last_author', authorName);
       }
 
+      const onlinePostSig = JSON.stringify([currentBoardId, topic, name, content, link, authorName, fileName, fileMimeType, draftAttachmentGen]);
       const payload = {
         action: 'addPost',
+        requestId: resolvePostDraftRequestId(onlinePostSig),
         boardId: currentBoardId,
         boardName: boardName,
         topic: topic,
@@ -3883,6 +3972,7 @@
         authorName: authorName
       };
 
+      const postRequestId = payload.requestId;
       sendGASRequest(payload).then(async (result) => {
         clearInterval(progressInterval);
         const cardEl = document.getElementById(uploadId);
@@ -3955,6 +4045,9 @@
             }
           }
           
+          if (isUncertainWriteResponse(result)) {
+            markPostDraftRetryable(onlinePostSig, postRequestId);
+          }
           restoreDraft('오류가 발생했습니다: ' + (result.message || '작품을 등록하지 못했습니다.'));
           
           if (progressMode !== "FULL_OVERLAY") {
@@ -7359,7 +7452,7 @@
     let shareModalReturnFocus = null;
     let shareModalRequestSeq = 0;
 
-    function closeModal(modalId) {
+    function closeModal(modalId, options) {
       const modal = document.getElementById(modalId);
       if (!modal) return;
       if (modalId === 'viewModal' && viewModalReturnFocus) {
@@ -7386,6 +7479,7 @@
       }
       if (modalId === 'cloneBoardModal' && cloneRequestInProgress) return;
       modal.style.display = 'none';
+      if (modalId === 'postModal' && !(options && options.keepPostDraftId)) clearPostDraftRequestId();
       if (modalId === 'bulkRegisterModal') clearBulkRegistrationState();
       if (modalId === 'studentManageModal') hideStudentResetResult();
       if (modalId === 'cloneBoardModal') resetCloneBoardModal();
@@ -7791,8 +7885,11 @@
       contentInput.value = '';
       renderBoard();
       
+      const commentSig = JSON.stringify([commenterName, commentContent]);
+      const commentRequestId = resolveCommentDraftRequestId(postId, commentSig);
       const result = await sendGASRequest({
         action: 'addComment',
+        requestId: commentRequestId,
         boardId: currentBoardId,
         postId: postId,
         commenterName: commenterName,
@@ -7805,6 +7902,9 @@
         renderBoard();
         syncState();
       } else {
+        if (isUncertainWriteResponse(result)) {
+          markCommentDraftRetryable(postId, commentSig, commentRequestId);
+        }
         alert("오류: " + (result.message || '서버에서 댓글 ID를 받지 못했습니다.'));
         allComments = allComments.filter(c => c.Comment_ID !== newCommentId);
         renderBoard();
@@ -11036,8 +11136,116 @@ var qrcode = function() {
     let qrZoomSeq = 0;
     let qrZoomBoardId = '';
     let qrZoomReturnFocus = null;
+    let qrZoomCurrentUrl = '';
+    let qrZoomCurrentPx = 0;
+    let qrZoomRenderedPx = 0;
+    let qrZoomRenderedCellSize = 0;
+    let qrZoomModCount = 0;
+    let qrZoomEventsBound = false;
+    const QR_ZOOM_STEP_PX = 48;
 
-    function renderLargeQrDataUrl(text) {
+    function getQrZoomBounds() {
+      const vw = window.innerWidth || 720;
+      const vh = window.innerHeight || 720;
+      const minSide = Math.min(vw, vh);
+      const basePx = Math.max(160, Math.round(Math.min(minSide * 0.7, vh * 0.62, 560)));
+      const chromeH = vw <= 680 ? 220 : 200;
+      const chromeW = vw <= 680 ? 80 : 120;
+      const maxPx = Math.max(basePx, Math.floor(Math.min(vw - chromeW, vh - chromeH)));
+      return { basePx, maxPx };
+    }
+
+    function updateQrZoomButtons(basePx, maxPx) {
+      const outBtn = document.getElementById('qrZoomOutBtn');
+      const inBtn = document.getElementById('qrZoomInBtn');
+      if (outBtn) outBtn.disabled = qrZoomCurrentPx <= basePx;
+      if (inBtn) inBtn.disabled = qrZoomCurrentPx >= maxPx;
+    }
+
+    function applyQrZoomSize(requestedPx, options) {
+      const imgEl = document.getElementById('qrZoomImage');
+      const { basePx, maxPx } = getQrZoomBounds();
+      const clampedPx = Math.max(basePx, Math.min(maxPx, Math.round(requestedPx || basePx)));
+      qrZoomCurrentPx = clampedPx;
+      if (imgEl) {
+        if (imgEl.style) {
+          imgEl.style.width = clampedPx + 'px';
+          imgEl.style.height = clampedPx + 'px';
+        }
+        if (!(options && options.skipRerender) && qrZoomCurrentUrl && clampedPx > qrZoomRenderedPx && qrZoomRenderedCellSize < 40) {
+          const neededCell = Math.min(40, Math.ceil(clampedPx / ((qrZoomModCount || 33) + 8)));
+          if (neededCell > qrZoomRenderedCellSize) {
+            const sharperUrl = renderLargeQrDataUrl(qrZoomCurrentUrl, neededCell * ((qrZoomModCount || 33) + 8));
+            if (sharperUrl) imgEl.src = sharperUrl;
+          }
+        }
+      }
+      updateQrZoomButtons(basePx, maxPx);
+      return clampedPx;
+    }
+
+    function stepQrZoom(direction) {
+      const overlay = document.getElementById('qrZoomOverlay');
+      if (!overlay || overlay.hidden) return;
+      const { basePx } = getQrZoomBounds();
+      const current = qrZoomCurrentPx || basePx;
+      applyQrZoomSize(current + direction * QR_ZOOM_STEP_PX);
+    }
+
+    function handleQrZoomWheel(event) {
+      const overlay = document.getElementById('qrZoomOverlay');
+      if (!overlay || overlay.hidden) return;
+      if (!event || !event.deltaY) return;
+      event.preventDefault();
+      stepQrZoom(event.deltaY < 0 ? 1 : -1);
+    }
+
+    function handleQrZoomKeydown(event) {
+      const overlay = document.getElementById('qrZoomOverlay');
+      if (!overlay || overlay.hidden) return false;
+      // 브라우저 확대(Ctrl/⌘ +), 입력칸 글자, 위에 뜬 다른 창(발표 모드·확인 창)의 키는 가로채지 않는다.
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return false;
+      const target = event.target;
+      if (target && target.nodeType === 1 && (target.isContentEditable
+        || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return false;
+      const present = document.getElementById('presentModeOverlay');
+      if (present && !present.hidden) return false;
+      if (target && target.nodeType === 1 && typeof overlay.contains === 'function'
+        && target !== document.body && target !== document.documentElement && !overlay.contains(target)) return false;
+      if (event.key === '+' || event.key === '=') {
+        event.preventDefault();
+        stepQrZoom(1);
+        return true;
+      }
+      if (event.key === '-' || event.key === '_') {
+        event.preventDefault();
+        stepQrZoom(-1);
+        return true;
+      }
+      return false;
+    }
+
+    function bindQrZoomEvents() {
+      if (qrZoomEventsBound) return;
+      qrZoomEventsBound = true;
+      const overlay = document.getElementById('qrZoomOverlay');
+      const card = overlay && overlay.querySelector ? overlay.querySelector('.qr-zoom-card') : null;
+      if (card && typeof card.addEventListener === 'function') {
+        card.addEventListener('wheel', handleQrZoomWheel, { passive: false });
+      }
+      if (typeof document.addEventListener === 'function') {
+        document.addEventListener('keydown', handleQrZoomKeydown);
+      }
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener('resize', function () {
+          const ov = document.getElementById('qrZoomOverlay');
+          if (!ov || ov.hidden) return;
+          applyQrZoomSize(qrZoomCurrentPx);
+        });
+      }
+    }
+
+    function renderLargeQrDataUrl(text, targetPxOverride) {
       try {
         if (typeof qrcode !== 'function' || !text) return '';
         const qr = qrcode(0, 'M');
@@ -11045,8 +11253,11 @@ var qrcode = function() {
         qr.make();
         const modCount = qr.getModuleCount();
         const minSide = Math.min(window.innerWidth || 720, window.innerHeight || 720);
-        const targetPx = Math.max(280, Math.round(minSide * 0.7));
-        const cellSize = Math.max(4, Math.min(20, Math.floor(targetPx / (modCount + 8))));
+        const targetPx = Math.max(280, Math.round(targetPxOverride || (minSide * 0.7)));
+        const cellSize = Math.max(4, Math.min(40, Math.floor(targetPx / (modCount + 8))));
+        qrZoomModCount = modCount;
+        qrZoomRenderedCellSize = cellSize;
+        qrZoomRenderedPx = cellSize * (modCount + 8);
         return qr.createDataURL(cellSize, cellSize * 4);
       } catch (e) {
         console.warn('큰 QR 생성 실패:', e);
@@ -11063,14 +11274,17 @@ var qrcode = function() {
       const url = inputEl ? String(inputEl.value || '').trim() : '';
       if (!url) return;
 
-      const dataUrl = renderLargeQrDataUrl(url);
+      const { basePx } = getQrZoomBounds();
+      const dataUrl = renderLargeQrDataUrl(url, basePx);
       if (!dataUrl) {
         showToastNotification('QR을 만들지 못했어요. 주소 복사를 이용해 주세요.', 'error');
         return;
       }
 
+      bindQrZoomEvents();
       const seq = ++qrZoomSeq;
       qrZoomBoardId = String(currentBoardId);
+      qrZoomCurrentUrl = url;
       qrZoomReturnFocus = document.getElementById(isJoin ? 'joinQrZoomBtn' : 'viewQrZoomBtn');
 
       const boardObj = (typeof allBoards !== 'undefined' && Array.isArray(allBoards))
@@ -11092,6 +11306,7 @@ var qrcode = function() {
         imgEl.alt = isJoin ? '손님 참여 QR 코드 크게 보기' : '일반 보기 QR 코드 크게 보기';
         imgEl.src = dataUrl;
       }
+      applyQrZoomSize(basePx, { skipRerender: true });
       if (noticeEl) noticeEl.hidden = true;
       overlay.hidden = false;
       if (closeBtn && typeof closeBtn.focus === 'function') closeBtn.focus();
@@ -11125,6 +11340,11 @@ var qrcode = function() {
     function closeQrZoom() {
       qrZoomSeq++;
       qrZoomBoardId = '';
+      qrZoomCurrentUrl = '';
+      qrZoomCurrentPx = 0;
+      qrZoomRenderedPx = 0;
+      qrZoomRenderedCellSize = 0;
+      qrZoomModCount = 0;
       const overlay = document.getElementById('qrZoomOverlay');
       const imgEl = document.getElementById('qrZoomImage');
       const noticeEl = document.getElementById('qrZoomFullscreenNotice');
@@ -11133,7 +11353,13 @@ var qrcode = function() {
         return;
       }
       overlay.hidden = true;
-      if (imgEl) imgEl.src = '';
+      if (imgEl) {
+        imgEl.src = '';
+        if (imgEl.style) {
+          imgEl.style.width = '';
+          imgEl.style.height = '';
+        }
+      }
       if (noticeEl) noticeEl.hidden = true;
       if (document.fullscreenElement === overlay && typeof document.exitFullscreen === 'function') {
         try { Promise.resolve(document.exitFullscreen()).catch(() => {}); } catch (e) {}
