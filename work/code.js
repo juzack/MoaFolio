@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.6.7";
+const APP_VERSION = "1.7.4";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -2898,6 +2898,7 @@ function findActivePostMetaById_(postId) {
     const authorIdx = headers.indexOf("Author_ID");
     const approvalIdx = headers.indexOf("Approval");
     const statusIdx = headers.indexOf("Status");
+    const fileIdx = headers.indexOf("File_ID");
     if (idIdx === -1 || boardIdx === -1) return null;
     for (let i = 1; i < values.length; i++) {
         if (statusIdx !== -1 && isRowDeleted_(values[i][statusIdx])) continue;
@@ -2910,7 +2911,8 @@ function findActivePostMetaById_(postId) {
                 Board_ID: bid,
                 Topic: topicIdx !== -1 ? normalizeSheetText_(values[i][topicIdx]) : "",
                 Author_ID: authorIdx !== -1 ? normalizeAuthorIdForCompare_(values[i][authorIdx]) : "",
-                Approval: approvalIdx !== -1 ? normalizePostApproval_(values[i][approvalIdx]) : "Approved"
+                Approval: approvalIdx !== -1 ? normalizePostApproval_(values[i][approvalIdx]) : "Approved",
+                File_ID: fileIdx !== -1 ? normalizeSheetText_(values[i][fileIdx]) : ""
             };
         }
     }
@@ -4570,6 +4572,7 @@ const ACTION_HANDLERS_ = {
     // [2026-11-27] M3 휴지통 및 가벼운 동기화
     listTrash: handleListTrash_,
     restoreTrash: handleRestoreTrash_,
+    restoreTrashBatch: handleRestoreTrashBatch_,
     purgeTrash: handlePurgeTrash_,
     emptyTrash: handleEmptyTrash_,
     checkVersion: handleCheckVersion_,
@@ -5223,6 +5226,8 @@ function handleDeleteTopic_(data) {
     const targetTopic = normalizeSheetText_(data && data.topicName);
     const currentBoardId = String((data && data.boardId) || "").trim();
     let createdOpId = "";
+    const shareTargets = [];
+    let shareActiveRefs = null;
 
     const lockRes = withScriptLock_(function () {
         const tSheet = getSheet_("Topics");
@@ -5267,6 +5272,7 @@ function handleDeleteTopic_(data) {
         const pBoardIndex = pHeaders.indexOf("Board_ID");
         const pIdIndex = pHeaders.indexOf("Post_ID");
         const pStatusIndex = pHeaders.indexOf("Status");
+        const pFileIndex = pHeaders.indexOf("File_ID");
         const postIdSet = {};
         const pRowsToDelete = [];
 
@@ -5277,6 +5283,7 @@ function handleDeleteTopic_(data) {
                 const pid = String(pValues[i][pIdIndex]).trim();
                 if (pid) postIdSet[pid] = true;
                 pRowsToDelete.push(i + 1);
+                if (pFileIndex !== -1) shareTargets.push(pValues[i][pFileIndex]);
             }
         }
         markRowsSoftDeleted_(pSheet, pRowsToDelete, {
@@ -5312,6 +5319,8 @@ function handleDeleteTopic_(data) {
         invalidatePostsMetaCache_();
         clearCache_({ skipFlush: true, boardId: currentBoardId, lobbyCounts: true });
         bumpBoardVersion_(currentBoardId);
+        // [v1.7.0] 함께 지운 글들의 첨부 공유를 끌 대상 판정(Drive 호출은 잠금 밖에서)
+        shareActiveRefs = judgeActiveRefsForShare_(shareTargets);
         return null;
     });
 
@@ -5319,7 +5328,12 @@ function handleDeleteTopic_(data) {
         return lockRes;
     }
 
-    return JSONResponse_({ success: true, opId: createdOpId, message: "완벽하게 삭제되었습니다." });
+    const shareResult = unshareDriveFilesIfUnused_(shareTargets, {
+        boardId: currentBoardId,
+        opId: createdOpId,
+        activeRefs: shareActiveRefs
+    });
+    return JSONResponse_(appendDriveShareWarning_({ success: true, opId: createdOpId, message: "완벽하게 삭제되었습니다." }, shareResult));
 }
 
 function handleAddComment_(data) {
@@ -5646,6 +5660,8 @@ function handleDeletePost_(data) {
     }
 
     let createdOpId = "";
+    let shareTargets = [];
+    let shareActiveRefs = null;
     const lockRes = withScriptLock_(function () {
         const sheet = getSheet_("Posts");
         const cSheet = getSheet_("Comments");
@@ -5711,6 +5727,9 @@ function handleDeletePost_(data) {
             function () { clearCache_({ skipFlush: true, boardId: targetBoardId, lobbyCounts: true }); },
             function () { bumpBoardVersion_(targetBoardId); }
         ]);
+        // [v1.7.0] 지운 글의 첨부 공유를 끌 대상과 활성 참조 판정(Drive 호출은 잠금 밖에서)
+        shareTargets = [latestPostMeta.File_ID];
+        shareActiveRefs = judgeActiveRefsForShare_(shareTargets);
         return null;
     });
 
@@ -5718,7 +5737,12 @@ function handleDeletePost_(data) {
         return lockRes;
     }
 
-    return JSONResponse_({ success: true, opId: createdOpId });
+    const shareResult = unshareDriveFilesIfUnused_(shareTargets, {
+        boardId: targetBoardId,
+        opId: createdOpId,
+        activeRefs: shareActiveRefs
+    });
+    return JSONResponse_(appendDriveShareWarning_({ success: true, opId: createdOpId }, shareResult));
 }
 
 function handleEditPost_(data) {
@@ -5827,6 +5851,8 @@ function handleEditPost_(data) {
     let finalFileMimeType = "";
     let finalLinkObj = null;
     let committed = false;
+    let shareTargets = [];
+    let shareActiveRefs = null;
     try {
         const sheet = getSheet_("Posts");
         const latestPostMeta = findActivePostMetaById_(targetPostId);
@@ -5934,6 +5960,11 @@ function handleEditPost_(data) {
                             function () { clearCache_({ skipFlush: true, boardId: targetBoardId, lobbyCounts: Boolean(uploadedFileId || removeFileFlag) }); },
                             function () { bumpBoardVersion_(targetBoardId); }
                         ]);
+                        // [v1.7.0] 교체·제거된 옛 첨부만 공유를 끈다(새 파일은 그대로). Drive 호출은 잠금 밖에서.
+                        if (oldFileId && ((uploadedFileId && oldFileId !== uploadedFileId) || removeFileFlag)) {
+                            shareTargets = [oldFileId];
+                            shareActiveRefs = judgeActiveRefsForShare_(shareTargets);
+                        }
                     }
                 }
             }
@@ -5952,12 +5983,17 @@ function handleEditPost_(data) {
         return lockErrorResponse;
     }
 
-    return JSONResponse_({
+    const shareResult = unshareDriveFilesIfUnused_(shareTargets, {
+        boardId: targetBoardId,
+        opId: "edit_" + targetPostId,
+        activeRefs: shareActiveRefs
+    });
+    return JSONResponse_(appendDriveShareWarning_({
         success: true,
         fileId: finalFileId,
         fileMimeType: finalFileMimeType,
         link: finalLinkObj
-    });
+    }, shareResult));
 }
 
 function handleMovePost_(data) {
@@ -6375,6 +6411,8 @@ function handleDeleteBoard_(data) {
     const targetId = String(data.boardId || "").trim();
     let deleted = false;
     let createdOpId = "";
+    const shareTargets = [];
+    let shareActiveRefs = null;
 
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(20000)) {
@@ -6382,8 +6420,15 @@ function handleDeleteBoard_(data) {
     }
     try {
         const bSheet = getSheet_("Boards");
-        const rowIndex = findActiveRowIndex_(bSheet, "Board_ID", targetId);
+        const boardEntry = findActiveRowObject_(bSheet, "Board_ID", targetId);
+        const rowIndex = boardEntry ? boardEntry.rowIndex : -1;
         if (rowIndex !== -1) {
+            // [v1.7.0] 프로젝트 대표 이미지(지정값이 파일 ID일 때, 올린 대표 이미지 목록)도 공유를 끌 대상
+            const coverSetting = normalizeBoardCoverSetting_(boardEntry.obj.Board_Cover);
+            if (coverSetting !== "auto" && coverSetting !== "none") shareTargets.push(coverSetting);
+            const coverUploads = parseCoverUploadIdList_(boardEntry.obj.Board_Cover_File_IDs);
+            for (let u = 0; u < coverUploads.length; u++) shareTargets.push(coverUploads[u]);
+
             const opId = "op_" + Utilities.getUuid();
             const deletedAt = new Date().toISOString();
             const deletedBy = "teacher_admin";
@@ -6423,6 +6468,7 @@ function handleDeleteBoard_(data) {
                 const pBoardIdx = pHeaders.indexOf("Board_ID");
                 const pIdIdx = pHeaders.indexOf("Post_ID");
                 const pStatusIdx = pHeaders.indexOf("Status");
+                const pFileIdx = pHeaders.indexOf("File_ID");
                 const pRows = [];
                 for (let i = 1; i < pValues.length; i++) {
                     if (pStatusIdx !== -1 && isRowDeleted_(pValues[i][pStatusIdx])) continue;
@@ -6432,6 +6478,7 @@ function handleDeleteBoard_(data) {
                             if (pid) activePostIdSet[pid] = true;
                         }
                         pRows.push(i + 1);
+                        if (pFileIdx !== -1) shareTargets.push(pValues[i][pFileIdx]);
                     }
                 }
                 markRowsSoftDeleted_(pSheet, pRows, { deletedAt: deletedAt, deletedBy: deletedBy, opId: opId, rootRowSet: {} });
@@ -6466,6 +6513,8 @@ function handleDeleteBoard_(data) {
                 function () { bumpBoardVersion_(targetId); }
             ]);
             deleted = true;
+            // [v1.7.0] 공유를 끌 대상의 활성 참조 판정(Drive 호출은 잠금 밖에서)
+            shareActiveRefs = judgeActiveRefsForShare_(shareTargets);
         }
     } finally {
         try { lock.releaseLock(); } catch (e) {}
@@ -6474,7 +6523,12 @@ function handleDeleteBoard_(data) {
     if (deleted) {
         syncSecretGeneration_("BOARD_" + targetId, "__DELETED__" + Utilities.getUuid());
         invalidateBoardGenCache_(targetId);
-        return JSONResponse_({ success: true, opId: createdOpId, message: "프로젝트가 휴지통으로 이동되었습니다." });
+        const shareResult = unshareDriveFilesIfUnused_(shareTargets, {
+            boardId: targetId,
+            opId: createdOpId,
+            activeRefs: shareActiveRefs
+        });
+        return JSONResponse_(appendDriveShareWarning_({ success: true, opId: createdOpId, message: "프로젝트가 휴지통으로 이동되었습니다." }, shareResult));
     }
 
     return JSONResponse_({ success: false, code: "NOT_FOUND", message: "서버에서 해당 프로젝트를 찾지 못했습니다." });
@@ -7838,6 +7892,30 @@ function handleCheckVersion_(data) {
     });
 }
 
+/** [v1.7.4] 휴지통 카드 미리보기 글자 수 */
+const TRASH_PREVIEW_MAX_LEN = 120;
+
+/** [v1.7.4] 휴지통 카드 미리보기: 줄바꿈·연속 공백을 한 칸으로, 길면 잘라 말줄임표를 붙인다(화면은 textContent로 넣음). */
+function buildTrashPreviewText_(raw, maxLen) {
+    let s = normalizeSheetText_(raw);
+    if (!s) return "";
+    s = s.replace(/[\u0000-\u001F\u007F]+/g, " ").replace(/\s+/g, " ").trim();
+    const max = Number(maxLen) > 0 ? Number(maxLen) : TRASH_PREVIEW_MAX_LEN;
+    if (s.length > max) s = s.slice(0, max).trim() + "…";
+    return s;
+}
+
+/** [v1.7.4] 휴지통 카드의 첨부 종류: image, video, audio, pdf, file, 없으면 "" */
+function describeTrashFileKind_(fileId, mime) {
+    if (!fileId) return "";
+    const m = String(mime || "");
+    if (m.indexOf("image/") === 0) return "image";
+    if (m.indexOf("video/") === 0) return "video";
+    if (m.indexOf("audio/") === 0) return "audio";
+    if (m === "application/pdf") return "pdf";
+    return "file";
+}
+
 /**
  * [2026-11-27] M3 휴지통 목록 조회 (관리자 전용, listTrash).
  * Deleted_Root=TRUE인 항목만 최근 순으로 반환한다.
@@ -7862,23 +7940,55 @@ function handleListTrash_(data) {
 
     const cascadeCountByOp = {};
     const hasFilesByOp = {};
-    const countRowForOp = function (row, isPost) {
+    // [v1.7.4] 함께 지운 항목을 종류별로 센다(주제·글·댓글).
+    const cascadeByOp = {};
+    const countRowForOp = function (row, isPost, kindKey) {
         if (!isRowDeleted_(row.Status)) return;
         const opId = normalizeSheetText_(row.Delete_Op_ID);
         if (!opId) return;
         const isRoot = normalizeSheetText_(row.Deleted_Root).toUpperCase() === "TRUE";
         if (!isRoot) {
             cascadeCountByOp[opId] = (cascadeCountByOp[opId] || 0) + 1;
+            if (kindKey) {
+                if (!cascadeByOp[opId]) cascadeByOp[opId] = { topics: 0, posts: 0, comments: 0 };
+                cascadeByOp[opId][kindKey]++;
+            }
         }
         if (isPost && (normalizeSheetText_(row.File_ID) !== "" || normalizeSheetText_(row.Replaced_File_IDs) !== "")) {
             hasFilesByOp[opId] = true;
         }
     };
 
-    for (let i = 0; i < bRows.length; i++) countRowForOp(bRows[i], false);
-    for (let i = 0; i < tRows.length; i++) countRowForOp(tRows[i], false);
-    for (let i = 0; i < pRows.length; i++) countRowForOp(pRows[i], true);
-    for (let i = 0; i < cRows.length; i++) countRowForOp(cRows[i], false);
+    for (let i = 0; i < bRows.length; i++) countRowForOp(bRows[i], false, "");
+    for (let i = 0; i < tRows.length; i++) countRowForOp(tRows[i], false, "topics");
+    for (let i = 0; i < pRows.length; i++) countRowForOp(pRows[i], true, "posts");
+    for (let i = 0; i < cRows.length; i++) countRowForOp(cRows[i], false, "comments");
+
+    // [v1.7.4] 카드 미리보기용: 댓글이 달린 글 제목, 삭제한 사람 이름
+    const postNameMap = {};
+    for (let i = 0; i < pRows.length; i++) {
+        const pid = String(pRows[i].Post_ID || "").trim();
+        if (pid) postNameMap[pid] = normalizeSheetText_(pRows[i].Name);
+    }
+    let userNameMap = null;
+    const describeDeleter = function (rawId) {
+        const id = normalizeSheetText_(rawId);
+        if (!id) return "";
+        if (id === "teacher_admin") return "교사";
+        if (id === "system") return "";
+        if (id.indexOf("guest_") === 0) return "손님";
+        if (!userNameMap) {
+            userNameMap = {};
+            try {
+                const uRows = getSheetDataAsObjects_(getSheet_("Users"));
+                for (let u = 0; u < uRows.length; u++) {
+                    const uid = String(uRows[u].User_ID || "").trim();
+                    if (uid) userNameMap[uid] = normalizeSheetText_(uRows[u].User_Name);
+                }
+            } catch (e) {}
+        }
+        return userNameMap[id] || "";
+    };
 
     const items = [];
     const pushRootItem = function (kind, row, idVal, boardIdVal, titleVal, authorNameVal) {
@@ -7887,7 +7997,8 @@ function handleListTrash_(data) {
         const bid = String(boardIdVal || "").trim();
         if (filterBoardId && bid !== filterBoardId) return;
         const opId = normalizeSheetText_(row.Delete_Op_ID);
-        items.push({
+        const cascade = (opId && cascadeByOp[opId]) || { topics: 0, posts: 0, comments: 0 };
+        const item = {
             opId: opId,
             kind: kind,
             id: String(idVal || "").trim(),
@@ -7897,9 +8008,30 @@ function handleListTrash_(data) {
             authorName: normalizeSheetText_(authorNameVal),
             deletedAt: normalizeSheetText_(row.Deleted_At),
             deletedBy: normalizeSheetText_(row.Deleted_By),
+            deletedByLabel: describeDeleter(row.Deleted_By),
             cascadeCount: opId ? (cascadeCountByOp[opId] || 0) : 0,
+            cascade: { topics: cascade.topics, posts: cascade.posts, comments: cascade.comments },
             hasFiles: Boolean(opId && hasFilesByOp[opId])
-        });
+        };
+        // [v1.7.4] 내용 미리보기(글: 본문 앞부분·첨부 종류·썸네일·링크 제목, 댓글: 댓글 앞부분·글 제목)
+        if (kind === "post") {
+            item.preview = buildTrashPreviewText_(row.Content, TRASH_PREVIEW_MAX_LEN);
+            const fid = normalizeSheetText_(row.File_ID);
+            const mime = normalizeSheetText_(row.File_MimeType).toLowerCase();
+            item.fileKind = describeTrashFileKind_(fid, mime);
+            // 사진·영상이면 화면이 게시판 카드와 같은 방식으로 썸네일 주소를 만든다(교사는 파일 주인이라 공유가 꺼져도 보임).
+            if (fid && (item.fileKind === "image" || item.fileKind === "video")) {
+                item.fileId = fid;
+            }
+            item.linkTitle = buildTrashPreviewText_(row.Link_Title, 80);
+            if (!item.linkTitle && normalizeSheetText_(row.Link_URL)) {
+                item.linkTitle = buildTrashPreviewText_(row.Link_URL, 80);
+            }
+        } else if (kind === "comment") {
+            item.preview = buildTrashPreviewText_(row.Comment_Content, TRASH_PREVIEW_MAX_LEN);
+            item.postTitle = postNameMap[String(row.Post_ID || "").trim()] || "";
+        }
+        items.push(item);
     };
 
     for (let i = 0; i < bRows.length; i++) {
@@ -7925,8 +8057,249 @@ function handleListTrash_(data) {
 }
 
 /**
+ * [v1.7.4] 휴지통 복구 공용: 잠금 안에서 4개 시트를 한 번 읽는다.
+ */
+function readTrashRestoreContext_() {
+    const readSheet = function (sheet) {
+        if (!sheet || sheet.getLastRow() <= 1) return { sheet: sheet, headers: [], values: [] };
+        const vals = sheet.getDataRange().getValues();
+        return { sheet: sheet, headers: vals[0] || [], values: vals };
+    };
+    return {
+        b: readSheet(getSheet_("Boards")),
+        t: readSheet(getSheet_("Topics")),
+        p: readSheet(getSheet_("Posts")),
+        c: readSheet(getSheet_("Comments"))
+    };
+}
+
+/**
+ * [v1.7.4] 휴지통 복구 공용: opId 하나를 복구할 수 있는지 살피고 바꿀 행을 고른다(시트는 건드리지 않음).
+ * 반환: { error: { success:false, code, message }, parent?: "board"|"post" } 또는 { plan }
+ */
+function planTrashRestoreOp_(ctx, targetOpId) {
+    const bData = ctx.b;
+    const tData = ctx.t;
+    const pData = ctx.p;
+    const cData = ctx.c;
+    const plan = {
+        opId: targetOpId,
+        bRows: [], tRows: [], pRows: [], cRows: [],
+        restoredBoards: [],
+        affectedBoardIds: [],
+        shareTargets: []
+    };
+    const affectedBoardIdSet = {};
+
+    const activeBoardIds = {};
+    const restoringBoardIds = {};
+    if (bData.values.length > 1) {
+        const idIdx = bData.headers.indexOf("Board_ID");
+        const pwIdx = bData.headers.indexOf("Board_Password");
+        const stIdx = bData.headers.indexOf("Status");
+        const opIdx = bData.headers.indexOf("Delete_Op_ID");
+        const coverIdx = bData.headers.indexOf("Board_Cover");
+        const coverUploadsIdx = bData.headers.indexOf("Board_Cover_File_IDs");
+        for (let i = 1; i < bData.values.length; i++) {
+            const bid = idIdx !== -1 ? String(bData.values[i][idIdx]).trim() : "";
+            const isDel = stIdx !== -1 && isRowDeleted_(bData.values[i][stIdx]);
+            if (!isDel) {
+                if (bid) activeBoardIds[bid] = true;
+            } else if (opIdx !== -1 && normalizeSheetText_(bData.values[i][opIdx]) === targetOpId) {
+                plan.bRows.push(i + 1);
+                // [v1.7.0] 복구할 프로젝트의 대표 이미지(지정값이 파일 ID일 때, 올린 대표 이미지 목록)
+                if (coverIdx !== -1) {
+                    const cover = normalizeBoardCoverSetting_(bData.values[i][coverIdx]);
+                    if (cover !== "auto" && cover !== "none") plan.shareTargets.push(cover);
+                }
+                if (coverUploadsIdx !== -1) {
+                    const ups = parseCoverUploadIdList_(bData.values[i][coverUploadsIdx]);
+                    for (let u = 0; u < ups.length; u++) plan.shareTargets.push(ups[u]);
+                }
+                if (bid) {
+                    restoringBoardIds[bid] = true;
+                    affectedBoardIdSet[bid] = true;
+                    plan.restoredBoards.push({
+                        boardId: bid,
+                        password: pwIdx !== -1 ? normalizeSheetText_(bData.values[i][pwIdx]) : ""
+                    });
+                }
+            }
+        }
+    }
+
+    const activeTopicsKeySet = {};
+    const tRestoreItems = [];
+    if (tData.values.length > 1) {
+        const bIdx = tData.headers.indexOf("Board_ID");
+        const nIdx = tData.headers.indexOf("Topic_Name");
+        const stIdx = tData.headers.indexOf("Status");
+        const opIdx = tData.headers.indexOf("Delete_Op_ID");
+        for (let i = 1; i < tData.values.length; i++) {
+            const bid = bIdx !== -1 ? String(tData.values[i][bIdx]).trim() : "";
+            const tName = nIdx !== -1 ? normalizeSheetText_(tData.values[i][nIdx]) : "";
+            const isDel = stIdx !== -1 && isRowDeleted_(tData.values[i][stIdx]);
+            if (!isDel) {
+                if (bid) activeTopicsKeySet[bid + "\n" + tName] = true;
+            } else if (opIdx !== -1 && normalizeSheetText_(tData.values[i][opIdx]) === targetOpId) {
+                plan.tRows.push(i + 1);
+                tRestoreItems.push({ boardId: bid, topicName: tName });
+                if (bid) affectedBoardIdSet[bid] = true;
+            }
+        }
+    }
+
+    const activePostIds = {};
+    const restoringPostIds = {};
+    const pRestoreItems = [];
+    if (pData.values.length > 1) {
+        const bIdx = pData.headers.indexOf("Board_ID");
+        const idIdx = pData.headers.indexOf("Post_ID");
+        const stIdx = pData.headers.indexOf("Status");
+        const opIdx = pData.headers.indexOf("Delete_Op_ID");
+        const fileIdx = pData.headers.indexOf("File_ID");
+        for (let i = 1; i < pData.values.length; i++) {
+            const bid = bIdx !== -1 ? String(pData.values[i][bIdx]).trim() : "";
+            const pid = idIdx !== -1 ? String(pData.values[i][idIdx]).trim() : "";
+            const isDel = stIdx !== -1 && isRowDeleted_(pData.values[i][stIdx]);
+            if (!isDel) {
+                if (pid) activePostIds[pid] = true;
+            } else if (opIdx !== -1 && normalizeSheetText_(pData.values[i][opIdx]) === targetOpId) {
+                plan.pRows.push(i + 1);
+                // [v1.7.0] 복구할 글의 지금 첨부만 다시 켠다(Replaced_File_IDs는 켜지 않음)
+                if (fileIdx !== -1) plan.shareTargets.push(pData.values[i][fileIdx]);
+                pRestoreItems.push({ boardId: bid, postId: pid });
+                if (pid) restoringPostIds[pid] = true;
+                if (bid) affectedBoardIdSet[bid] = true;
+            }
+        }
+    }
+
+    const cRestoreItems = [];
+    if (cData.values.length > 1) {
+        const bIdx = cData.headers.indexOf("Board_ID");
+        const pIdx = cData.headers.indexOf("Post_ID");
+        const stIdx = cData.headers.indexOf("Status");
+        const opIdx = cData.headers.indexOf("Delete_Op_ID");
+        for (let i = 1; i < cData.values.length; i++) {
+            const isDel = stIdx !== -1 && isRowDeleted_(cData.values[i][stIdx]);
+            if (isDel && opIdx !== -1 && normalizeSheetText_(cData.values[i][opIdx]) === targetOpId) {
+                const bid = bIdx !== -1 ? String(cData.values[i][bIdx]).trim() : "";
+                const pid = pIdx !== -1 ? String(cData.values[i][pIdx]).trim() : "";
+                plan.cRows.push(i + 1);
+                cRestoreItems.push({ boardId: bid, postId: pid });
+                if (bid) affectedBoardIdSet[bid] = true;
+            }
+        }
+    }
+
+    const totalFound = plan.bRows.length + plan.tRows.length + plan.pRows.length + plan.cRows.length;
+    if (totalFound === 0) {
+        return { error: { success: false, code: "NOT_FOUND", message: "휴지통에서 해당 항목을 찾을 수 없습니다." } };
+    }
+
+    // 부모 활성 여부 검사 (PARENT_DELETED)
+    const boardParentError = { success: false, code: "PARENT_DELETED", message: "상위 프로젝트가 삭제된 상태입니다. 프로젝트를 먼저 복구해 주세요." };
+    for (let i = 0; i < tRestoreItems.length; i++) {
+        const bid = tRestoreItems[i].boardId;
+        if (!activeBoardIds[bid] && !restoringBoardIds[bid]) return { error: boardParentError, parent: "board" };
+    }
+    for (let i = 0; i < pRestoreItems.length; i++) {
+        const bid = pRestoreItems[i].boardId;
+        if (!activeBoardIds[bid] && !restoringBoardIds[bid]) return { error: boardParentError, parent: "board" };
+    }
+    for (let i = 0; i < cRestoreItems.length; i++) {
+        const bid = cRestoreItems[i].boardId;
+        const pid = cRestoreItems[i].postId;
+        if (bid && !activeBoardIds[bid] && !restoringBoardIds[bid]) return { error: boardParentError, parent: "board" };
+        if (pid && !activePostIds[pid] && !restoringPostIds[pid]) {
+            return { error: { success: false, code: "PARENT_DELETED", message: "상위 게시글이 삭제된 상태입니다. 게시글을 먼저 복구해 주세요." }, parent: "post" };
+        }
+    }
+
+    // 주제 이름 충돌 검사 (CONFLICT)
+    for (let i = 0; i < tRestoreItems.length; i++) {
+        const key = tRestoreItems[i].boardId + "\n" + tRestoreItems[i].topicName;
+        if (activeTopicsKeySet[key]) {
+            return { error: { success: false, code: "CONFLICT", message: "같은 이름의 활성 주제가 이미 존재합니다." } };
+        }
+    }
+
+    plan.affectedBoardIds = Object.keys(affectedBoardIdSet);
+    return { plan: plan };
+}
+
+/**
+ * [v1.7.4] 휴지통 복구 공용: 고른 행을 Active로 되돌리고, 읽어 둔 값(ctx)도 같이 바꿔 다음 항목 검사에 반영한다.
+ * acc: { restoredCount, restoredBoards, affectedBoardIdSet, shareTargets }
+ */
+function applyTrashRestorePlan_(ctx, plan, acc) {
+    const markInMemory = function (data, rows) {
+        const stIdx = data.headers.indexOf("Status");
+        const opIdx = data.headers.indexOf("Delete_Op_ID");
+        for (let i = 0; i < rows.length; i++) {
+            const row = data.values[rows[i] - 1];
+            if (!row) continue;
+            if (stIdx !== -1) row[stIdx] = "Active";
+            if (opIdx !== -1) row[opIdx] = "";
+        }
+    };
+    let count = 0;
+    count += restoreRowsFromTrash_(ctx.b.sheet, plan.bRows);
+    count += restoreRowsFromTrash_(ctx.t.sheet, plan.tRows);
+    count += restoreRowsFromTrash_(ctx.p.sheet, plan.pRows);
+    count += restoreRowsFromTrash_(ctx.c.sheet, plan.cRows);
+    markInMemory(ctx.b, plan.bRows);
+    markInMemory(ctx.t, plan.tRows);
+    markInMemory(ctx.p, plan.pRows);
+    markInMemory(ctx.c, plan.cRows);
+
+    acc.restoredCount += count;
+    for (let i = 0; i < plan.restoredBoards.length; i++) acc.restoredBoards.push(plan.restoredBoards[i]);
+    for (let i = 0; i < plan.affectedBoardIds.length; i++) acc.affectedBoardIdSet[plan.affectedBoardIds[i]] = true;
+    for (let i = 0; i < plan.shareTargets.length; i++) acc.shareTargets.push(plan.shareTargets[i]);
+    return count;
+}
+
+function createTrashRestoreAcc_() {
+    return { restoredCount: 0, restoredBoards: [], affectedBoardIdSet: {}, shareTargets: [], shareActiveRefs: null };
+}
+
+/** [v1.7.4] 잠금 안: 시트 반영 뒤 캐시·버전 무효화와 다시 켤 첨부의 활성 참조 판정. */
+function finishTrashRestoreInLock_(acc) {
+    SpreadsheetApp.flush();
+    if (acc.restoredBoards.length > 0) {
+        invalidateBoardsMetaCache_();
+        bumpLobbyVersion_();
+    }
+    const affectedBoards = Object.keys(acc.affectedBoardIdSet);
+    for (let i = 0; i < affectedBoards.length; i++) {
+        bumpBoardVersion_(affectedBoards[i]);
+    }
+    invalidateTopicsMetaCache_();
+    invalidatePostsMetaCache_();
+    clearCache_();
+    // [v1.7.0] 다시 켤 대상의 활성 참조 판정(Drive 호출은 잠금 밖에서)
+    acc.shareActiveRefs = judgeActiveRefsForShare_(acc.shareTargets);
+}
+
+/** [v1.7.4] 잠금 밖: 보드 암호 세대 동기화(중첩 잠금 방지)와 첨부 공유 다시 켜기. 반환: 공유 처리 결과 */
+function finishTrashRestoreAfterLock_(acc, queueOpId) {
+    for (let i = 0; i < acc.restoredBoards.length; i++) {
+        syncSecretGeneration_("BOARD_" + acc.restoredBoards[i].boardId, acc.restoredBoards[i].password);
+        invalidateBoardGenCache_(acc.restoredBoards[i].boardId);
+    }
+    return reshareDriveFiles_(acc.shareTargets, {
+        boardId: acc.restoredBoards.length > 0 ? acc.restoredBoards[0].boardId : (Object.keys(acc.affectedBoardIdSet)[0] || ""),
+        opId: queueOpId,
+        activeRefs: acc.shareActiveRefs
+    });
+}
+
+/**
  * [2026-11-27] M3 휴지통 복구 (관리자 전용, restoreTrash).
  * 같은 Delete_Op_ID의 모든 행을 Active로 되돌린다. 부모 삭제 시 PARENT_DELETED, 주제 중복 시 CONFLICT.
+ * [v1.7.4] 검사·반영을 공용 함수로 나눴다(restoreTrashBatch와 같은 규칙). 동작은 그대로.
  */
 function handleRestoreTrash_(data) {
     const auth = requireAdminOrForbidden_(data && data.session);
@@ -7939,172 +8312,13 @@ function handleRestoreTrash_(data) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "복구할 항목을 찾을 수 없습니다." });
     }
 
-    let restoredCount = 0;
-    const restoredBoards = [];
-    const affectedBoardIdSet = {};
-
+    const acc = createTrashRestoreAcc_();
     const lockRes = withScriptLock_(function () {
-        const bSheet = getSheet_("Boards");
-        const tSheet = getSheet_("Topics");
-        const pSheet = getSheet_("Posts");
-        const cSheet = getSheet_("Comments");
-
-        const readSheet = function (sheet) {
-            if (!sheet || sheet.getLastRow() <= 1) return { headers: [], values: [] };
-            const vals = sheet.getDataRange().getValues();
-            return { headers: vals[0] || [], values: vals };
-        };
-
-        const bData = readSheet(bSheet);
-        const tData = readSheet(tSheet);
-        const pData = readSheet(pSheet);
-        const cData = readSheet(cSheet);
-
-        const activeBoardIds = {};
-        const restoringBoardIds = {};
-        const bRowsToRestore = [];
-        if (bData.values.length > 1) {
-            const idIdx = bData.headers.indexOf("Board_ID");
-            const pwIdx = bData.headers.indexOf("Board_Password");
-            const stIdx = bData.headers.indexOf("Status");
-            const opIdx = bData.headers.indexOf("Delete_Op_ID");
-            for (let i = 1; i < bData.values.length; i++) {
-                const bid = idIdx !== -1 ? String(bData.values[i][idIdx]).trim() : "";
-                const isDel = stIdx !== -1 && isRowDeleted_(bData.values[i][stIdx]);
-                if (!isDel) {
-                    if (bid) activeBoardIds[bid] = true;
-                } else if (opIdx !== -1 && normalizeSheetText_(bData.values[i][opIdx]) === targetOpId) {
-                    bRowsToRestore.push(i + 1);
-                    if (bid) {
-                        restoringBoardIds[bid] = true;
-                        affectedBoardIdSet[bid] = true;
-                        restoredBoards.push({
-                            boardId: bid,
-                            password: pwIdx !== -1 ? normalizeSheetText_(bData.values[i][pwIdx]) : ""
-                        });
-                    }
-                }
-            }
-        }
-
-        const activeTopicsKeySet = {};
-        const tRowsToRestore = [];
-        const tRestoreItems = [];
-        if (tData.values.length > 1) {
-            const bIdx = tData.headers.indexOf("Board_ID");
-            const nIdx = tData.headers.indexOf("Topic_Name");
-            const stIdx = tData.headers.indexOf("Status");
-            const opIdx = tData.headers.indexOf("Delete_Op_ID");
-            for (let i = 1; i < tData.values.length; i++) {
-                const bid = bIdx !== -1 ? String(tData.values[i][bIdx]).trim() : "";
-                const tName = nIdx !== -1 ? normalizeSheetText_(tData.values[i][nIdx]) : "";
-                const isDel = stIdx !== -1 && isRowDeleted_(tData.values[i][stIdx]);
-                if (!isDel) {
-                    if (bid) activeTopicsKeySet[bid + "\n" + tName] = true;
-                } else if (opIdx !== -1 && normalizeSheetText_(tData.values[i][opIdx]) === targetOpId) {
-                    tRowsToRestore.push(i + 1);
-                    tRestoreItems.push({ boardId: bid, topicName: tName });
-                    if (bid) affectedBoardIdSet[bid] = true;
-                }
-            }
-        }
-
-        const activePostIds = {};
-        const restoringPostIds = {};
-        const pRowsToRestore = [];
-        const pRestoreItems = [];
-        if (pData.values.length > 1) {
-            const bIdx = pData.headers.indexOf("Board_ID");
-            const idIdx = pData.headers.indexOf("Post_ID");
-            const stIdx = pData.headers.indexOf("Status");
-            const opIdx = pData.headers.indexOf("Delete_Op_ID");
-            for (let i = 1; i < pData.values.length; i++) {
-                const bid = bIdx !== -1 ? String(pData.values[i][bIdx]).trim() : "";
-                const pid = idIdx !== -1 ? String(pData.values[i][idIdx]).trim() : "";
-                const isDel = stIdx !== -1 && isRowDeleted_(pData.values[i][stIdx]);
-                if (!isDel) {
-                    if (pid) activePostIds[pid] = true;
-                } else if (opIdx !== -1 && normalizeSheetText_(pData.values[i][opIdx]) === targetOpId) {
-                    pRowsToRestore.push(i + 1);
-                    pRestoreItems.push({ boardId: bid, postId: pid });
-                    if (pid) restoringPostIds[pid] = true;
-                    if (bid) affectedBoardIdSet[bid] = true;
-                }
-            }
-        }
-
-        const cRowsToRestore = [];
-        const cRestoreItems = [];
-        if (cData.values.length > 1) {
-            const bIdx = cData.headers.indexOf("Board_ID");
-            const pIdx = cData.headers.indexOf("Post_ID");
-            const stIdx = cData.headers.indexOf("Status");
-            const opIdx = cData.headers.indexOf("Delete_Op_ID");
-            for (let i = 1; i < cData.values.length; i++) {
-                const isDel = stIdx !== -1 && isRowDeleted_(cData.values[i][stIdx]);
-                if (isDel && opIdx !== -1 && normalizeSheetText_(cData.values[i][opIdx]) === targetOpId) {
-                    const bid = bIdx !== -1 ? String(cData.values[i][bIdx]).trim() : "";
-                    const pid = pIdx !== -1 ? String(cData.values[i][pIdx]).trim() : "";
-                    cRowsToRestore.push(i + 1);
-                    cRestoreItems.push({ boardId: bid, postId: pid });
-                    if (bid) affectedBoardIdSet[bid] = true;
-                }
-            }
-        }
-
-        const totalFound = bRowsToRestore.length + tRowsToRestore.length + pRowsToRestore.length + cRowsToRestore.length;
-        if (totalFound === 0) {
-            return JSONResponse_({ success: false, code: "NOT_FOUND", message: "휴지통에서 해당 항목을 찾을 수 없습니다." });
-        }
-
-        // 부모 활성 여부 검사 (PARENT_DELETED)
-        for (let i = 0; i < tRestoreItems.length; i++) {
-            const bid = tRestoreItems[i].boardId;
-            if (!activeBoardIds[bid] && !restoringBoardIds[bid]) {
-                return JSONResponse_({ success: false, code: "PARENT_DELETED", message: "상위 프로젝트가 삭제된 상태입니다. 프로젝트를 먼저 복구해 주세요." });
-            }
-        }
-        for (let i = 0; i < pRestoreItems.length; i++) {
-            const bid = pRestoreItems[i].boardId;
-            if (!activeBoardIds[bid] && !restoringBoardIds[bid]) {
-                return JSONResponse_({ success: false, code: "PARENT_DELETED", message: "상위 프로젝트가 삭제된 상태입니다. 프로젝트를 먼저 복구해 주세요." });
-            }
-        }
-        for (let i = 0; i < cRestoreItems.length; i++) {
-            const bid = cRestoreItems[i].boardId;
-            const pid = cRestoreItems[i].postId;
-            if (bid && !activeBoardIds[bid] && !restoringBoardIds[bid]) {
-                return JSONResponse_({ success: false, code: "PARENT_DELETED", message: "상위 프로젝트가 삭제된 상태입니다. 프로젝트를 먼저 복구해 주세요." });
-            }
-            if (pid && !activePostIds[pid] && !restoringPostIds[pid]) {
-                return JSONResponse_({ success: false, code: "PARENT_DELETED", message: "상위 게시글이 삭제된 상태입니다. 게시글을 먼저 복구해 주세요." });
-            }
-        }
-
-        // 주제 이름 충돌 검사 (CONFLICT)
-        for (let i = 0; i < tRestoreItems.length; i++) {
-            const key = tRestoreItems[i].boardId + "\n" + tRestoreItems[i].topicName;
-            if (activeTopicsKeySet[key]) {
-                return JSONResponse_({ success: false, code: "CONFLICT", message: "같은 이름의 활성 주제가 이미 존재합니다." });
-            }
-        }
-
-        restoredCount += restoreRowsFromTrash_(bSheet, bRowsToRestore);
-        restoredCount += restoreRowsFromTrash_(tSheet, tRowsToRestore);
-        restoredCount += restoreRowsFromTrash_(pSheet, pRowsToRestore);
-        restoredCount += restoreRowsFromTrash_(cSheet, cRowsToRestore);
-        SpreadsheetApp.flush();
-        if (restoredBoards.length > 0) {
-            invalidateBoardsMetaCache_();
-            bumpLobbyVersion_();
-        }
-        const affectedBoards = Object.keys(affectedBoardIdSet);
-        for (let i = 0; i < affectedBoards.length; i++) {
-            bumpBoardVersion_(affectedBoards[i]);
-        }
-        invalidateTopicsMetaCache_();
-        invalidatePostsMetaCache_();
-        clearCache_();
+        const ctx = readTrashRestoreContext_();
+        const checked = planTrashRestoreOp_(ctx, targetOpId);
+        if (checked.error) return JSONResponse_(checked.error);
+        applyTrashRestorePlan_(ctx, checked.plan, acc);
+        finishTrashRestoreInLock_(acc);
         return null;
     });
 
@@ -8112,15 +8326,117 @@ function handleRestoreTrash_(data) {
         return lockRes;
     }
 
-    // 잠금 해제 후 보드 암호 세대 동기화 (중첩 잠금 방지)
-    if (restoredBoards.length > 0) {
-        for (let i = 0; i < restoredBoards.length; i++) {
-            syncSecretGeneration_("BOARD_" + restoredBoards[i].boardId, restoredBoards[i].password);
-            invalidateBoardGenCache_(restoredBoards[i].boardId);
-        }
+    const shareResult = finishTrashRestoreAfterLock_(acc, targetOpId);
+    return JSONResponse_(appendDriveShareWarning_({ success: true, restored: acc.restoredCount }, shareResult));
+}
+
+/** [v1.7.4] 한 번에 복구할 수 있는 휴지통 항목 수 */
+const TRASH_RESTORE_BATCH_MAX = 50;
+
+/**
+ * [v1.7.4] 휴지통 여러 항목 복구 (관리자 전용, restoreTrashBatch).
+ * data.opIds: 복구할 Delete_Op_ID 배열(최대 TRASH_RESTORE_BATCH_MAX개).
+ * 프로젝트 → 주제 → 글 → 댓글 순서로 복구해, 함께 고른 상위 항목이 먼저 살아나게 한다.
+ * 항목마다 restoreTrash와 같은 검사(PARENT_DELETED·CONFLICT·NOT_FOUND)를 하고, 실패한 항목은 건너뛴다.
+ * 응답: { success, total, restoredOps, failedOps, restored(행 수), results: [{ opId, success, restored | code, message, parent? }],
+ *         driveWarning?, failedFileIds?, driveQueued? }
+ */
+function handleRestoreTrashBatch_(data) {
+    const auth = requireAdminOrForbidden_(data && data.session);
+    if (!auth.ok) {
+        return JSONResponse_(auth.error);
     }
 
-    return JSONResponse_({ success: true, restored: restoredCount });
+    const rawIds = data && Array.isArray(data.opIds) ? data.opIds : null;
+    if (!rawIds) {
+        return JSONResponse_({ success: false, code: "INVALID_INPUT", message: "복구할 항목을 골라 주세요." });
+    }
+    const opIds = [];
+    const seen = {};
+    for (let i = 0; i < rawIds.length; i++) {
+        const id = normalizeSheetText_(rawIds[i]);
+        if (!id || seen[id]) continue;
+        seen[id] = true;
+        opIds.push(id);
+    }
+    if (opIds.length === 0) {
+        return JSONResponse_({ success: false, code: "INVALID_INPUT", message: "복구할 항목을 골라 주세요." });
+    }
+    if (opIds.length > TRASH_RESTORE_BATCH_MAX) {
+        return JSONResponse_({
+            success: false,
+            code: "INVALID_INPUT",
+            message: "한 번에 " + TRASH_RESTORE_BATCH_MAX + "개까지 복구할 수 있어요."
+        });
+    }
+
+    const acc = createTrashRestoreAcc_();
+    const resultById = {};
+    const restoredOpIds = [];
+    const lockRes = withScriptLock_(function () {
+        const ctx = readTrashRestoreContext_();
+
+        // 상위 항목부터: 프로젝트(0) → 주제(1) → 글(2) → 댓글(3), 못 찾으면 맨 뒤(4)
+        const rank = {};
+        const scanRank = function (d, r) {
+            if (d.values.length <= 1) return;
+            const stIdx = d.headers.indexOf("Status");
+            const opIdx = d.headers.indexOf("Delete_Op_ID");
+            if (stIdx === -1 || opIdx === -1) return;
+            for (let i = 1; i < d.values.length; i++) {
+                if (!isRowDeleted_(d.values[i][stIdx])) continue;
+                const op = normalizeSheetText_(d.values[i][opIdx]);
+                if (op && seen[op] && (rank[op] === undefined || rank[op] > r)) rank[op] = r;
+            }
+        };
+        scanRank(ctx.b, 0);
+        scanRank(ctx.t, 1);
+        scanRank(ctx.p, 2);
+        scanRank(ctx.c, 3);
+        const ordered = opIds.map(function (id, idx) {
+            return { id: id, idx: idx, r: rank[id] === undefined ? 4 : rank[id] };
+        }).sort(function (a, b) { return a.r - b.r || a.idx - b.idx; });
+
+        for (let k = 0; k < ordered.length; k++) {
+            const opId = ordered[k].id;
+            const checked = planTrashRestoreOp_(ctx, opId);
+            if (checked.error) {
+                resultById[opId] = { opId: opId, success: false, code: checked.error.code, message: checked.error.message };
+                if (checked.parent) resultById[opId].parent = checked.parent;
+                continue;
+            }
+            const count = applyTrashRestorePlan_(ctx, checked.plan, acc);
+            resultById[opId] = { opId: opId, success: true, restored: count };
+            restoredOpIds.push(opId);
+        }
+
+        if (restoredOpIds.length > 0) {
+            finishTrashRestoreInLock_(acc);
+        }
+        return null;
+    });
+
+    if (lockRes) {
+        return lockRes;
+    }
+
+    const results = opIds.map(function (id) { return resultById[id]; });
+    const response = {
+        success: true,
+        total: opIds.length,
+        restoredOps: restoredOpIds.length,
+        failedOps: opIds.length - restoredOpIds.length,
+        restored: acc.restoredCount,
+        results: results
+    };
+    if (restoredOpIds.length === 0) {
+        return JSONResponse_(response);
+    }
+    const queueOpId = restoredOpIds.length === 1
+        ? restoredOpIds[0]
+        : restoredOpIds[0] + " 외 " + (restoredOpIds.length - 1) + "개";
+    const shareResult = finishTrashRestoreAfterLock_(acc, queueOpId);
+    return JSONResponse_(appendDriveShareWarning_(response, shareResult));
 }
 
 /**
@@ -8138,7 +8454,7 @@ function purgeTrashOpsInternal_(opIds) {
         }
     }
     if (opCount === 0) {
-        return { ok: true, purgedRows: 0, trashedFiles: 0, failedFileIds: [] };
+        return { ok: true, purgedRows: 0, trashedFiles: 0, failedFileIds: [], unshare: null };
     }
 
     let purgedRows = 0;
@@ -8291,6 +8607,18 @@ function purgeTrashOpsInternal_(opIds) {
         return { ok: false, errorResponse: lockRes };
     }
 
+    // [v1.7.0] Drive 휴지통으로 옮기기 전에 공유부터 끈다. 휴지통에 든 파일도 링크로 열릴 수 있고,
+    // 옮기기에 실패해도 링크는 닫혀 있게 하려는 것. 다른 활성 글·대표 이미지가 쓰는 파일은 건너뛴다.
+    // 한 번에 처리할 수를 넘거나 실패한 것은 대기 목록(밀린 첨부파일 공유 정리)으로 넘긴다.
+    const opIdList = Object.keys(opIdSet);
+    const unshare = fileIdsToTrash.length > 0
+        ? unshareDriveFilesIfUnused_(fileIdsToTrash, {
+            opId: opIdList.length === 1 ? opIdList[0] : "purge",
+            maxFiles: DRIVE_SHARE_PURGE_MAX_FILES,
+            budgetMs: DRIVE_SHARE_PURGE_BUDGET_MS
+        })
+        : null;
+
     // 잠금 해제 후 Drive 첨부 파일 휴지통 이동
     // [v1.6.7] 옮기지 못한 파일 ID를 모아 돌려준다. 시트 행은 이미 지웠으므로 영구 삭제 자체는 성공으로 둔다.
     let trashedFiles = 0;
@@ -8306,7 +8634,7 @@ function purgeTrashOpsInternal_(opIds) {
         console.warn("영구 삭제 뒤 첨부 파일 " + failedFileIds.length + "개를 Drive 휴지통으로 옮기지 못했습니다: " + failedFileIds.join(","));
     }
 
-    return { ok: true, purgedRows: purgedRows, trashedFiles: trashedFiles, failedFileIds: failedFileIds };
+    return { ok: true, purgedRows: purgedRows, trashedFiles: trashedFiles, failedFileIds: failedFileIds, unshare: unshare };
 }
 
 /**
@@ -8318,6 +8646,13 @@ function appendPurgeDriveWarning_(response, result) {
     if (failed.length > 0) {
         response.driveWarning = failed.length;
         response.failedFileIds = failed.slice();
+    }
+    // [v1.7.0] 공유를 아직 끄지 못한 첨부(실패·대기)가 있으면 따로 알린다.
+    const unshareLeft = listUnfinishedShareFileIds_(result && result.unshare);
+    if (unshareLeft.length > 0) {
+        response.driveShareWarning = unshareLeft.length;
+        response.driveShareFileIds = unshareLeft;
+        response.driveShareQueued = Boolean(result.unshare && result.unshare.queued);
     }
     return response;
 }
@@ -8430,7 +8765,8 @@ function runTrashAutoCleanupInternal_(maxOps) {
         purgedOps: batch.length,
         purged: res.purgedRows,
         remainingOps: Math.max(0, allExpired.length - batch.length),
-        failedFiles: Array.isArray(res.failedFileIds) ? res.failedFileIds.length : 0
+        failedFiles: Array.isArray(res.failedFileIds) ? res.failedFileIds.length : 0,
+        unsharePending: listUnfinishedShareFileIds_(res.unshare).length
     };
 }
 
@@ -8495,6 +8831,556 @@ function runTrashAutoCleanup(e) {
         return { skipped: true, purged: 0 };
     }
     return runTrashAutoCleanupInternal_(TRASH_CLEANUP_MAX_OPS);
+}
+
+// ============================================================
+// [v1.7.0] 첨부파일 공유 자동 끄기·다시 켜기
+// 글·주제·프로젝트 삭제, 승인 거절, 첨부 교체·제거, 영구 삭제 때 첨부 파일 공유를 끄고(비공개),
+// 휴지통 복구 때 다시 켠다(링크가 있는 모든 사용자 · 보기).
+// - 잠금 안에서는 시트 변경, 대상 ID 모으기, 활성 참조 판정만 한다. Drive 호출은 잠금을 푼 뒤에 한다.
+// - 바꾸기 직전과 직후(10개마다)에 시트의 활성 참조를 다시 읽는다. 그사이 복구·삭제가 끼어들어
+//   상태가 뒤집혔으면 바꾸지 않거나 지금 상태 쪽으로 되돌린다(시트가 기준).
+// - 한 요청에서 바로 처리하는 수는 20개·20초까지. 남은 것과 실패한 것은 Drive_Share_Pending 시트에 넣고
+//   시트 메뉴 "밀린 첨부파일 공유 정리"로 이어서 처리한다(시간 트리거는 만들지 않는다).
+// - 이 버전 전에 지운 글·교체된 파일의 공유는 자동으로 바꾸지 않는다(점검 메뉴로 확인).
+// ============================================================
+const DRIVE_SHARE_SYNC_MAX_FILES = 20;
+const DRIVE_SHARE_SYNC_BUDGET_MS = 20 * 1000;
+const DRIVE_SHARE_PURGE_MAX_FILES = 60;
+const DRIVE_SHARE_PURGE_BUDGET_MS = 60 * 1000;
+const DRIVE_SHARE_RECHECK_EVERY = 10;
+const DRIVE_SHARE_PENDING_SHEET = "Drive_Share_Pending";
+const DRIVE_SHARE_PENDING_HEADERS = ["File_ID", "Desired", "Board_ID", "Op_ID", "Updated_At", "Last_Error"];
+const DRIVE_SHARE_PENDING_BUDGET_MS = 4 * 60 * 1000;
+const DRIVE_SHARE_PRIVATE = "PRIVATE";
+const DRIVE_SHARE_VIEW = "VIEW";
+
+/** 첨부 파일 ID로 쓸 수 있는 값만 돌려준다. 빈 값, auto·none·local_temp, ID 모양이 아닌 값은 빈 글자. */
+function normalizeShareFileId_(raw) {
+    const text = normalizeSheetText_(raw);
+    if (!text) return "";
+    const lower = text.toLowerCase();
+    if (lower === "auto" || lower === "none" || lower === "local_temp") return "";
+    return /^[A-Za-z0-9_-]{2,200}$/.test(text) ? text : "";
+}
+
+/** 첨부 파일 ID 목록을 정리한다(ID 모양만, 같은 ID는 한 번만, 순서 유지). */
+function uniqueShareFileIds_(list) {
+    const out = [];
+    const seen = {};
+    const src = Array.isArray(list) ? list : [];
+    for (let i = 0; i < src.length; i++) {
+        const id = normalizeShareFileId_(src[i]);
+        if (id && !seen[id]) {
+            seen[id] = true;
+            out.push(id);
+        }
+    }
+    return out;
+}
+
+/**
+ * 지금 활성인 첨부 참조를 모은다.
+ * 활성 글의 File_ID, 활성 프로젝트의 Board_Cover(ID 모양일 때)와 Board_Cover_File_IDs.
+ * 반환: { [fileId]: true }
+ */
+function collectActiveFileIdRefs_() {
+    const refs = {};
+    const add = function (raw) {
+        const id = normalizeShareFileId_(raw);
+        if (id) refs[id] = true;
+    };
+    const pSheet = getSheet_("Posts");
+    if (pSheet && pSheet.getLastRow() > 1) {
+        const values = pSheet.getDataRange().getValues();
+        const headers = values[0] || [];
+        const fIdx = headers.indexOf("File_ID");
+        const stIdx = headers.indexOf("Status");
+        if (fIdx !== -1) {
+            for (let i = 1; i < values.length; i++) {
+                if (stIdx !== -1 && isRowDeleted_(values[i][stIdx])) continue;
+                add(values[i][fIdx]);
+            }
+        }
+    }
+    const bSheet = getSheet_("Boards");
+    if (bSheet && bSheet.getLastRow() > 1) {
+        const values = bSheet.getDataRange().getValues();
+        const headers = values[0] || [];
+        const coverIdx = headers.indexOf("Board_Cover");
+        const uploadsIdx = headers.indexOf("Board_Cover_File_IDs");
+        const stIdx = headers.indexOf("Status");
+        for (let i = 1; i < values.length; i++) {
+            if (stIdx !== -1 && isRowDeleted_(values[i][stIdx])) continue;
+            if (coverIdx !== -1) {
+                const cover = normalizeBoardCoverSetting_(values[i][coverIdx]);
+                if (cover !== "auto" && cover !== "none") add(cover);
+            }
+            if (uploadsIdx !== -1) {
+                const uploads = parseCoverUploadIdList_(values[i][uploadsIdx]);
+                for (let r = 0; r < uploads.length; r++) add(uploads[r]);
+            }
+        }
+    }
+    return refs;
+}
+
+/** 활성 참조를 읽되, 읽지 못하면 null(판정 못 함). */
+function readActiveFileIdRefsSafe_() {
+    try {
+        return collectActiveFileIdRefs_();
+    } catch (e) {
+        console.warn("첨부 활성 참조 읽기 실패: ", e);
+        return null;
+    }
+}
+
+/** Drive 파일 하나의 공유를 바꾼다. makePrivate가 true면 비공개, false면 링크가 있는 모든 사용자 · 보기. */
+function setDriveFileSharingState_(fileId, makePrivate) {
+    const file = DriveApp.getFileById(fileId);
+    if (makePrivate) {
+        file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.EDIT); // PRIVATE+NONE은 내 드라이브 파일에서 "액세스가 거부됨"으로 실패한다
+    } else {
+        file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    }
+}
+
+function shortDriveError_(e) {
+    const msg = e && e.message ? String(e.message) : String(e);
+    return msg.length > 200 ? msg.slice(0, 200) : msg;
+}
+
+/**
+ * 공유 끄기·켜기 공통 처리. desired: "PRIVATE"(끄기) 또는 "VIEW"(켜기).
+ * 끄기는 활성 참조가 없는 파일만, 켜기는 지금도 활성 참조가 있는 파일만 바꾼다.
+ * opts: { boardId, opId, activeRefs(잠금 안에서 판정한 값), maxFiles, budgetMs, recheckEvery, now, queue(기본 true) }
+ * 반환: { okIds, skippedIds, failed: [{ fileId, reason }], deferredIds, queued }
+ */
+function syncDriveFileSharing_(fileIds, desired, opts) {
+    const o = opts || {};
+    const result = { okIds: [], skippedIds: [], failed: [], deferredIds: [], queued: false };
+    const ids = uniqueShareFileIds_(fileIds);
+    if (ids.length === 0) return result;
+
+    const makePrivate = desired === DRIVE_SHARE_PRIVATE;
+    const now = typeof o.now === "function" ? o.now : function () { return Date.now(); };
+    const maxFiles = (typeof o.maxFiles === "number" && o.maxFiles > 0) ? o.maxFiles : DRIVE_SHARE_SYNC_MAX_FILES;
+    const budgetMs = (typeof o.budgetMs === "number" && o.budgetMs > 0) ? o.budgetMs : DRIVE_SHARE_SYNC_BUDGET_MS;
+    const every = (typeof o.recheckEvery === "number" && o.recheckEvery > 0) ? o.recheckEvery : DRIVE_SHARE_RECHECK_EVERY;
+    const startedAt = now();
+    // 잠금 안에서 판정한 값으로 먼저 거른다(끄려는데 활성, 켜려는데 비활성이면 건너뜀).
+    const lockRefs = (o.activeRefs && typeof o.activeRefs === "object") ? o.activeRefs : null;
+    if (lockRefs) {
+        const candidates = [];
+        for (let i = 0; i < ids.length; i++) {
+            if (Boolean(lockRefs[ids[i]]) === makePrivate) result.skippedIds.push(ids[i]);
+            else candidates.push(ids[i]);
+        }
+        ids.length = 0;
+        Array.prototype.push.apply(ids, candidates);
+    }
+    let refs = null;
+    let attempted = 0;
+    let index = 0;
+    let deferReason = "한 번에 처리할 수를 넘어 대기";
+
+    while (index < ids.length) {
+        if (attempted >= maxFiles || now() - startedAt >= budgetMs) break;
+        // 바꾸기 직전 확인: 잠금을 푼 뒤 시트를 다시 읽는다(앞 묶음 직후에 읽은 값이 있으면 그것을 쓴다).
+        if (!refs) refs = readActiveFileIdRefsSafe_();
+        if (!refs) {
+            deferReason = "시트를 읽지 못해 대기";
+            break;
+        }
+        const changed = [];
+        let inBatch = 0;
+        while (index < ids.length && inBatch < every && attempted < maxFiles) {
+            if (attempted > 0 && now() - startedAt >= budgetMs) break;
+            const fid = ids[index];
+            index++;
+            inBatch++;
+            if (Boolean(refs[fid]) === makePrivate) {
+                // 끄려는데 활성 참조가 있거나, 켜려는데 활성 참조가 없으면 건드리지 않는다.
+                result.skippedIds.push(fid);
+                continue;
+            }
+            attempted++;
+            try {
+                setDriveFileSharingState_(fid, makePrivate);
+                changed.push(fid);
+            } catch (e) {
+                result.failed.push({ fileId: fid, reason: shortDriveError_(e) });
+            }
+        }
+        // 바꾼 직후 다시 확인. 그사이 반대 작업(삭제↔복구)이 끝났으면 지금 상태 쪽으로 되돌린다.
+        refs = null;
+        if (changed.length > 0) {
+            const after = readActiveFileIdRefsSafe_();
+            refs = after;
+            for (let c = 0; c < changed.length; c++) {
+                const fid = changed[c];
+                if (after && Boolean(after[fid]) === makePrivate) {
+                    try {
+                        setDriveFileSharingState_(fid, !makePrivate);
+                        result.skippedIds.push(fid);
+                    } catch (e) {
+                        result.failed.push({ fileId: fid, reason: "되돌리기 실패: " + shortDriveError_(e) });
+                    }
+                } else {
+                    result.okIds.push(fid);
+                }
+            }
+        }
+    }
+    for (; index < ids.length; index++) {
+        result.deferredIds.push(ids[index]);
+    }
+
+    if (result.failed.length > 0 || result.deferredIds.length > 0) {
+        console.warn("첨부 공유 " + (makePrivate ? "끄기" : "켜기") + " 미완료: 실패 " + result.failed.length +
+            "개, 대기 " + result.deferredIds.length + "개");
+        if (o.queue !== false) {
+            const entries = [];
+            for (let i = 0; i < result.failed.length; i++) {
+                entries.push({ fileId: result.failed[i].fileId, lastError: result.failed[i].reason });
+            }
+            for (let i = 0; i < result.deferredIds.length; i++) {
+                entries.push({ fileId: result.deferredIds[i], lastError: deferReason });
+            }
+            result.queued = enqueueDriveSharePending_(entries, desired, o.boardId, o.opId);
+        }
+    }
+    return result;
+}
+
+/** 예외가 나도 요청을 깨지 않도록 감싼다(시트 쪽 삭제·복구·수정은 이미 끝났다). */
+function syncDriveFileSharingSafe_(fileIds, desired, opts) {
+    try {
+        return syncDriveFileSharing_(fileIds, desired, opts);
+    } catch (e) {
+        console.error("첨부 공유 처리 중 예외: ", e);
+        const ids = uniqueShareFileIds_(fileIds);
+        return {
+            okIds: [],
+            skippedIds: [],
+            failed: ids.map(function (id) { return { fileId: id, reason: shortDriveError_(e) }; }),
+            deferredIds: [],
+            queued: false
+        };
+    }
+}
+
+/** 활성 참조가 없는 첨부 파일의 공유를 끈다(PRIVATE). 함께 쓰는 파일은 건너뛴다. */
+function unshareDriveFilesIfUnused_(fileIds, opts) {
+    return syncDriveFileSharingSafe_(fileIds, DRIVE_SHARE_PRIVATE, opts);
+}
+
+/** 지금도 활성 참조가 있는 첨부 파일만 공유를 다시 켠다(링크가 있는 모든 사용자 · 보기). */
+function reshareDriveFiles_(fileIds, opts) {
+    return syncDriveFileSharingSafe_(fileIds, DRIVE_SHARE_VIEW, opts);
+}
+
+/** 잠금 안에서 부른다. 대상이 있을 때만 활성 참조를 읽고, 읽지 못하면 null(잠금 밖에서 다시 읽음). */
+function judgeActiveRefsForShare_(fileIds) {
+    if (uniqueShareFileIds_(fileIds).length === 0) return null;
+    return readActiveFileIdRefsSafe_();
+}
+
+/** 공유 처리 결과 중 끝내지 못한 파일 ID(실패 + 대기). */
+function listUnfinishedShareFileIds_(shareResult) {
+    const out = [];
+    if (!shareResult) return out;
+    const failed = Array.isArray(shareResult.failed) ? shareResult.failed : [];
+    for (let i = 0; i < failed.length; i++) out.push(failed[i].fileId);
+    const deferred = Array.isArray(shareResult.deferredIds) ? shareResult.deferredIds : [];
+    for (let i = 0; i < deferred.length; i++) out.push(deferred[i]);
+    return out;
+}
+
+/**
+ * 응답에 끝내지 못한 첨부 파일 수(driveWarning)와 ID(failedFileIds), 대기 목록에 넣었는지(driveQueued)를 붙인다.
+ * 다 끝났으면 예전 응답 그대로 둔다.
+ */
+function appendDriveShareWarning_(response, shareResult) {
+    const notDone = listUnfinishedShareFileIds_(shareResult);
+    if (notDone.length > 0) {
+        response.driveWarning = notDone.length;
+        response.failedFileIds = notDone;
+        response.driveQueued = Boolean(shareResult && shareResult.queued);
+    }
+    return response;
+}
+
+function getDriveSharePendingSheet_(create) {
+    const ss = getSpreadsheet_();
+    let sheet = ss.getSheetByName(DRIVE_SHARE_PENDING_SHEET);
+    if (!sheet && create) sheet = ss.insertSheet(DRIVE_SHARE_PENDING_SHEET);
+    if (sheet && create && sheet.getLastRow() === 0) {
+        sheet.appendRow(DRIVE_SHARE_PENDING_HEADERS.slice());
+    }
+    return sheet;
+}
+
+/** 대기 목록 줄을 읽는다. 반환: [{ rowIndex, fileId, desired, boardId, opId, updatedAt, lastError }] */
+function readDriveSharePendingRows_(sheet) {
+    if (!sheet || sheet.getLastRow() <= 1) return [];
+    const values = sheet.getDataRange().getValues();
+    const headers = values[0] || [];
+    const col = {};
+    for (let h = 0; h < DRIVE_SHARE_PENDING_HEADERS.length; h++) {
+        col[DRIVE_SHARE_PENDING_HEADERS[h]] = headers.indexOf(DRIVE_SHARE_PENDING_HEADERS[h]);
+    }
+    const cell = function (row, name) {
+        return col[name] === -1 ? "" : normalizeSheetText_(row[col[name]]);
+    };
+    const rows = [];
+    for (let i = 1; i < values.length; i++) {
+        rows.push({
+            rowIndex: i + 1,
+            fileId: col.File_ID === -1 ? "" : normalizeShareFileId_(values[i][col.File_ID]),
+            desired: cell(values[i], "Desired"),
+            boardId: cell(values[i], "Board_ID"),
+            opId: cell(values[i], "Op_ID"),
+            updatedAt: cell(values[i], "Updated_At"),
+            lastError: cell(values[i], "Last_Error")
+        });
+    }
+    return rows;
+}
+
+/**
+ * 끝내지 못한 파일을 대기 목록(Drive_Share_Pending)에 넣는다. 같은 파일은 한 줄만 두고 새 값으로 바꾼다.
+ * 잠금 밖에서 부른다(짧은 잠금을 따로 잡는다). 성공하면 true.
+ */
+function enqueueDriveSharePending_(entries, desired, boardId, opId) {
+    const list = [];
+    const seen = {};
+    const src = Array.isArray(entries) ? entries : [];
+    for (let i = 0; i < src.length; i++) {
+        const fid = normalizeShareFileId_(src[i] && src[i].fileId);
+        if (fid && !seen[fid]) {
+            seen[fid] = true;
+            list.push({ fileId: fid, lastError: String((src[i] && src[i].lastError) || "") });
+        }
+    }
+    if (list.length === 0) return true;
+
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(10000)) {
+        console.warn("첨부 공유 대기 목록에 넣지 못함(서버 혼잡): " + list.map(function (e) { return e.fileId; }).join(","));
+        return false;
+    }
+    try {
+        const sheet = getDriveSharePendingSheet_(true);
+        const rowByFile = {};
+        const existing = readDriveSharePendingRows_(sheet);
+        for (let i = 0; i < existing.length; i++) {
+            if (existing[i].fileId && !rowByFile[existing[i].fileId]) rowByFile[existing[i].fileId] = existing[i].rowIndex;
+        }
+        const stamp = new Date().toISOString();
+        const width = DRIVE_SHARE_PENDING_HEADERS.length;
+        for (let i = 0; i < list.length; i++) {
+            const e = list[i];
+            const row = [
+                "'" + e.fileId,
+                desired === DRIVE_SHARE_VIEW ? DRIVE_SHARE_VIEW : DRIVE_SHARE_PRIVATE,
+                "'" + String(boardId || ""),
+                "'" + String(opId || ""),
+                "'" + stamp,
+                sheetSafeText_(e.lastError.slice(0, 200))
+            ];
+            if (rowByFile[e.fileId]) {
+                sheet.getRange(rowByFile[e.fileId], 1, 1, width).setValues([row]);
+            } else {
+                sheet.appendRow(row);
+                rowByFile[e.fileId] = sheet.getLastRow();
+            }
+        }
+        SpreadsheetApp.flush();
+        return true;
+    } catch (e) {
+        console.error("첨부 공유 대기 목록 기록 실패: ", e);
+        return false;
+    } finally {
+        try { lock.releaseLock(); } catch (e) {}
+    }
+}
+
+/**
+ * 대기 목록을 이어서 처리한다(시트 메뉴용). 목록의 desired 대신 지금 시트 상태로 다시 판정한다:
+ * 활성 참조가 있으면 켜고, 없으면 끈다. options: { budgetMs, now }
+ * 반환: { total, madePrivate, madeShared, failed, remaining, partial, lockBusy }
+ */
+function runDriveSharePendingInternal_(options) {
+    const o = options || {};
+    const now = typeof o.now === "function" ? o.now : function () { return Date.now(); };
+    const budgetMs = (typeof o.budgetMs === "number" && o.budgetMs > 0) ? o.budgetMs : DRIVE_SHARE_PENDING_BUDGET_MS;
+    const every = DRIVE_SHARE_RECHECK_EVERY;
+    const startedAt = now();
+    const out = { total: 0, madePrivate: 0, madeShared: 0, failed: 0, remaining: 0, partial: false, lockBusy: false };
+
+    // 1) 잠금 안에서 목록만 읽는다.
+    let snapshot = [];
+    const lock1 = LockService.getScriptLock();
+    if (!lock1.tryLock(20000)) {
+        out.lockBusy = true;
+        return out;
+    }
+    try {
+        snapshot = readDriveSharePendingRows_(getDriveSharePendingSheet_(false));
+    } finally {
+        try { lock1.releaseLock(); } catch (e) {}
+    }
+    const snapStamps = {};
+    const ids = [];
+    for (let i = 0; i < snapshot.length; i++) {
+        const r = snapshot[i];
+        if (!r.fileId) continue;
+        if (!snapStamps[r.fileId]) {
+            snapStamps[r.fileId] = {};
+            ids.push(r.fileId);
+        }
+        snapStamps[r.fileId][r.updatedAt] = true;
+    }
+    out.total = ids.length;
+    const hasBlankRows = snapshot.some(function (r) { return !r.fileId; });
+    if (ids.length === 0 && !hasBlankRows) return out;
+
+    // 2) 잠금 밖에서 지금 상태에 맞춰 바꾼다. 바꾸기 직전·직후에 다시 확인한다.
+    const done = {};
+    const errors = {};
+    let index = 0;
+    let refs = null;
+    while (index < ids.length) {
+        if (now() - startedAt >= budgetMs) break;
+        if (!refs) refs = readActiveFileIdRefsSafe_();
+        if (!refs) break;
+        const changed = [];
+        let inBatch = 0;
+        while (index < ids.length && inBatch < every) {
+            if (inBatch > 0 && now() - startedAt >= budgetMs) break;
+            const fid = ids[index];
+            index++;
+            inBatch++;
+            const makePrivate = !refs[fid];
+            try {
+                setDriveFileSharingState_(fid, makePrivate);
+                changed.push({ fileId: fid, makePrivate: makePrivate });
+            } catch (e) {
+                errors[fid] = shortDriveError_(e);
+            }
+        }
+        const after = readActiveFileIdRefsSafe_();
+        refs = after;
+        for (let c = 0; c < changed.length; c++) {
+            const item = changed[c];
+            let finalPrivate = item.makePrivate;
+            if (after && Boolean(after[item.fileId]) === item.makePrivate) {
+                try {
+                    setDriveFileSharingState_(item.fileId, !item.makePrivate);
+                    finalPrivate = !item.makePrivate;
+                } catch (e) {
+                    errors[item.fileId] = "되돌리기 실패: " + shortDriveError_(e);
+                    continue;
+                }
+            }
+            done[item.fileId] = finalPrivate ? DRIVE_SHARE_PRIVATE : DRIVE_SHARE_VIEW;
+        }
+    }
+    out.partial = index < ids.length;
+    Object.keys(done).forEach(function (fid) {
+        if (done[fid] === DRIVE_SHARE_PRIVATE) out.madePrivate++;
+        else out.madeShared++;
+    });
+    out.failed = Object.keys(errors).length;
+
+    // 3) 잠금 안에서 끝난 줄을 지우고 실패한 줄에는 오류를 적는다. 그사이 새로 들어온 줄(시각이 다름)은 남긴다.
+    const lock2 = LockService.getScriptLock();
+    if (!lock2.tryLock(20000)) {
+        console.warn("밀린 첨부파일 공유 정리: 목록 정리를 다음 실행으로 미룸(서버 혼잡)");
+        out.remaining = ids.length;
+        return out;
+    }
+    try {
+        const sheet = getDriveSharePendingSheet_(false);
+        const current = readDriveSharePendingRows_(sheet);
+        const lastErrorCol = sheet && sheet.getLastRow() > 0
+            ? sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].indexOf("Last_Error")
+            : -1;
+        const rowsToDelete = [];
+        let kept = 0;
+        for (let i = 0; i < current.length; i++) {
+            const r = current[i];
+            if (!r.fileId) {
+                rowsToDelete.push(r.rowIndex);
+                continue;
+            }
+            const sameAsSnapshot = Boolean(snapStamps[r.fileId] && snapStamps[r.fileId][r.updatedAt]);
+            if (done[r.fileId] && sameAsSnapshot) {
+                rowsToDelete.push(r.rowIndex);
+                continue;
+            }
+            if (errors[r.fileId] && sameAsSnapshot && lastErrorCol !== -1) {
+                sheet.getRange(r.rowIndex, lastErrorCol + 1).setValue(sheetSafeText_(errors[r.fileId]));
+            }
+            kept++;
+        }
+        if (rowsToDelete.length > 0) deleteRowsInBulk_(sheet, rowsToDelete);
+        SpreadsheetApp.flush();
+        out.remaining = kept;
+    } catch (e) {
+        console.error("밀린 첨부파일 공유 정리: 목록 정리 실패: ", e);
+        out.remaining = ids.length - Object.keys(done).length;
+    } finally {
+        try { lock2.releaseLock(); } catch (e) {}
+    }
+    return out;
+}
+
+/**
+ * [MoaFolio] 메뉴: 밀린 첨부파일 공유 정리.
+ * Drive_Share_Pending에 남은 파일을 지금 시트 상태에 맞춰 끄거나 켠다(한 번에 약 4분까지, 다시 실행하면 이어서).
+ */
+function processDriveSharePendingMenu() {
+    const ui = requireSheetUi_();
+    const title = "밀린 첨부파일 공유 정리";
+    const pending = readDriveSharePendingRows_(getDriveSharePendingSheet_(false)).filter(function (r) { return r.fileId; });
+    const unique = {};
+    pending.forEach(function (r) { unique[r.fileId] = true; });
+    const count = Object.keys(unique).length;
+    if (count === 0) {
+        ui.alert(title, "밀린 첨부파일이 없어요. 정리할 것이 없어요.", ui.ButtonSet.OK);
+        return;
+    }
+    const answer = ui.alert(
+        title,
+        "공유를 아직 바꾸지 못한 첨부 파일 " + count + "개를 지금 상태에 맞춰 정리해요.\n" +
+        "- 휴지통에 있거나 교체된 파일: 공유를 꺼요.\n" +
+        "- 지금 글이나 대표 이미지로 쓰는 파일: 공유를 켜요.\n" +
+        "파일이 많으면 몇 분 걸릴 수 있어요(한 번에 약 4분까지).",
+        ui.ButtonSet.OK_CANCEL
+    );
+    if (answer !== ui.Button.OK) return;
+
+    const res = runDriveSharePendingInternal_({});
+    if (res.lockBusy) {
+        ui.alert(title, "서버가 혼잡해요. 잠시 뒤 다시 실행해 주세요.", ui.ButtonSet.OK);
+        return;
+    }
+    const lines = [
+        "공유를 끈 파일: " + res.madePrivate + "개",
+        "공유를 켠 파일: " + res.madeShared + "개",
+        "실패한 파일: " + res.failed + "개",
+        "남은 파일: " + res.remaining + "개"
+    ];
+    if (res.partial) {
+        lines.push("");
+        lines.push("시간이 모자라 일부만 정리했어요. 메뉴를 다시 실행하면 이어서 정리해요.");
+    } else if (res.remaining > 0) {
+        lines.push("");
+        lines.push("남은 파일은 '" + DRIVE_SHARE_PENDING_SHEET + "' 탭의 Last_Error 칸에서 까닭을 볼 수 있어요. 메뉴를 다시 실행하면 다시 시도해요.");
+    }
+    ui.alert(res.partial || res.remaining > 0 ? "일부만 정리했어요" : "정리를 마쳤어요", lines.join("\n"), ui.ButtonSet.OK);
 }
 
 /**
@@ -9072,6 +9958,8 @@ function handleApprovePost_(data) {
 
     let targetBoardId = "";
     let rejectedOpId = "";
+    let shareTargets = [];
+    let shareActiveRefs = null;
     const lockRes = withScriptLock_(function () {
         const postMeta = findActivePostMetaById_(targetPostId);
         if (!postMeta) {
@@ -9129,6 +10017,11 @@ function handleApprovePost_(data) {
             function () { clearCache_({ skipFlush: true, boardId: targetBoardId, lobbyCounts: true }); },
             function () { bumpBoardVersion_(targetBoardId); }
         ]);
+        // [v1.7.0] 거절(휴지통)한 글의 첨부 공유를 끌 대상 판정(Drive 호출은 잠금 밖에서)
+        if (decision === "reject") {
+            shareTargets = [postMeta.File_ID];
+            shareActiveRefs = judgeActiveRefsForShare_(shareTargets);
+        }
         return null;
     });
 
@@ -9139,6 +10032,14 @@ function handleApprovePost_(data) {
     const out = { success: true, decision: decision };
     if (decision === "approve") out.approval = "Approved";
     if (rejectedOpId) out.opId = rejectedOpId;
+    if (decision === "reject") {
+        const shareResult = unshareDriveFilesIfUnused_(shareTargets, {
+            boardId: targetBoardId,
+            opId: rejectedOpId,
+            activeRefs: shareActiveRefs
+        });
+        appendDriveShareWarning_(out, shareResult);
+    }
     return JSONResponse_(out);
 }
 
@@ -11224,6 +12125,7 @@ function onOpen() {
           .addItem("휴지통 자동 정리 켜기", "enableTrashAutoCleanupMenu")
           .addItem("휴지통 자동 정리 끄기", "disableTrashAutoCleanupMenu")
           .addItem("첨부파일 공유 상태 점검(읽기 전용)", "auditDriveSharingMenu")
+          .addItem("밀린 첨부파일 공유 정리", "processDriveSharePendingMenu")
           .addSeparator()
           .addItem("데이터 마이그레이션", "migrateDataFromOldSheet")
           .addSeparator()
@@ -13399,7 +14301,7 @@ function writeDriveShareReport_(rows, result, resumed) {
         ? "일부만 점검 — 시간(약 4분)이 모자라 멈췄어요. 메뉴를 다시 실행하면 이어서 점검해요."
         : "전체 점검 완료"]);
     summary.push(["이어서 할 위치", result.partial ? describeDriveAuditCursor_(result.cursor) : "-"]);
-    summary.push(["안내", "이 점검은 공유 설정을 바꾸지 않아요. 휴지통의 글을 복구할 생각이면 그 첨부 파일 공유는 그대로 두세요."]);
+    summary.push(["안내", "이 점검은 공유 설정을 바꾸지 않아요. v1.7.0부터는 글을 지우거나 첨부를 바꾸면 그 첨부의 공유가 꺼지고, 휴지통에서 복구하면 다시 켜져요. '휴지통인데 공개'·'교체된 옛 파일인데 공개'에 나오는 파일은 그 전에 지웠거나 바꾼 것, 또는 공유 끄기가 밀린 것이에요(시트 메뉴 '밀린 첨부파일 공유 정리')."]);
     if (result.folderNote) summary.push(["폴더", result.folderNote]);
     DRIVE_SHARE_CAT_ORDER.forEach(function (cat) { summary.push([cat, counts[cat] + "개"]); });
     summary.push([""]);

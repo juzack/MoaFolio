@@ -322,7 +322,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.6.7</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.7.4</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -379,14 +379,21 @@
         <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-font-size" data-font-size="xlarge" aria-checked="false">아주 크게</button>
       </div>
     </div>
+    <div class="view-prefs-group">
+      <span class="view-prefs-group-label" id="viewPrefsClassroomLabel">교실 화면(멀리서 보기)</span>
+      <div class="view-prefs-options" role="radiogroup" aria-labelledby="viewPrefsClassroomLabel">
+        <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-classroom" data-classroom="off" aria-checked="true">끄기</button>
+        <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-classroom" data-classroom="on" aria-checked="false">켜기</button>
+      </div>
+    </div>
   </div>
 
   <!-- 보드 생성 모달 (암호 입력 추가됨) -->
   <div class="modal-overlay" id="boardModal">
-    <div class="modal-content">
+    <div class="modal-content dialog" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="boardModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="boardModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 class="display-font">새 프로젝트 만들기</h2>
+        <h2 id="boardModalTitle" class="display-font">새 프로젝트 만들기</h2>
         <p>새로운 탐구 활동이나 전시회를 위한 공간을 만듭니다.</p>
       </div>
       <label class="input-label" for="newBoardName">프로젝트 이름</label>
@@ -404,12 +411,13 @@
   </div>
 
   <div class="modal-overlay" id="postModal">
-    <div class="modal-content modal-form-post modal-form-wide">
+    <div class="modal-content dialog modal-form-post modal-form-wide" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="postModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="postModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 class="display-font">새 작품 전시하기</h2>
+        <h2 id="postModalTitle" class="display-font">새 작품 전시하기</h2>
         <p>당신의 창의적인 여정과 결과물을 아카이브 하세요.</p>
       </div>
+      <div class="dialog__body">
       <input type="hidden" id="postTopic">
 
       <!-- [v1.6.6] 올릴 모둠 고르기 (아이들 실수 방지용: 고른 모둠이 크게 보인다) -->
@@ -458,6 +466,7 @@
       <p class="attach-exposure-note" id="postAttachExposureNote"><span class="ui-icon" data-icon="info" data-size="14" data-class="attach-exposure-icon" aria-hidden="true"></span><span>첨부한 사진·파일은 링크를 아는 사람이 볼 수 있어요. 개인정보는 올리지 마세요.</span></p>
       </div>
       </div>
+      </div>
       <div class="modal-actions">
         <button class="cancel-btn" data-action="close-modal" data-modal="postModal">취소</button>
         <button class="btn btn--primary" data-action="submit-post">게시하기</button>
@@ -466,19 +475,20 @@
   </div>
 
   <div class="modal-overlay" id="topicModal">
-    <div class="modal-content"><button type="button" class="modal-close" data-action="close-modal" data-modal="topicModal" aria-label="닫기">&times;</button>
-      <h2 class="display-font">새 주제 추가</h2><input type="text" id="newTopicName" maxlength="50" placeholder="예) 1단원: 색채의 이해"
+    <div class="modal-content dialog" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="topicModalTitle"><button type="button" class="modal-close" data-action="close-modal" data-modal="topicModal" aria-label="닫기">&times;</button>
+      <h2 id="topicModalTitle" class="display-font">새 주제 추가</h2><input type="text" id="newTopicName" maxlength="50" placeholder="예) 1단원: 색채의 이해"
         required><button class="submit-btn" data-action="submit-topic">주제 만들기</button>
     </div>
   </div>
 
   <div class="modal-overlay" id="editModal">
-    <div class="modal-content modal-form-post modal-form-wide">
+    <div class="modal-content dialog modal-form-post modal-form-wide" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="editModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 class="display-font">작품 정보 수정</h2>
+        <h2 id="editModalTitle" class="display-font">작품 정보 수정</h2>
         <p>등록된 작품의 제목과 설명을 수정할 수 있습니다.</p>
       </div>
+      <div class="dialog__body">
       <input type="hidden" id="editPostId">
       <div class="modal-form-grid">
       <div class="modal-form-col">
@@ -513,20 +523,21 @@
       <p class="attach-exposure-note" id="editAttachExposureNote"><span class="ui-icon" data-icon="info" data-size="14" data-class="attach-exposure-icon" aria-hidden="true"></span><span>첨부한 사진·파일은 링크를 아는 사람이 볼 수 있어요. 개인정보는 올리지 마세요.</span></p>
       </div>
       </div>
+      </div>
       <div class="modal-actions"><button class="cancel-btn" data-action="close-modal" data-modal="editModal">취소</button><button
           class="btn btn--primary" data-action="submit-edit-post">수정 내역 저장</button></div>
     </div>
   </div>
 
   <div class="modal-overlay" id="viewModal" data-close-on-backdrop>
-    <div class="view-modal-content" id="viewModalContent" role="dialog" aria-modal="true" aria-labelledby="viewModalTitle" tabindex="-1"></div>
+    <div class="view-modal-content" id="viewModalContent" role="dialog" aria-modal="true" aria-labelledby="viewModalTitle" tabindex="-1" data-dialog="info"></div>
   </div>
 
   <div id="presentModeOverlay" class="present-mode-overlay" role="dialog" aria-modal="true"
     aria-label="발표 모드" tabindex="-1" hidden></div>
 
   <div class="modal-overlay" id="shareModal" data-close-on-backdrop>
-    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle" tabindex="-1">
+    <div class="modal-content dialog" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle" tabindex="-1" data-dialog="info">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="shareModal" aria-label="닫기">&times;</button>
       <h2 id="shareModalTitle" class="display-font">프로젝트 공유하기</h2>
       <p id="shareModalSubtitle">QR코드를 스캔하거나 링크를 복사하여 공유하세요.
@@ -583,10 +594,10 @@
   </div>
 
   <div class="modal-overlay" id="settingsModal">
-    <div class="modal-content modal-admin-wide modal-form-wide">
+    <div class="modal-content dialog modal-admin-wide modal-form-wide" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="settingsModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 class="display-font">시스템 환경설정</h2>
+        <h2 id="settingsModalTitle" class="display-font">시스템 환경설정</h2>
         <p>앱의 기본 정보와 전체 프로젝트 상태를 관리합니다.</p>
       </div>
       <div id="defaultAdminPasswordBanner" class="settings-warning" role="alert" hidden>
@@ -681,8 +692,8 @@
   </div>
 
   <!-- 학생 로그인 및 가입 모달 -->
-  <div class="modal-overlay" id="studentAuthModal" data-close-on-backdrop>
-    <div class="modal-content">
+  <div class="modal-overlay" id="studentAuthModal">
+    <div class="modal-content dialog" data-dialog="form" role="dialog" aria-modal="true" aria-label="학생 로그인">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="studentAuthModal" aria-label="닫기">&times;</button>
       
       <!-- 탭 컨트롤 -->
@@ -720,11 +731,11 @@
   </div>
 
   <!-- 교사용 보드 참여자 권한 관리 모달 -->
-  <div class="modal-overlay" id="permissionModal" data-close-on-backdrop>
-    <div class="modal-content modal-admin-wide">
+  <div class="modal-overlay" id="permissionModal">
+    <div class="modal-content dialog modal-admin-wide" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="permissionModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="permissionModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 class="display-font">참여자 권한 설정</h2>
+        <h2 id="permissionModalTitle" class="display-font">참여자 권한 설정</h2>
         <p>이 프로젝트에서 학생별 읽기·쓰기 권한을 관리합니다. (가입 허용 모드에서 작동)</p>
       </div>
       <p class="permission-password-hint">학생 비밀번호는 로비 &gt; 교사 메뉴 &gt; 학생 관리에서 초기화할 수 있어요.</p>
@@ -742,14 +753,14 @@
 
   <!-- 전체 보기 암호 입력 모달 (Lock Screen) -->
   <div class="modal-overlay" id="viewLockModal" style="display: none;">
-    <div class="modal-content">
+    <div class="modal-content dialog" data-dialog="blocking" role="dialog" aria-modal="true" aria-labelledby="viewLockModalTitle">
       <div class="lock-brand">
         <svg class="lock-screen-logo" role="img" aria-label="Moafolio 로고" focusable="false" viewBox="0 0 64 64">
           <use href="#moafolioLogoMark"></use>
         </svg>
         <h2 class="display-font">
           Moa<span class="lock-brand-light">folio</span></h2>
-        <p class="lock-screen-subtitle">입장 암호가 필요한 공간</p>
+        <p id="viewLockModalTitle" class="lock-screen-subtitle">입장 암호가 필요한 공간</p>
       </div>
       <div class="modal-header-text">
         <p>이 서비스는 보기 권한 제한이 설정되어 있습니다.<br>입장 암호를 입력해 주세요.</p>
@@ -763,11 +774,11 @@
   </div>
 
   <!-- 프로젝트 설정 수정 모달 -->
-  <div class="modal-overlay" id="editBoardModal" data-close-on-backdrop>
-    <div class="modal-content modal-admin-wide modal-form-wide">
+  <div class="modal-overlay" id="editBoardModal">
+    <div class="modal-content dialog modal-admin-wide modal-form-wide" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="editBoardModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="editBoardModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 class="display-font">프로젝트 설정 수정</h2>
+        <h2 id="editBoardModalTitle" class="display-font">프로젝트 설정 수정</h2>
         <p>프로젝트의 이름과 입장 암호를 수정합니다.</p>
       </div>
       <input type="hidden" id="editBoardId">
@@ -869,7 +880,7 @@
         </label>
         <p class="policy-switch-note">켜면 지금까지 나눠 준 링크는 '보기 전용'이 됩니다. 학생 계정·동결·승인 후 게시는 그대로 적용됩니다.</p>
         <!-- [v1.6.7] 첨부 파일 공개 범위 안내(교사용) -->
-        <p class="attach-exposure-note attach-exposure-note--teacher" id="boardAttachExposureNote"><span class="ui-icon" data-icon="info" data-size="14" data-class="attach-exposure-icon" aria-hidden="true"></span><span>학생이 첨부한 사진·파일은 링크를 아는 사람이 볼 수 있어요. 개인정보가 담긴 자료는 올리지 않게 해 주세요. 글을 지워도 이미 알려진 링크는 휴지통을 비우기 전까지 열릴 수 있어요.</span></p>
+        <p class="attach-exposure-note attach-exposure-note--teacher" id="boardAttachExposureNote"><span class="ui-icon" data-icon="info" data-size="14" data-class="attach-exposure-icon" aria-hidden="true"></span><span>학생이 첨부한 사진·파일은 링크를 아는 사람이 볼 수 있어요. 개인정보가 담긴 자료는 올리지 않게 해 주세요. 글을 지우면 첨부 파일 링크도 닫히고, 휴지통에서 복구하면 다시 열려요. v1.7.0 전에 지운 글의 첨부는 시트 메뉴의 첨부파일 공유 상태 점검에서 확인하세요.</span></p>
       </section>
 
       </div>
@@ -881,13 +892,13 @@
     </div>
   </div>
   <div class="modal-overlay" id="trashModal" data-close-on-backdrop>
-    <div class="modal-content modal-admin-wide trash-modal-content">
+    <div class="modal-content dialog modal-admin-wide trash-modal-content" data-dialog="info" role="dialog" aria-modal="true" aria-labelledby="trashModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="trashModal"
         aria-label="휴지통 닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 class="display-font">휴지통</h2>
+        <h2 id="trashModalTitle" class="display-font">휴지통</h2>
         <p>삭제한 항목은 30일 뒤 자동으로 정리됩니다.</p>
-        <p class="trash-exposure-note">글을 지워도 이미 알려진 첨부 링크는 휴지통을 비우기 전까지 열릴 수 있어요.</p>
+        <p class="trash-exposure-note">글을 지우면 첨부 링크도 닫히고, 복구하면 다시 열려요. v1.7.0 전에 지운 글의 첨부는 시트 메뉴의 점검에서 확인하세요.</p>
       </div>
       <div class="trash-toolbar">
         <label for="trashBoardFilter">프로젝트</label>
@@ -896,17 +907,25 @@
         </select>
         <button type="button" id="trashEmptyBtn" class="trash-empty-button" data-action="empty-trash">휴지통 비우기</button>
       </div>
+      <div id="trashSelectBar" class="trash-select-bar" hidden>
+        <label class="trash-select-all">
+          <input type="checkbox" id="trashSelectAll">
+          <span>전체 선택</span>
+        </label>
+        <span id="trashSelectedCount" class="trash-selected-count" role="status" aria-live="polite">선택한 항목 없음</span>
+        <button type="button" id="trashRestoreSelectedBtn" class="submit-btn trash-restore-selected" data-action="restore-trash-selected" disabled>선택 복구 (0)</button>
+      </div>
       <p id="trashStatus" class="trash-status" role="status" aria-live="polite" hidden></p>
       <div id="trashList" class="trash-list" role="list"></div>
     </div>
   </div>
 
-  <div class="modal-overlay" id="bulkRegisterModal" data-close-on-backdrop>
-    <div class="modal-content modal-admin-wide bulk-register-modal-content">
+  <div class="modal-overlay" id="bulkRegisterModal">
+    <div class="modal-content dialog modal-admin-wide bulk-register-modal-content" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="bulkRegisterModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="bulkRegisterModal"
         aria-label="학생 일괄 등록 닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 class="display-font">학생 일괄 등록</h2>
+        <h2 id="bulkRegisterModalTitle" class="display-font">학생 일괄 등록</h2>
         <p>한 줄에 한 명씩 입력하세요. 한 번에 최대 100명까지 등록할 수 있습니다.</p>
       </div>
       <div id="bulkRegisterForm" class="bulk-register-form">
@@ -941,12 +960,12 @@
     </div>
   </div>
 
-  <div class="modal-overlay" id="cloneBoardModal" data-close-on-backdrop>
-    <div class="modal-content modal-admin-wide clone-board-modal-content">
+  <div class="modal-overlay" id="cloneBoardModal">
+    <div class="modal-content dialog modal-admin-wide clone-board-modal-content" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="cloneBoardModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="cloneBoardModal"
         aria-label="프로젝트 복제 닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 class="display-font">프로젝트 복제</h2>
+        <h2 id="cloneBoardModalTitle" class="display-font">프로젝트 복제</h2>
         <p id="cloneBoardSourceName" class="clone-board-source-name"></p>
       </div>
       <div id="cloneBoardForm">
@@ -981,11 +1000,11 @@
   </div>
 
   <div class="modal-overlay" id="portfolioModal" data-close-on-backdrop>
-    <div class="modal-content modal-admin-wide portfolio-modal-content">
+    <div class="modal-content dialog modal-admin-wide portfolio-modal-content" data-dialog="info" role="dialog" aria-modal="true" aria-labelledby="portfolioModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="portfolioModal"
         aria-label="포트폴리오 PDF 닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 class="display-font">포트폴리오 PDF</h2>
+        <h2 id="portfolioModalTitle" class="display-font">포트폴리오 PDF</h2>
         <p>학생별 작품을 PDF로 저장합니다. 파일은 교사 계정의 Drive에 보관됩니다.</p>
       </div>
       <label class="m6-checkbox portfolio-comments-option">
@@ -1011,11 +1030,11 @@
 
   <!-- 교사용 학생 관리 모달 -->
   <div class="modal-overlay" id="studentManageModal" data-close-on-backdrop>
-    <div class="modal-content modal-admin-wide student-manage-modal-content">
+    <div class="modal-content dialog modal-admin-wide student-manage-modal-content" data-dialog="info" role="dialog" aria-modal="true" aria-labelledby="studentManageModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="studentManageModal"
         aria-label="학생 관리 닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 class="display-font">학생 관리</h2>
+        <h2 id="studentManageModalTitle" class="display-font">학생 관리</h2>
         <p>등록된 학생의 활동 현황을 확인하고 비밀번호를 초기화할 수 있습니다.</p>
       </div>
       <div id="studentResetResultBox" class="student-reset-result-box" role="status" aria-live="polite" hidden>
@@ -1039,7 +1058,7 @@
 
   <!-- 세션/인증 만료 재로그인 안내 모달 -->
   <div class="modal-overlay" id="reloginModal" style="display: none;">
-    <div class="modal-content relogin-modal-content" role="dialog" aria-modal="true" aria-labelledby="reloginModalTitle">
+    <div class="modal-content dialog relogin-modal-content" role="dialog" aria-modal="true" aria-labelledby="reloginModalTitle" data-dialog="blocking">
       <div class="relogin-modal-icon" aria-hidden="true">
         <span class="ui-icon" data-icon="alert-circle" data-size="44"></span>
       </div>
@@ -1054,7 +1073,7 @@
 
   <!-- 커스텀 알림/확인 모달 다이얼로그 (alert/confirm 대체용) -->
   <div class="modal-overlay" id="customAlertModal" style="display: none;">
-    <div class="modal-content">
+    <div class="modal-content dialog" data-dialog="alert" role="alertdialog" aria-modal="true" aria-labelledby="customAlertTitle" aria-describedby="customAlertMessage">
       <div id="customAlertIcon">
         <span class="ui-icon" data-icon="info" data-size="48"></span>
       </div>

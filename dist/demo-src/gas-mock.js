@@ -604,6 +604,8 @@ function createMockGasEnv(options) {
   const driveUploadedFiles = [];
   const driveCopiedFiles = [];
   const driveTrashedFiles = [];
+  // [v1.7.0] 첨부 파일 공유 바꾸기 기록: { fileId, access, permission } (체험판은 실제로 바꾸지 않음)
+  const driveSharingCalls = [];
   const createdDocs = [];
   let driveConfig = { onMakeCopy: null, onCopySetSharing: null };
 
@@ -646,8 +648,8 @@ function createMockGasEnv(options) {
   }
 
   const DriveApp = {
-    Access: { ANYONE_WITH_LINK: "ANYONE_WITH_LINK" },
-    Permission: { VIEW: "VIEW" },
+    Access: { ANYONE_WITH_LINK: "ANYONE_WITH_LINK", PRIVATE: "PRIVATE" },
+    Permission: { VIEW: "VIEW", EDIT: "EDIT", NONE: "NONE" },
     getFolderById() {
       return makeMockFolder("MoaFolio_Files", true);
     },
@@ -705,6 +707,9 @@ function createMockGasEnv(options) {
         },
         setTrashed(flag) {
           if (flag) driveTrashedFiles.push(fid);
+        },
+        setSharing(access, permission) {
+          driveSharingCalls.push({ fileId: fid, access: String(access), permission: String(permission) });
         }
       };
     },
@@ -953,6 +958,7 @@ function createMockGasEnv(options) {
     driveUploadedFiles,
     driveCopiedFiles,
     driveTrashedFiles,
+    driveSharingCalls,
     createdDocs,
     setDriveConfig(cfg) {
       driveConfig = Object.assign({ onMakeCopy: null, onCopySetSharing: null }, cfg || {});
