@@ -240,7 +240,7 @@
         </button>
         <div id="boardTeacherMenu" class="lobby-menu-panel board-teacher-menu-panel" role="menu" aria-label="교사 관리 메뉴" hidden>
           <button type="button" role="menuitem" data-action="present-board" class="lobby-menu-item board-present-menu-item"><span class="ui-icon" data-icon="presentation"></span><span>발표</span></button>
-          <button type="button" role="menuitem" data-action="edit-board-header" class="lobby-menu-item"><span class="ui-icon" data-icon="edit"></span><span>프로젝트 설정·정책</span></button>
+          <button type="button" role="menuitem" data-action="edit-board-header" class="lobby-menu-item"><span class="ui-icon" data-icon="edit"></span><span>프로젝트 설정</span></button>
           <button type="button" role="menuitem" id="teacherPermissionControl" data-action="open-permissions" class="lobby-menu-item"><span class="ui-icon" data-icon="users"></span><span>참여자 권한</span></button>
           <div class="lobby-menu-spacer" aria-hidden="true"></div>
           <button type="button" role="menuitem" data-action="open-student-manage" class="lobby-menu-item"><span class="ui-icon" data-icon="users"></span><span>학생 관리</span></button>
@@ -330,7 +330,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.8.6</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.8.8</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -822,7 +822,7 @@
     <div class="modal-content dialog modal-admin-wide modal-form-wide" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="editBoardModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="editBoardModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 id="editBoardModalTitle" class="display-font">프로젝트 설정 수정</h2>
+        <h2 id="editBoardModalTitle" class="display-font">프로젝트 설정</h2>
         <p>프로젝트의 이름과 입장 암호를 수정합니다.</p>
       </div>
       <input type="hidden" id="editBoardId">
