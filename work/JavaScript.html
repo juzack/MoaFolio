@@ -7180,6 +7180,7 @@
             addBtn.dataset.topicName = topic.Topic_Name;
             addBtn.innerHTML = renderIcon('plus', { size: 18 }) + '<span>작품 추가하기</span>';
             colDiv.appendChild(addBtn);
+            colDiv.classList.add('has-add-post-btn');
           }
           fragment.appendChild(colDiv);
         });

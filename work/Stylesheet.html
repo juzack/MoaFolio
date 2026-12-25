@@ -10493,9 +10493,27 @@
       padding-bottom: 96px !important;
     }
 
-    /* [v1.7.6] 마지막 카드와 [작품 추가하기] 사이(목록 아래 여백 + 버튼 위 4px)를 76px에서 절반인 38px로 */
-    body.has-post-fab #boardContainer .board.kanban .sortable-list {
-      padding-bottom: 34px;
+    /* [v1.7.8] [작품 추가하기]는 주제 영역 맨 아래에 떠 있고, 글 목록은 영역 바닥까지 이어져 버튼 밑으로 지나간다.
+       목록 아래 여백 = 버튼 높이(48px) + 바닥 띄움(12px) + 카드 사이 간격(1.25rem)이라 끝까지 내리면 마지막 카드가 버튼 위에 선다.
+       버튼 바로 위 28px에서 카드가 마스크로 서서히 흐려져(끝까지 내린 마지막 카드는 흐려지지 않음) 잘린 종이처럼 보이지 않는다. */
+    .kanban .column.has-add-post-btn {
+      position: relative;
+    }
+
+    .kanban .column.has-add-post-btn .sortable-list,
+    body.has-post-fab #boardContainer .board.kanban .column.has-add-post-btn .sortable-list {
+      padding-bottom: calc(48px + 12px + 1.25rem);
+      -webkit-mask-image: linear-gradient(to bottom, var(--on-surface) calc(100% - 80px), transparent calc(100% - 52px));
+      mask-image: linear-gradient(to bottom, var(--on-surface) calc(100% - 80px), transparent calc(100% - 52px));
+    }
+
+    .kanban .column.has-add-post-btn > .add-post-btn-col {
+      position: absolute;
+      right: 15px;
+      bottom: 12px;
+      left: 15px;
+      z-index: var(--z-raised);
+      margin: 0;
     }
 
     .empty-state__action {
