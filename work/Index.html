@@ -202,6 +202,12 @@
         </div>
       </div>
 
+      <button type="button" id="boardMineChip" class="board-mine-chip" data-action="toggle-mine-filter"
+        aria-pressed="false" aria-label="내 글만 보기" title="내 글만 보기" hidden>
+        <span class="ui-icon" data-icon="user-check"></span>
+        <span class="board-mine-chip-label">내 글</span>
+      </button>
+
       <button type="button" id="boardSearchToggleBtn" class="board-header-icon-btn board-search-toggle"
         data-action="toggle-board-search" aria-label="검색 펼치기" aria-expanded="false"
         aria-controls="boardSearchControls" title="검색">
@@ -322,7 +328,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.7.8</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.7.9</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -476,8 +482,16 @@
 
   <div class="modal-overlay" id="topicModal">
     <div class="modal-content dialog" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="topicModalTitle"><button type="button" class="modal-close" data-action="close-modal" data-modal="topicModal" aria-label="닫기">&times;</button>
-      <h2 id="topicModalTitle" class="display-font">새 주제 추가</h2><input type="text" id="newTopicName" maxlength="50" placeholder="예) 1단원: 색채의 이해"
-        required><button class="submit-btn" data-action="submit-topic">주제 만들기</button>
+      <h2 id="topicModalTitle" class="display-font">새 주제 추가</h2>
+      <label class="input-label input-label--first topic-names-label" for="newTopicName">주제 이름</label>
+      <textarea id="newTopicName" class="topic-names-input" rows="4" placeholder="예) 1단원: 색채의 이해&#10;2단원: 형태와 공간" aria-describedby="topicNamesHint" required></textarea>
+      <p id="topicNamesHint" class="topic-names-hint">한 줄에 하나씩 쓰면 여러 주제를 한 번에 만들어요. (줄마다 50자, 한 번에 30개까지)</p>
+      <div class="topic-fill-row">
+        <label class="topic-fill-label" for="topicFillCount">모둠 수</label>
+        <input type="number" id="topicFillCount" class="topic-fill-count" min="1" max="30" step="1" value="6" inputmode="numeric">
+        <button type="button" class="btn btn--secondary topic-fill-btn" id="topicFillBtn" data-action="fill-topic-groups">1모둠~6모둠 채우기</button>
+      </div>
+      <button class="submit-btn" data-action="submit-topic">주제 만들기</button>
     </div>
   </div>
 

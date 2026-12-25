@@ -305,6 +305,7 @@
       'settings': '<circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>',
       'users': '<circle cx="9" cy="8" r="3"></circle><path d="M3 20v-1a6 6 0 0 1 12 0v1"></path><path d="M16 5a3 3 0 0 1 0 6"></path><path d="M21 20v-1a5 5 0 0 0-3.5-4.8"></path>',
       'user-plus': '<circle cx="10" cy="8" r="3"></circle><path d="M3 20v-1a7 7 0 0 1 10.5-6"></path><path d="M19 14v6"></path><path d="M16 17h6"></path>',
+      'user-check': '<circle cx="10" cy="8" r="3"></circle><path d="M3 20v-1a7 7 0 0 1 11-5.7"></path><path d="m15 18 2 2 4-4"></path>',
       'book': '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"></path><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"></path>',
       'sliders': '<path d="M4 21v-7"></path><path d="M4 10V3"></path><path d="M12 21v-9"></path><path d="M12 8V3"></path><path d="M20 21v-5"></path><path d="M20 12V3"></path><path d="M1 14h6"></path><path d="M9 8h6"></path><path d="M17 16h6"></path>',
       'logout': '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="M16 17l5-5-5-5"></path><path d="M21 12H9"></path>',
@@ -1972,7 +1973,26 @@
       
       setupEnter('newBoardName', submitBoard);
       setupEnter('newBoardPassword', submitBoard);
-      setupEnter('newTopicName', submitTopic);
+      /* [v1.7.9] 주제 이름 칸은 여러 줄: Enter는 줄바꿈, Ctrl(⌘)+Enter로 만들기 */
+      const topicNamesInput = document.getElementById('newTopicName');
+      if (topicNamesInput) {
+        topicNamesInput.addEventListener('keydown', e => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {
+            e.preventDefault();
+            submitTopic();
+          }
+        });
+      }
+      const topicFillCount = document.getElementById('topicFillCount');
+      if (topicFillCount) {
+        topicFillCount.addEventListener('input', updateTopicFillButtonLabel);
+        topicFillCount.addEventListener('keydown', e => {
+          if (e.key === 'Enter' && !e.isComposing) {
+            e.preventDefault();
+            fillTopicGroups();
+          }
+        });
+      }
       setupEnter('viewLockPassword', submitViewLockPassword);
 
       const pn = document.getElementById('postName');
@@ -2175,6 +2195,8 @@
               case 'set-post-color': setPostColor(control.dataset.postId, control.dataset.color || ''); break;
               case 'approve-post': moderatePost(control.dataset.postId, 'approve'); break;
               case 'reject-post': moderatePost(control.dataset.postId, 'reject'); break;
+              case 'view-approve-post': moderatePostFromView(control.dataset.postId, 'approve'); break;
+              case 'view-reject-post': moderatePostFromView(control.dataset.postId, 'reject'); break;
               case 'toggle-topic-hidden':
                 setTopicHidden(
                   control.dataset.boardId,
@@ -2183,6 +2205,7 @@
                 );
                 break;
               case 'toggle-pending-filter': togglePendingFilter(); break;
+              case 'toggle-mine-filter': toggleMineFilter(); break;
               case 'restore-trash-item': restoreTrash(control.dataset.opId); break;
               case 'restore-trash-selected': restoreSelectedTrash(); break;
               case 'purge-trash-item': purgeTrash(control.dataset.opId); break;
@@ -2196,6 +2219,7 @@
               case 'submit-board': submitBoard(); break;
               case 'submit-post': submitPost(); break;
               case 'submit-topic': submitTopic(); break;
+              case 'fill-topic-groups': fillTopicGroups(); break;
               case 'submit-edit-post': submitEditPost(); break;
               case 'submit-edit-board': submitEditBoard(); break;
               case 'save-settings': saveAdminSettings(); break;
@@ -3119,6 +3143,33 @@
     function togglePendingFilter() {
       if (!isTeacherMode) return;
       showPendingOnly = !showPendingOnly;
+      renderBoard();
+    }
+
+    /* [v1.7.9 UX-13] 머리글 [내 글] 칩: 검색 패널의 '내 글만' 체크와 같은 상태(boardSearchMineOnly)를 쓴다.
+       손님(로그인 안 함)이거나 이 프로젝트에 내 글이 없으면 숨긴다. 켜져 있으면 숨기지 않아 끌 수 있게 한다. */
+    function getMineFilterChipState(mineCount, identityKind, mineOnly) {
+      const visible = Boolean(mineOnly) || (identityKind !== 'guest' && mineCount > 0);
+      return {
+        visible,
+        pressed: Boolean(mineOnly),
+        label: mineOnly ? '내 글만 보는 중, 누르면 모든 글 보기' : '내 글만 보기'
+      };
+    }
+
+    function renderMineFilterChip(boardPosts) {
+      const chip = document.getElementById('boardMineChip');
+      if (!chip) return;
+      const mineCount = (boardPosts || []).filter(post => post.isMine === true).length;
+      const state = getMineFilterChipState(mineCount, currentIdentity.kind, boardSearchMineOnly);
+      chip.hidden = !state.visible;
+      chip.setAttribute('aria-pressed', String(state.pressed));
+      chip.setAttribute('aria-label', state.label);
+      chip.title = state.label;
+    }
+
+    function toggleMineFilter() {
+      boardSearchMineOnly = !boardSearchMineOnly;
       renderBoard();
     }
 
@@ -4149,12 +4200,13 @@
       syncState();
     }
 
+    /* [v1.7.9] 상세 창에서도 같은 함수를 쓰려고 성공 여부(true/false)를 돌려준다. */
     async function moderatePost(postId, decision) {
-      if (!isTeacherMode || !['approve', 'reject'].includes(decision)) return;
+      if (!isTeacherMode || !['approve', 'reject'].includes(decision)) return false;
       const postIndex = allPosts.findIndex(item => String(item.Post_ID) === String(postId));
-      if (postIndex < 0 || pendingModerationPostIds.has(String(postId))) return;
+      if (postIndex < 0 || pendingModerationPostIds.has(String(postId))) return false;
       const post = allPosts[postIndex];
-      if (post.approval !== 'Pending') return;
+      if (post.approval !== 'Pending') return false;
 
       const board = getCurrentBoard();
       const previousApproval = post.approval;
@@ -4188,10 +4240,102 @@
         if (board) board.pendingCount = previousPendingCount;
         renderBoard();
         showToastNotification(result.message || '승인 상태를 변경하지 못했습니다.', 'error');
-        return;
+        return false;
       }
       if (decision === 'reject') showDriveShareWarning(result, 'delete', '글은');
       syncState();
+      return true;
+    }
+
+    /* [v1.7.9 UX-8] 상세 창에서 승인·반려. 순서는 보드 화면의 카드 순서(거르기로 안 보이는 대기 글은 그 뒤에). */
+    function computePendingQueue(screenOrderIds, pendingIds) {
+      const pending = (pendingIds || []).map(String);
+      const pendingSet = new Set(pending);
+      const queue = [];
+      (screenOrderIds || []).map(String).forEach(id => {
+        if (pendingSet.has(id) && !queue.includes(id)) queue.push(id);
+      });
+      pending.forEach(id => {
+        if (!queue.includes(id)) queue.push(id);
+      });
+      return queue;
+    }
+
+    function describePendingPosition(queue, postId) {
+      const total = (queue || []).length;
+      const index = (queue || []).indexOf(String(postId));
+      if (index < 0 || total === 0) return { index: -1, total, label: '' };
+      return { index, total, label: '승인 대기 ' + total + '개 중 ' + (index + 1) + '번째' };
+    }
+
+    /* 처리한 글 다음 것, 없으면(맨 끝이면) 앞에 남은 첫 글. 하나도 없으면 ''. */
+    function pickNextPendingId(queueBefore, processedId) {
+      const queue = (queueBefore || []).map(String);
+      const id = String(processedId);
+      const index = queue.indexOf(id);
+      const rest = queue.filter(item => item !== id);
+      if (rest.length === 0) return '';
+      if (index < 0) return rest[0];
+      return index < rest.length ? rest[index] : rest[0];
+    }
+
+    function getPendingQueueIds() {
+      const board = document.getElementById('board');
+      const screenOrder = board
+        ? Array.from(board.querySelectorAll('.post-card[data-post-id]')).map(card => card.dataset.postId)
+        : [];
+      const pendingIds = allPosts
+        .filter(post => post.Board_ID === currentBoardId && post.approval === 'Pending'
+          && String(post.Status) !== 'Deleted' && !post.isOfflinePending)
+        .map(post => String(post.Post_ID));
+      return computePendingQueue(screenOrder, pendingIds);
+    }
+
+    function renderViewModerationBar(post) {
+      if (!isTeacherMode || !post || post.approval !== 'Pending') return '';
+      const position = describePendingPosition(getPendingQueueIds(), post.Post_ID);
+      const safeId = escapeHtml(String(post.Post_ID));
+      const busy = pendingModerationPostIds.has(String(post.Post_ID)) ? ' disabled' : '';
+      return `<div class="view-moderation-bar" role="group" aria-label="승인 대기 처리">
+          <span class="view-moderation-position" role="status">${escapeHtml(position.label || '승인 대기')}</span>
+          <div class="view-moderation-actions">
+            <button type="button" class="approve-post-button" data-action="view-approve-post" data-post-id="${safeId}"${busy}>승인</button>
+            <button type="button" class="reject-post-button" data-action="view-reject-post" data-post-id="${safeId}"${busy}>반려</button>
+          </div>
+        </div>`;
+    }
+
+    async function moderatePostFromView(postId, decision) {
+      if (!isTeacherMode) return;
+      const key = String(postId);
+      const post = allPosts.find(item => String(item.Post_ID) === key);
+      if (!post || post.approval !== 'Pending' || pendingModerationPostIds.has(key)) return;
+      document.querySelectorAll('#viewModalContent .view-moderation-actions button').forEach(btn => { btn.disabled = true; });
+      const nextId = pickNextPendingId(getPendingQueueIds(), key);
+      const request = moderatePost(post.Post_ID, decision);
+      if (nextId) {
+        /* 다음 대기 글로 바로 넘어간다. 실패하면 moderatePost가 되돌리고 알림을 띄운다. */
+        openPendingPostInView(nextId);
+        return;
+      }
+      const ok = await request;
+      const viewModal = document.getElementById('viewModal');
+      const stillOnThisPost = viewModal && viewModal.style.display === 'flex' && viewModal.dataset.postId === key;
+      if (ok) {
+        if (stillOnThisPost) closeModal('viewModal');
+        showToastNotification('승인 대기 글을 모두 처리했어요.', 'success');
+      } else if (stillOnThisPost && allPosts.some(item => String(item.Post_ID) === key)) {
+        openPendingPostInView(key);
+      }
+    }
+
+    function openPendingPostInView(postId) {
+      const target = allPosts.find(item => String(item.Post_ID) === String(postId));
+      if (!target) return;
+      openViewModal(target.Post_ID);
+      const approveBtn = document.querySelector('#viewModalContent [data-action="view-approve-post"]');
+      const fallback = document.getElementById('viewModalContent');
+      focusDialogElement(approveBtn && !approveBtn.disabled ? approveBtn : fallback);
     }
 
     async function setTopicHidden(boardId, topicName, hidden) {
@@ -4227,7 +4371,7 @@
     const WRITE_ACTIONS = new Set([
       'addPost', 'editPost', 'deletePost', 'movePost',
       'addComment', 'editComment', 'deleteComment',
-      'addTopic', 'editTopic', 'deleteTopic', 'reorderTopics',
+      'addTopic', 'addTopics', 'editTopic', 'deleteTopic', 'reorderTopics',
       'addBoard', 'editBoard', 'deleteBoard', 'toggleBoardVisibility',
       'updateBoardPermissions', 'updateSettings', 'resetStudentPassword',
       'touchBoard', 'restoreTrash', 'restoreTrashBatch', 'purgeTrash', 'emptyTrash',
@@ -6934,7 +7078,7 @@
       while (walker.nextNode()) {
         const node = walker.currentNode;
         const parent = node.parentElement;
-        if (parent && !parent.closest('button, svg, script, style, input, textarea, select, mark, .post-card-menu')) {
+        if (parent && !parent.closest('button, svg, script, style, input, textarea, select, mark, .post-card-menu, .post-mine-badge')) {
           textNodes.push(node);
         }
       }
@@ -7050,6 +7194,7 @@
         !showPendingOnly || !isTeacherMode || post.approval === 'Pending'
       );
       renderBoardSearchControls(boardPosts, currentPosts.length);
+      renderMineFilterChip(boardPosts);
       // [v1.6.6 UX-14] '올리는 중'·'올리지 못함' 카드는 검색·승인 대기 거르기와 상관없이 그 모둠 끝에 보인다.
       inflightUploads.forEach(entry => {
         if (entry.boardId === currentBoardId && entry.post) currentPosts.push(entry.post);
@@ -7531,6 +7676,11 @@
       }).join('');
     }
 
+    /* [v1.7.9 UX-13] 내 글(post.isMine) 카드 제목 줄의 작은 배지. 교사는 교사가 쓴 글에만 붙는다(서버 isMine 규칙 그대로). */
+    function getMineBadgeHtml() {
+      return '<span class="post-mine-badge">' + renderIcon('user-check', { size: 13, strokeWidth: 2.4 }) + '<span>내 글</span></span>';
+    }
+
     function createPostCard(post) {
       const card = document.createElement('div');
       card.className = 'card post-card';
@@ -7748,7 +7898,7 @@
           ${badgeOffline}
           ${badgeHtml}
           ${postStateBadges}
-          <div class="card-title">${escapeHtml(post.Name)} <span class="post-author-name post-author-name--inline">by ${safeAuthorName}</span></div>
+          <div class="card-title">${escapeHtml(post.Name)} <span class="post-author-name post-author-name--inline">by ${safeAuthorName}</span>${isPostOwner ? getMineBadgeHtml() : ''}</div>
           <div class="card-content">${linkify(displayData.content)}</div>
           ${renderLinkCard(displayData.link, post.Post_ID)}
         </div>
@@ -7970,8 +8120,9 @@
           </div>
         </header>
         <div class="view-modal-body">
+          ${renderViewModerationBar(post)}
           ${mediaHtml}
-          ${approvalBadge}
+          ${isTeacherMode && post.approval === 'Pending' ? '' : approvalBadge}
           <h2 class="display-font view-modal-title" id="viewModalTitle">${escapeHtml(post.Name)}</h2>
           <p class="view-modal-description">${linkify(displayData.content)}</p>
           ${renderPostDetailLink(displayData.link)}
@@ -8619,19 +8770,126 @@
     /**
      * 새 컬럼(주제)를 생성합니다. (중복 방지 로직 적용)
      */
+    /* [v1.7.9] 주제 여러 개 한 번에 만들기: 한 줄에 하나, 앞뒤 공백·빈 줄은 버리고, 같은 이름이 또 나오면 한 번만. */
+    const TOPIC_BATCH_MAX = 30;
+    const TOPIC_NAME_MAX_CHARS = 50;
+    const TOPIC_FILL_DEFAULT = 6;
+    let topicBatchInProgress = false;
+
+    function parseTopicNameLines(text) {
+      const names = [];
+      const repeated = [];
+      const tooLong = [];
+      const seen = new Set();
+      String(text || '').split(/\r?\n/).forEach((line, index) => {
+        const name = line.trim();
+        if (!name) return;
+        if (Array.from(name).length > TOPIC_NAME_MAX_CHARS) {
+          tooLong.push(index + 1);
+          return;
+        }
+        if (seen.has(name)) {
+          if (!repeated.includes(name)) repeated.push(name);
+          return;
+        }
+        seen.add(name);
+        names.push(name);
+      });
+      return { names, repeated, tooLong };
+    }
+
+    function clampTopicFillCount(value) {
+      const n = Math.floor(Number(value));
+      if (!Number.isFinite(n) || n < 1) return 1;
+      return Math.min(TOPIC_BATCH_MAX, n);
+    }
+
+    function buildGroupTopicNames(count) {
+      const n = clampTopicFillCount(count);
+      return Array.from({ length: n }, (_, i) => (i + 1) + '모둠');
+    }
+
+    function getTopicFillButtonLabel(count) {
+      const n = clampTopicFillCount(count);
+      return n === 1 ? '1모둠 채우기' : '1모둠~' + n + '모둠 채우기';
+    }
+
+    function updateTopicFillButtonLabel() {
+      const countEl = document.getElementById('topicFillCount');
+      const btn = document.getElementById('topicFillBtn');
+      if (!btn) return;
+      btn.textContent = getTopicFillButtonLabel(countEl ? countEl.value : TOPIC_FILL_DEFAULT);
+    }
+
+    /* 입력칸이 비었거나 이전에 채운 'N모둠' 줄만 있으면 바꿔 넣고, 직접 쓴 글이 있으면 그 아래에 이어 붙인다(바로 저장하지 않음). */
+    function mergeGroupTopicNames(currentText, count) {
+      const fill = buildGroupTopicNames(count);
+      const lines = String(currentText || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      if (lines.length === 0 || lines.every(line => /^\d+모둠$/.test(line))) return fill.join('\n');
+      const kept = lines.filter(line => !/^\d+모둠$/.test(line));
+      return kept.concat(fill).join('\n');
+    }
+
+    function fillTopicGroups() {
+      const input = document.getElementById('newTopicName');
+      const countEl = document.getElementById('topicFillCount');
+      if (!input) return;
+      const count = clampTopicFillCount(countEl ? countEl.value : TOPIC_FILL_DEFAULT);
+      if (countEl) countEl.value = String(count);
+      updateTopicFillButtonLabel();
+      input.value = mergeGroupTopicNames(input.value, count);
+      clearFieldError(input);
+      focusDialogElement(input);
+    }
+
+    function describeAddTopicsResult(addedCount, skippedNames) {
+      const skipped = Array.from(new Set(skippedNames || []));
+      const head = addedCount > 0 ? '주제 ' + addedCount + '개를 만들었어요.' : '새로 만든 주제가 없어요.';
+      if (skipped.length === 0) return head;
+      const shown = skipped.slice(0, 3).join(', ') + (skipped.length > 3 ? ' 외 ' + (skipped.length - 3) + '개' : '');
+      return head + ' 이미 있거나 겹친 이름 ' + skipped.length + '개(' + shown + ')는 건너뛰었어요.';
+    }
+
+    /**
+     * 새 컬럼(주제)를 생성합니다. (중복 방지 로직 적용)
+     * [v1.7.9] 여러 줄이면 addTopics 한 번으로 보낸다. 한 줄이면 예전처럼 addTopic.
+     */
     async function submitTopic() {
       if (!isTeacherMode) {
         alert('관리자(교사) 권한이 필요합니다.');
         return;
       }
-      const topicName = document.getElementById('newTopicName').value.trim();
+      if (topicBatchInProgress) return;
+      const parsed = parseTopicNameLines(document.getElementById('newTopicName').value);
+      if (parsed.tooLong.length > 0) {
+        reportFieldErrors([['newTopicName', '주제 이름은 ' + TOPIC_NAME_MAX_CHARS + '자까지예요. ' + parsed.tooLong.slice(0, 3).join(', ') + '번째 줄을 줄여 주세요.']]);
+        return;
+      }
+      const topicName = parsed.names[0] || '';
       if (!topicName) {
         reportFieldErrors([['newTopicName', '주제 이름을 입력하세요.']]);
         return;
       }
+      if (parsed.names.length > TOPIC_BATCH_MAX) {
+        reportFieldErrors([['newTopicName', '주제는 한 번에 ' + TOPIC_BATCH_MAX + '개까지 만들 수 있어요. (지금 ' + parsed.names.length + '개)']]);
+        return;
+      }
+      const boardTopicNames = new Set(allTopics
+        .filter(t => t.Board_ID === currentBoardId)
+        .map(t => String(t.Topic_Name).trim()));
+      if (parsed.names.length > 1) {
+        const fresh = parsed.names.filter(name => !boardTopicNames.has(name));
+        const existing = parsed.names.filter(name => boardTopicNames.has(name));
+        if (fresh.length === 0) {
+          reportFieldErrors([['newTopicName', '모두 이미 있는 주제 이름입니다. 다른 이름을 입력하세요.']]);
+          return;
+        }
+        await submitTopicBatch(fresh, existing.concat(parsed.repeated));
+        return;
+      }
       
       // 중복 주제 이름 검사 (무결성 확보)
-      const isDuplicate = allTopics.some(t => t.Board_ID === currentBoardId && String(t.Topic_Name).trim() === topicName);
+      const isDuplicate = boardTopicNames.has(topicName);
       if (isDuplicate) {
         reportFieldErrors([['newTopicName', '이미 있는 주제 이름입니다. 다른 이름을 입력하세요.']]);
         return;
@@ -8656,6 +8914,48 @@
         alert("오류: " + result.message);
         allTopics = allTopics.filter(t => t.Topic_Name !== topicName);
         renderBoard();
+      }
+    }
+
+    /* [v1.7.9] 여러 주제를 한 번에(addTopics). 창을 닫고 바로 그려 두었다가, 실패하면 되돌리고 입력한 줄을 다시 넣어 둔다. */
+    async function submitTopicBatch(names, skippedBefore) {
+      topicBatchInProgress = true;
+      const input = document.getElementById('newTopicName');
+      const typedText = input ? input.value : '';
+      const actionBoardId = currentBoardId;
+      const actionVisit = captureBoardVisit();
+      closeModal('topicModal');
+      if (input) input.value = '';
+      const baseTime = Date.now();
+      const optimistic = names.map((name, i) => ({
+        Board_ID: actionBoardId,
+        Topic_Name: name,
+        Timestamp: new Date(baseTime + i).toISOString()
+      }));
+      allTopics.push(...optimistic);
+      renderBoard();
+
+      let result;
+      try {
+        result = await sendGASRequest({ action: 'addTopics', topicNames: names, boardId: actionBoardId });
+      } finally {
+        topicBatchInProgress = false;
+      }
+      if (!result || !result.success) {
+        allTopics = allTopics.filter(t => !optimistic.includes(t));
+        if (input && !input.value) input.value = typedText;
+        if (isSameBoardVisit(actionVisit)) {
+          renderBoard();
+          showToastNotification('주제를 만들지 못했어요. ' + ((result && result.message) || '잠시 뒤 다시 시도해 주세요.'), 'error');
+        }
+        return;
+      }
+      const serverSkipped = Array.isArray(result.skipped) ? result.skipped.map(item => item && item.name).filter(Boolean) : [];
+      const addedCount = Array.isArray(result.added) ? result.added.length : names.length - serverSkipped.length;
+      const skippedAll = (skippedBefore || []).concat(serverSkipped);
+      if (isSameBoardVisit(actionVisit)) {
+        showToastNotification(describeAddTopicsResult(addedCount, skippedAll), skippedAll.length > 0 ? 'warning' : 'success');
+        syncState();
       }
     }
 
@@ -9144,6 +9444,9 @@
 
     function openTopicModal() {
       document.getElementById('topicModal').style.display = 'flex';
+      /* [v1.7.9] 열자마자 입력칸에 초점(터치 기기에서도). 모둠 채우기 버튼 글자는 지금 숫자에 맞춘다. */
+      updateTopicFillButtonLabel();
+      focusDialogElement(document.getElementById('newTopicName'));
     }
 
     function openBoardModal() {

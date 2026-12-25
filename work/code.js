@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.7.8";
+const APP_VERSION = "1.7.9";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -108,6 +108,8 @@ const LINK_PREVIEW_RL_6H_MAX = 200;
 const LINK_PREVIEW_RL_6H_WINDOW_SEC = SESSION_TTL_SEC; // 6시간(21600초)
 // [2026-11-27] M6 수업 운영 편의(일괄 등록·보드 복제·포트폴리오 PDF·CSV) 상수
 const BULK_REGISTER_MAX_LINES = 100;
+// [v1.7.9] 주제 여러 개 한 번에 만들기(addTopics) 한 번에 보낼 수 있는 최대 개수
+const ADD_TOPICS_MAX = 30;
 const CLONE_BOARD_MAX_POSTS = 100;
 const CLONE_BOARD_MAX_FILES = 30;
 const PORTFOLIO_MAX_IMAGES = 30;
@@ -4536,6 +4538,8 @@ function runBestEffortCacheSteps_(label, steps) {
  */
 const ACTION_HANDLERS_ = {
     addTopic: handleAddTopic_,
+    // [v1.7.9] 주제 여러 개 한 번에 만들기(교사 전용)
+    addTopics: handleAddTopics_,
     deleteTopic: handleDeleteTopic_,
     editTopic: handleEditTopic_,
     addComment: handleAddComment_,
@@ -5215,6 +5219,135 @@ function handleAddTopic_(data) {
     }
 
     return JSONResponse_({ success: true, message: "주제가 추가되었습니다." });
+}
+
+/**
+ * [v1.7.9] 주제 여러 개를 한 번에 만든다(관리자 전용, addTopics).
+ * 입력: { boardId, topicNames: string[] } — 앞뒤 공백·빈 칸은 버리고, 남은 이름은 1~ADD_TOPICS_MAX개.
+ * 요청 안에서 겹치는 이름과 이미 있는 주제 이름은 건너뛰고 skipped에 이유와 함께 돌려준다.
+ * 받은 순서대로 시트 끝에 이어 붙인다(한 번의 잠금·한 번의 쓰기).
+ * 응답: { success, added: string[], skipped: [{ name, reason: "DUPLICATE"|"EXISTS" }], message }
+ */
+function cleanAddTopicsInput_(rawNames) {
+    if (!Array.isArray(rawNames)) {
+        return { error: { success: false, code: "INVALID_INPUT", message: "주제 이름 목록 형식이 올바르지 않습니다." } };
+    }
+    if (rawNames.length > ADD_TOPICS_MAX * 4) {
+        return { error: { success: false, code: "INVALID_INPUT", message: "주제는 한 번에 " + ADD_TOPICS_MAX + "개까지 만들 수 있어요." } };
+    }
+    const names = [];
+    for (let i = 0; i < rawNames.length; i++) {
+        const raw = rawNames[i];
+        if (raw === undefined || raw === null) continue;
+        if (typeof raw !== "string") {
+            return { error: { success: false, code: "INVALID_INPUT", message: "주제 이름 형식이 올바르지 않습니다." } };
+        }
+        const clean = normalizeSheetText_(raw);
+        if (!clean) continue;
+        if (Array.from(clean).length > 50) {
+            return { error: { success: false, code: "INVALID_INPUT", message: "주제 이름은 50자 이하로 입력해 주세요. (" + Array.from(clean).slice(0, 10).join("") + "…)" } };
+        }
+        names.push(clean);
+    }
+    if (names.length === 0) {
+        return { error: { success: false, code: "INVALID_INPUT", message: "주제 이름을 입력해 주세요." } };
+    }
+    if (names.length > ADD_TOPICS_MAX) {
+        return { error: { success: false, code: "INVALID_INPUT", message: "주제는 한 번에 " + ADD_TOPICS_MAX + "개까지 만들 수 있어요." } };
+    }
+    return { names: names };
+}
+
+function handleAddTopics_(data) {
+    const auth = requireAdmin_(data.session);
+    if (!auth.ok) {
+        return JSONResponse_(auth.error);
+    }
+
+    const targetBoardId = String((data && data.boardId) || "").trim();
+    if (!targetBoardId) {
+        return JSONResponse_({ success: false, code: "INVALID_INPUT", message: "프로젝트와 주제 이름을 입력해 주세요." });
+    }
+    const cleaned = cleanAddTopicsInput_(data && data.topicNames);
+    if (cleaned.error) {
+        return JSONResponse_(cleaned.error);
+    }
+
+    const added = [];
+    const skipped = [];
+    const lockRes = withScriptLock_(function () {
+        const bSheet = getSheet_("Boards");
+        if (findActiveRowIndex_(bSheet, "Board_ID", targetBoardId) === -1) {
+            return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
+        }
+
+        const sheet = getSheet_("Topics");
+        const headers = ensureSoftDeleteColumns_(sheet);
+        const values = sheet.getDataRange().getValues();
+        const bIdx = headers.indexOf("Board_ID");
+        const tIdx = headers.indexOf("Topic_Name");
+        const sIdx = headers.indexOf("Status");
+
+        const existing = new Set();
+        for (let i = 1; i < values.length; i++) {
+            if (sIdx !== -1 && isRowDeleted_(values[i][sIdx])) continue;
+            if (String(values[i][bIdx]).trim() === targetBoardId) {
+                existing.add(normalizeSheetText_(values[i][tIdx]));
+            }
+        }
+
+        const seen = new Set();
+        const baseTime = Date.now();
+        const rowsToAppend = [];
+        cleaned.names.forEach(function (name) {
+            if (seen.has(name)) {
+                skipped.push({ name: name, reason: "DUPLICATE" });
+                return;
+            }
+            seen.add(name);
+            if (existing.has(name)) {
+                skipped.push({ name: name, reason: "EXISTS" });
+                return;
+            }
+            const rowDataObj = {
+                "Board_ID": targetBoardId,
+                "Topic_Name": "'" + name,
+                "Timestamp": new Date(baseTime + rowsToAppend.length).toISOString(),
+                "Status": "Active",
+                "Deleted_At": "",
+                "Deleted_By": "",
+                "Delete_Op_ID": "",
+                "Deleted_Root": ""
+            };
+            rowsToAppend.push(headers.map(function (h) {
+                return rowDataObj[h] !== undefined ? rowDataObj[h] : "";
+            }));
+            added.push(name);
+        });
+
+        if (rowsToAppend.length > 0) {
+            const startRow = sheet.getLastRow() + 1;
+            sheet.getRange(startRow, 1, rowsToAppend.length, headers.length).setValues(rowsToAppend);
+            SpreadsheetApp.flush();
+            invalidateTopicsMetaCache_();
+            clearCache_({ skipFlush: true, boardId: targetBoardId, lobbyCounts: true });
+            bumpBoardVersion_(targetBoardId);
+        }
+        return null;
+    });
+
+    if (lockRes) {
+        return lockRes;
+    }
+
+    return JSONResponse_({
+        success: true,
+        added: added,
+        skipped: skipped,
+        message: added.length > 0
+            ? "주제 " + added.length + "개를 추가했습니다."
+            : "새로 추가할 주제가 없습니다."
+    });
 }
 
 function handleDeleteTopic_(data) {

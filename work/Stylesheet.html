@@ -5151,6 +5151,63 @@
       line-height: 1.55;
     }
 
+    /* [v1.7.9] 주제 여러 개 한 번에 만들기 */
+    .modal-content .input-label.input-label--first.topic-names-label {
+      margin: var(--space-4) 0 var(--space-2);
+    }
+
+    .modal-content textarea.topic-names-input {
+      height: auto;
+      min-height: 172px;
+      resize: vertical;
+      line-height: 1.55;
+    }
+
+    .topic-names-hint {
+      margin: var(--space-2) 0 0;
+      color: var(--on-surface-variant);
+      font-size: var(--text-xs);
+      line-height: 1.5;
+    }
+
+    .topic-fill-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2);
+      margin-top: var(--space-3);
+    }
+
+    .topic-fill-label {
+      color: var(--on-surface-variant);
+      font-size: var(--text-sm);
+      font-weight: 700;
+    }
+
+    .modal-content input.topic-fill-count {
+      width: 4.5em;
+      min-height: 44px;
+      padding: 0 var(--space-2);
+      border: 0;
+      border-radius: 10px;
+      background: var(--surface-container-lowest);
+      color: var(--on-surface);
+      box-shadow: inset 0 0 0 1px var(--field-border);
+      font-family: var(--font-sans);
+      font-size: var(--text-md);
+      text-align: center;
+      box-sizing: border-box;
+    }
+
+    .modal-content input.topic-fill-count:focus {
+      outline: none;
+      box-shadow: var(--ring-focus-input);
+    }
+
+    .topic-fill-btn {
+      flex: 0 1 auto;
+    }
+
     .bulk-register-note,
     .clone-board-source-name {
       margin: 10px 0 0;
@@ -10927,6 +10984,130 @@
       #postModal[style*="display: flex"] > .modal-content,
       #editModal[style*="display: flex"] > .modal-content {
         animation: none;
+      }
+    }
+    /* ===== v1.7.9 UX-8 상세 창 승인·반려 줄 ===== */
+    .view-moderation-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2) var(--space-3);
+      padding: var(--space-2) var(--space-3);
+      border-radius: 12px;
+      background: var(--tertiary-container);
+      color: var(--on-tertiary-fixed-variant);
+    }
+
+    .view-moderation-position {
+      font-size: var(--text-sm);
+      font-weight: 700;
+    }
+
+    .view-moderation-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+    }
+
+    /* ===== v1.7.9 UX-13 내 글 배지·머리글 [내 글] 칩 (휴대폰 블록에 UX-8 상세 창 승인 줄도 함께) ===== */
+    .post-mine-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      margin-left: 6px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--primary-fixed);
+      color: var(--on-primary-fixed-variant);
+      font-size: var(--text-2xs);
+      font-weight: 700;
+      line-height: 1.35;
+      white-space: nowrap;
+      vertical-align: 0.1em;
+    }
+
+    .post-mine-badge svg {
+      flex: 0 0 auto;
+    }
+
+    .board-mine-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-1);
+      min-height: 44px;
+      height: 44px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 9999px;
+      background: var(--surface-container-lowest);
+      color: var(--on-surface);
+      box-shadow: inset 0 0 0 2px var(--border-strong);
+      font: inherit;
+      font-size: var(--text-sm);
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .board-mine-chip[hidden] {
+      display: none;
+    }
+
+    .board-mine-chip svg {
+      width: 18px;
+      height: 18px;
+      flex: 0 0 auto;
+    }
+
+    .board-mine-chip:hover {
+      background: var(--surface-container-low);
+    }
+
+    .board-mine-chip[aria-pressed="true"] {
+      background: var(--primary);
+      color: var(--on-primary);
+      box-shadow: inset 0 0 0 2px var(--primary);
+    }
+
+    .board-mine-chip:focus-visible {
+      outline: none;
+      box-shadow: var(--ring-focus-primary);
+    }
+
+    @media (max-width: 680px) {
+      .header-controls .board-mine-chip {
+        min-height: 38px;
+        height: 38px;
+        width: 38px;
+        min-width: 38px;
+        padding: 0;
+      }
+
+      .board-mine-chip .board-mine-chip-label {
+        display: none;
+      }
+
+      /* 교사 머리글에 승인 대기 배지까지 있으면 한 줄에 다 들어가지 않아 칩을 접는다('내 글만'은 검색 패널에 그대로). */
+      .header-controls:has(> #pendingApprovalBadge:not([hidden])) > .board-mine-chip {
+        display: none;
+      }
+
+      .view-moderation-actions {
+        flex: 1 1 100%;
+      }
+
+      .view-moderation-actions > button {
+        flex: 1 1 0;
+      }
+    }
+
+    @media (max-width: 374px) {
+      .header-controls .board-mine-chip {
+        width: 34px;
+        min-width: 34px;
       }
     }
   </style>
