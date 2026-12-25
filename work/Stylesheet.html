@@ -4085,16 +4085,21 @@
     }
 
     /* 서버 저장 중: 실제 진행률을 모르므로 고리가 돌기만 한다 */
+    /* [v1.7.5] 고리는 기본이 -90도라 시작점을 맞춰야 한 바퀴마다 90도 튀지 않는다.
+       사진을 보내는 동안 화면 일이 많아도 돌도록 합성 레이어에 올린다. */
     .mini-progress-svg.is-indeterminate {
       animation: mini-progress-spin 1s linear infinite;
+      will-change: transform;
     }
 
     .mini-progress-svg.is-indeterminate .mini-progress-bar {
       stroke-dashoffset: 60 !important;
+      transition: none;
     }
 
     @keyframes mini-progress-spin {
-      to { transform: rotate(360deg); }
+      from { transform: rotate(-90deg); }
+      to { transform: rotate(270deg); }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -10488,8 +10493,9 @@
       padding-bottom: 96px !important;
     }
 
+    /* [v1.7.6] 마지막 카드와 [작품 추가하기] 사이(목록 아래 여백 + 버튼 위 4px)를 76px에서 절반인 38px로 */
     body.has-post-fab #boardContainer .board.kanban .sortable-list {
-      padding-bottom: 72px;
+      padding-bottom: 34px;
     }
 
     .empty-state__action {
