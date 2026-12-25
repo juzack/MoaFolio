@@ -2355,6 +2355,14 @@
     /* ========================================================================= */
     /* [반응형 스크롤 완벽 적용 1] 오버레이 자체를 스크롤 컨테이너로 변경 */
     /* ========================================================================= */
+    /* [v1.8.4] 창이 열려 있는 동안 뒤 화면(로비·보드)이 함께 스크롤되지 않게 한다.
+       창 안 스크롤이 끝에 닿아도 바깥으로 넘기지 않고, 페이지 자체 스크롤을 잠근다(스크롤 막대 자리는 남겨 화면이 흔들리지 않게). */
+    html:has(.modal-overlay[style*="display: flex"]),
+    html:has(.modal-overlay[style*="display: block"]) {
+      overflow: hidden;
+      scrollbar-gutter: stable;
+    }
+
     .modal-overlay {
       display: none;
       position: fixed;
@@ -2369,6 +2377,7 @@
       /* 화면이 작을 때 위쪽이 잘리는 현상 방지 */
       justify-content: center;
       overflow-y: auto;
+      overscroll-behavior: contain;
       padding: 2rem 1rem;
       box-sizing: border-box;
     }
@@ -2619,6 +2628,12 @@
 
     .cancel-btn {
       transition: 0.2s;
+    }
+
+    /* [v1.8.4] 창 아래 버튼 줄에서는 주 버튼의 옛 위 여백(10px) 때문에 줄이 높아져 [취소]만 늘어나던 것을 없앤다. */
+    .modal-actions > .submit-btn,
+    .modal-actions > .cancel-btn {
+      margin-top: 0;
     }
 
     .view-modal-content {
@@ -8402,12 +8417,13 @@
       overflow-wrap: break-word;
     }
 
-    /* [Q1-05] 긴 창을 스크롤해도 닫기(×) 버튼이 창 오른쪽 위에 붙어 따라온다 */
+    /* [Q1-05 → v1.8.6] 닫기(×)는 창 오른쪽 위에 붙어 창과 함께 스크롤된다(화면 위에 떠서 따라오지 않음, 사용자 결정).
+       긴 창은 위로 올리거나 Esc·창 바깥 누르기로 닫는다. */
     .modal-content > .modal-close {
-      position: sticky;
-      top: 8px;
-      align-self: flex-end;
-      margin: -24px -24px -20px 0;
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      margin: 0;
       z-index: var(--z-raised-5);
       background: var(--surface-container-lowest);
       box-shadow: 0 0 0 1px var(--outline-variant);
@@ -9671,7 +9687,8 @@
       }
 
       .modal-content > .modal-close {
-        margin: -16px -10px -24px 0;
+        top: 10px;
+        right: 10px;
       }
 
       .lobby-brand-text {
@@ -10189,6 +10206,20 @@
     #joinQrCodeImage {
       width: 180px;
       height: 180px;
+    }
+
+    /* [v1.8.5] 참여 링크를 만드는 동안: 도는 표시와 안내를 세로로 */
+    #joinQrLoading {
+      flex-direction: column;
+      gap: var(--space-2);
+      text-align: center;
+    }
+
+    .upload-spinner.share-join-spinner {
+      width: 28px;
+      height: 28px;
+      border-width: 3px;
+      color: var(--primary);
     }
 
     #qrLoading,
@@ -11109,5 +11140,183 @@
         width: 34px;
         min-width: 34px;
       }
+    }
+
+    /* ===== v1.8.0 작은 사용성 4가지 (UX-1, UX-5, UX-9, UX-18) ===== */
+
+    /* [UX-1·UX-18] 토스트 안 버튼([로비로], [다시 로그인]). 누르는 영역 44px, 버튼이 있으면 토스트 위아래 여백을 줄인다 */
+    .app-toast-notice.has-action {
+      padding-top: 8px;
+      padding-bottom: 8px;
+    }
+
+    .app-toast-notice .toast-action-btn {
+      flex: 0 0 auto;
+      min-height: 44px;
+      margin-left: var(--space-1);
+      padding: 0 14px;
+      border: 1px solid currentColor;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--toast-text);
+      font: inherit;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .app-toast-notice .toast-action-btn:hover,
+    .app-toast-notice .toast-action-btn:focus-visible {
+      background: var(--toast-text);
+      color: var(--toast-bg);
+    }
+
+    /* [UX-5] 로비에서 연 공유 창: 어느 프로젝트인지 이름 한 줄 */
+    #shareModal .share-modal-board-name {
+      margin: 0 0 4px;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--primary);
+    }
+
+    /* [UX-9] 참여자 권한 창: 학생 비밀번호 안내 + [학생 관리 열기] */
+    .permission-password-hint {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+    }
+
+    .permission-password-hint-text {
+      flex: 1 1 200px;
+    }
+
+    .permission-password-hint .permission-student-manage-btn {
+      flex: 0 0 auto;
+      min-height: 44px;
+    }
+
+    /* [v1.8.2 UX-4] 공유 창 안 [학생용 참여 링크 따로 만들기] 스위치(교사만) */
+    #shareModal .share-join-toggle {
+      width: 100%;
+      margin-top: 12px;
+    }
+
+    #shareModal .share-join-switch {
+      width: 100%;
+      border-radius: var(--radius-control);
+      text-align: left;
+    }
+
+    #shareModal .share-join-switch-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    #shareModal .share-join-switch-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--on-surface);
+    }
+
+    #shareModal .share-join-switch-desc {
+      font-size: 0.78rem;
+      font-weight: 400;
+      line-height: 1.4;
+      color: var(--on-surface-variant);
+    }
+
+    /* [v1.8.2 UX-3] 새 프로젝트 창: 빈 프로젝트 / 기존 프로젝트 복제 두 갈래 */
+    .board-create-modes {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2);
+      margin-bottom: var(--space-3);
+    }
+
+    .board-create-mode {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 6px 10px;
+      border: 1.5px solid var(--border-divider-strong);
+      border-radius: var(--radius-control);
+      font-family: var(--font-sans);
+      font-size: 0.88rem;
+      font-weight: 700;
+      line-height: 1.2;
+      text-align: center;
+    }
+
+    .board-create-mode[aria-pressed="true"] {
+      border-color: var(--seg-active-bg);
+    }
+
+    .board-create-mode:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+
+    .board-create-note {
+      margin: 0 0 var(--space-2);
+      font-size: 0.82rem;
+      color: var(--on-surface-variant);
+    }
+
+    .board-clone-source-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: min(50vh, 320px);
+      overflow-y: auto;
+      padding: 2px;
+    }
+
+    .board-clone-source-item {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 12px;
+      border: 1.5px solid var(--border-divider-strong);
+      border-radius: var(--radius-control);
+      background: var(--surface-container-lowest);
+      color: var(--on-surface);
+      font-family: var(--font-sans);
+      font-size: 0.9rem;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .board-clone-source-item:hover,
+    .board-clone-source-item:focus-visible {
+      border-color: var(--primary);
+      background: var(--surface-container-low);
+    }
+
+    .board-clone-source-name {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .board-clone-source-tag {
+      flex: 0 0 auto;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      background: var(--surface-container-highest);
+      color: var(--on-surface-variant);
+      font-size: 0.72rem;
+      font-weight: 700;
     }
   </style>

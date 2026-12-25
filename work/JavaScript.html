@@ -1972,6 +1972,9 @@
       };
       
       setupEnter('newBoardName', submitBoard);
+      /* [v1.8.2 UX-4] 공유 창의 참여 링크 스위치 */
+      const shareJoinSwitchEl = document.getElementById('shareJoinSwitch');
+      if (shareJoinSwitchEl) shareJoinSwitchEl.addEventListener('change', onShareJoinSwitchChange);
       setupEnter('newBoardPassword', submitBoard);
       /* [v1.7.9] 주제 이름 칸은 여러 줄: Enter는 줄바꿈, Ctrl(⌘)+Enter로 만들기 */
       const topicNamesInput = document.getElementById('newTopicName');
@@ -2115,6 +2118,12 @@
               case 'change-view': changeView(control.dataset.view); break;
               case 'change-sort': changeSortOrder(control.dataset.sort); break;
               case 'open-share': openShareModal(); break;
+              case 'open-board-share': {
+                /* [v1.8.0 UX-5] 로비 카드 메뉴: 보드에 들어가지 않고 그 프로젝트의 공유 창을 연다. 닫으면 카드 메뉴 단추로 초점을 돌린다. */
+                const cardMenuTrigger = control.closest('.lobby-board-actions')?.querySelector('.lobby-card-menu-trigger') || null;
+                openShareModal(control.dataset.boardId || '', cardMenuTrigger);
+                break;
+              }
               case 'toggle-view-prefs':
                 setViewPrefsOpen(document.getElementById('viewPrefsPopover')?.hidden === true, control);
                 break;
@@ -2211,6 +2220,10 @@
               case 'purge-trash-item': purgeTrash(control.dataset.opId); break;
               case 'empty-trash': emptyTrash(); break;
               case 'open-board-modal': openBoardModal(); break;
+              case 'set-board-create-mode':
+                setBoardCreateMode(control.dataset.mode);
+                break;
+              case 'pick-clone-source': pickCloneSourceFromBoardModal(control.dataset.boardId || ''); break;
               case 'open-board':
                 event.stopPropagation();
                 enterBoard(control.dataset.boardId || '', control.dataset.boardName || '');
@@ -2559,7 +2572,9 @@
     /**
      * 비차단형(non-blocking) 토스트 메시지를 화면 중앙 하단에 출력합니다.
      */
-    function showToastNotification(message, type = "info") {
+    function showToastNotification(message, type = "info", options) {
+      const toastOptions = options || {};
+      const hasAction = Boolean(toastOptions.actionLabel && typeof toastOptions.onAction === 'function');
       const existingToast = document.getElementById('appToastNotice');
       if (existingToast) existingToast.remove();
       
@@ -2587,6 +2602,25 @@
       const messageElement = document.createElement('span');
       messageElement.textContent = message;
       toastEl.append(iconElement, messageElement);
+      /* [v1.8.0] 토스트에 버튼 하나(예: [로비로], [다시 로그인])를 붙일 수 있다. 누르면 토스트를 닫고 동작한다. */
+      const hideToast = () => {
+        if (!toastEl.isConnected) return;
+        toastEl.style.opacity = "0";
+        toastEl.style.transform = "translateX(-50%) translateY(20px)";
+        setTimeout(() => toastEl.remove(), 300);
+      };
+      if (hasAction) {
+        toastEl.classList.add('has-action');
+        const actionBtn = document.createElement('button');
+        actionBtn.type = 'button';
+        actionBtn.className = 'toast-action-btn';
+        actionBtn.textContent = String(toastOptions.actionLabel);
+        actionBtn.addEventListener('click', () => {
+          hideToast();
+          toastOptions.onAction();
+        });
+        toastEl.appendChild(actionBtn);
+      }
       document.body.appendChild(toastEl);
       
       // Force reflow and animate
@@ -2594,11 +2628,7 @@
       toastEl.style.opacity = "1";
       toastEl.style.transform = "translateX(-50%) translateY(0)";
       
-      setTimeout(() => {
-        toastEl.style.opacity = "0";
-        toastEl.style.transform = "translateX(-50%) translateY(20px)";
-        setTimeout(() => toastEl.remove(), 300);
-      }, 3000);
+      setTimeout(hideToast, hasAction ? 6000 : 3000);
     }
 
     /**
@@ -6120,6 +6150,9 @@
               aria-expanded="false" aria-controls="${menuId}">${moreIcon}</button>
             <div id="${menuId}" class="lobby-card-menu" role="menu" hidden>
               <button type="button" role="menuitem" class="lobby-card-menu-item has-icon"
+                data-action="open-board-share"><span class="post-card-menu-icon">${renderIcon('share', { size: 16 })}</span><span>공유·QR</span></button>
+              <div class="post-card-menu-divider" aria-hidden="true"></div>
+              <button type="button" role="menuitem" class="lobby-card-menu-item has-icon"
                 data-action="open-clone-board"><span class="post-card-menu-icon">${renderIcon('copy', { size: 16 })}</span><span>복제</span></button>
               <button type="button" role="menuitem" class="lobby-card-menu-item has-icon"
                 data-action="edit-board"><span class="post-card-menu-icon">${renderIcon('edit', { size: 16 })}</span><span>편집</span></button>
@@ -9449,8 +9482,90 @@
       focusDialogElement(document.getElementById('newTopicName'));
     }
 
+    /* [v1.8.2 UX-3] 새 프로젝트 창: [빈 프로젝트](기본)/[기존 프로젝트 복제] 두 갈래.
+       복제를 고르면 로비에 보이는 프로젝트(교사에게는 숨긴 것 포함) 목록에서 하나를 골라 기존 복제 창(cloneBoardModal)으로 넘긴다. */
+    let boardModalOpener = null;
+
+    function getCloneSourceBoards() {
+      const boards = (typeof allBoards !== 'undefined' && Array.isArray(allBoards)) ? allBoards : [];
+      const usable = boards.filter(b => b && b.Board_ID && !b.isPending);
+      if (typeof filterAndSortLobbyBoards !== 'function') return usable;
+      return filterAndSortLobbyBoards(usable, {
+        isTeacherMode: true,
+        searchTerm: '',
+        sort: (typeof lobbySort !== 'undefined') ? lobbySort : 'recent'
+      });
+    }
+
+    function renderCloneSourceList(boards) {
+      const list = document.getElementById('boardCloneSourceList');
+      if (!list) return;
+      list.replaceChildren();
+      boards.forEach(board => {
+        const item = document.createElement('div');
+        item.setAttribute('role', 'listitem');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'board-clone-source-item';
+        button.dataset.action = 'pick-clone-source';
+        button.dataset.boardId = String(board.Board_ID);
+        const nameEl = document.createElement('span');
+        nameEl.className = 'board-clone-source-name';
+        nameEl.textContent = getCleanBoardName(board);
+        button.appendChild(nameEl);
+        if (String(board.Is_Visible).toUpperCase() === 'FALSE') {
+          const hiddenTag = document.createElement('span');
+          hiddenTag.className = 'board-clone-source-tag';
+          hiddenTag.textContent = '숨김';
+          button.appendChild(hiddenTag);
+        }
+        item.appendChild(button);
+        list.appendChild(item);
+      });
+    }
+
+    function setBoardCreateMode(mode) {
+      const cloneBtn = document.getElementById('boardCreateModeClone');
+      const blankBtn = document.getElementById('boardCreateModeBlank');
+      const blankPane = document.getElementById('boardCreateBlankPane');
+      const clonePane = document.getElementById('boardCreateClonePane');
+      const isClone = mode === 'clone' && Boolean(cloneBtn) && !cloneBtn.disabled;
+      if (blankBtn) blankBtn.setAttribute('aria-pressed', isClone ? 'false' : 'true');
+      if (cloneBtn) cloneBtn.setAttribute('aria-pressed', isClone ? 'true' : 'false');
+      if (blankPane) blankPane.hidden = isClone;
+      if (clonePane) clonePane.hidden = !isClone;
+      if (isClone) renderCloneSourceList(getCloneSourceBoards());
+    }
+
     function openBoardModal() {
+      const active = document.activeElement;
+      boardModalOpener = (active && active !== document.body) ? active : null;
+      const hasSources = getCloneSourceBoards().length > 0;
+      const cloneBtn = document.getElementById('boardCreateModeClone');
+      const emptyNote = document.getElementById('boardCreateCloneEmptyNote');
+      if (cloneBtn) {
+        cloneBtn.disabled = !hasSources;
+        if (hasSources) cloneBtn.removeAttribute('aria-describedby');
+        else cloneBtn.setAttribute('aria-describedby', 'boardCreateCloneEmptyNote');
+      }
+      if (emptyNote) emptyNote.hidden = hasSources;
+      setBoardCreateMode('blank');
       document.getElementById('boardModal').style.display = 'flex';
+    }
+
+    function pickCloneSourceFromBoardModal(boardId) {
+      const board = (Array.isArray(allBoards) ? allBoards : []).find(b => String(b.Board_ID) === String(boardId));
+      if (!board || board.isPending) return;
+      closeModal('boardModal');
+      setBoardCreateMode('blank');
+      /* 복제 창을 닫으면 새 프로젝트 창을 연 단추(새 프로젝트 칸 등)로 초점이 돌아가게, 그 단추를 먼저 초점에 둔다. */
+      const tile = document.getElementById('lobbyNewCanvasTile');
+      const back = (boardModalOpener && document.contains(boardModalOpener) && isDialogElementUsable(boardModalOpener))
+        ? boardModalOpener
+        : tile;
+      boardModalOpener = null;
+      if (back) focusDialogElement(back);
+      openCloneBoardModal(board.Board_ID, board.Board_Name || '');
     }
 
     // [접근성] 상세 창/공유 창을 연 요소를 기억해 닫을 때 그곳으로 초점을 돌려준다.
@@ -9468,6 +9583,7 @@
       }
       if (modalId === 'shareModal') {
         shareModalRequestSeq++;
+        if (modal.dataset) delete modal.dataset.boardId;
         if (typeof closeQrZoom === 'function') closeQrZoom();
         clearShareModalJoinState();
         if (shareModalReturnFocus) {
@@ -10023,6 +10139,16 @@
         delete newBoard.isPending;
         renderLobby();
         syncState();
+        /* [v1.8.0 UX-1] 만든 프로젝트로 바로 들어간다. 저장하는 동안 다른 프로젝트에 들어갔거나 교사 모드가 풀렸거나 다른 창을 열어 두었으면 그대로 둔다. */
+        const otherModalOpen = Array.from(document.querySelectorAll('.modal-overlay'))
+          .some(el => el.style && (el.style.display === 'flex' || el.style.display === 'block'));
+        if (currentBoardId === null && isTeacherMode && !otherModalOpen) {
+          enterBoard(newBoard.Board_ID, newBoard.Board_Name);
+          showToastNotification('프로젝트를 만들었어요.', 'success', {
+            actionLabel: '로비로',
+            onAction: () => { if (currentBoardId === newBoard.Board_ID) goToLobby(); }
+          });
+        }
       }
     }
 
@@ -13356,7 +13482,8 @@ var qrcode = function() {
     function openQrZoom(kind) {
       const shareModal = document.getElementById('shareModal');
       const overlay = document.getElementById('qrZoomOverlay');
-      if (!overlay || !shareModal || shareModal.style.display !== 'flex' || !currentBoardId) return;
+      const shareBoardId = String((shareModal && shareModal.dataset && shareModal.dataset.boardId) || currentBoardId || '');
+      if (!overlay || !shareModal || shareModal.style.display !== 'flex' || !shareBoardId) return;
       const isJoin = kind === 'join';
       const inputEl = document.getElementById(isJoin ? 'joinShareUrlInput' : 'shareUrlInput');
       const url = inputEl ? String(inputEl.value || '').trim() : '';
@@ -13370,7 +13497,7 @@ var qrcode = function() {
 
       bindQrZoomEvents();
       const seq = ++qrZoomSeq;
-      qrZoomBoardId = String(currentBoardId);
+      qrZoomBoardId = shareBoardId;
       qrZoomRatio = QR_ZOOM_DEFAULT_RATIO;
       qrZoomReturnFocus = document.getElementById(isJoin ? 'joinQrZoomBtn' : 'viewQrZoomBtn');
 
@@ -13491,18 +13618,21 @@ var qrcode = function() {
         joinQrLoading.textContent = '';
         joinQrLoading.style.display = 'none';
       }
+      setShareJoinPendingView(false);
       if (rotateBtn) rotateBtn.disabled = false;
     }
 
     function rotateJoinKeyAction() {
-      if (!isTeacherMode || !currentBoardId) return;
-      const reqBoardId = currentBoardId;
-      const reqSeq = shareModalRequestSeq;
       const shareModal = document.getElementById('shareModal');
+      /* [v1.8.0 UX-5] 공유 창이 연 프로젝트(로비에서 연 경우 포함)를 기준으로 한다. */
+      const shareBoardIdNow = () => String((shareModal && shareModal.dataset && shareModal.dataset.boardId) || currentBoardId || '');
+      const reqBoardId = shareBoardIdNow();
+      if (!isTeacherMode || !reqBoardId) return;
+      const reqSeq = shareModalRequestSeq;
       const isCurrentRotate = () => (
         isTeacherMode
         && reqSeq === shareModalRequestSeq
-        && currentBoardId === reqBoardId
+        && shareBoardIdNow() === reqBoardId
         && shareModal
         && shareModal.style.display === 'flex'
       );
@@ -13535,12 +13665,201 @@ var qrcode = function() {
       );
     }
 
-    async function openShareModal() {
-      if (!currentBoardId) return;
-      const reqBoardId = currentBoardId;
+    /* [v1.8.2 UX-4] 공유 창 안 [학생용 참여 링크 따로 만들기] 스위치.
+       프로젝트 설정 창과 같은 서버 action(updateBoardPolicy)에 requireJoinKey 하나만 보내 다른 정책 값은 건드리지 않는다.
+       켤 때만 확인 창, 끌 때는 바로 저장하고 알림. 저장 중에는 스위치를 막고, 실패하면 되돌린다. */
+    let shareJoinSaveBoardId = '';
+
+    function boardRequiresJoinKey(board) {
+      return Boolean(board && (board.requireJoinKey || (board.policy && board.policy.requireJoinKey)));
+    }
+
+    function getShareModalBoardId() {
+      const shareModal = document.getElementById('shareModal');
+      return String((shareModal && shareModal.dataset && shareModal.dataset.boardId) || currentBoardId || '');
+    }
+
+    function isShareModalShowingBoard(boardId) {
+      const shareModal = document.getElementById('shareModal');
+      return Boolean(boardId && shareModal && shareModal.style.display === 'flex' && getShareModalBoardId() === String(boardId));
+    }
+
+    function syncShareJoinSwitch(boardId, isOn) {
+      const sw = document.getElementById('shareJoinSwitch');
+      if (!sw) return;
+      const busy = Boolean(boardId) && shareJoinSaveBoardId === String(boardId);
+      sw.checked = Boolean(isOn);
+      sw.setAttribute('aria-checked', isOn ? 'true' : 'false');
+      sw.disabled = busy;
+      if (busy) sw.setAttribute('aria-busy', 'true');
+      else sw.removeAttribute('aria-busy');
+    }
+
+    /* [v1.8.5] 참여 링크를 켜면 서버 저장을 기다리지 않고 참여 링크 칸을 먼저 띄워 '만드는 중'을 보여 준다.
+       저장·링크 받기가 끝나면 applyShareJoinLayout이 QR과 주소를 채우고, 실패하면 한 칸으로 되돌린다. */
+    const SHARE_JOIN_PENDING_TEXT = '참여 링크를 만드는 중이에요…';
+
+    function setShareJoinPendingView(isPending) {
+      const joinQrLoading = document.getElementById('joinQrLoading');
+      const joinInput = document.getElementById('joinShareUrlInput');
+      const copyJoinBtn = document.getElementById('copyJoinLinkBtn');
+      const rotateBtn = document.getElementById('rotateJoinLinkBtn');
+      const zoomBtn = document.getElementById('joinQrZoomBtn');
+      if (joinQrLoading && isPending) {
+        joinQrLoading.innerHTML = '<span class="upload-spinner share-join-spinner" aria-hidden="true"></span><span>' + SHARE_JOIN_PENDING_TEXT + '</span>';
+        joinQrLoading.setAttribute('role', 'status');
+      }
+      if (joinInput) joinInput.placeholder = isPending ? SHARE_JOIN_PENDING_TEXT : '';
+      [copyJoinBtn, rotateBtn, zoomBtn].forEach(btn => { if (btn) btn.disabled = Boolean(isPending); });
+    }
+
+    function showShareJoinPending(boardId) {
+      if (!isShareModalShowingBoard(boardId)) return;
+      const viewHeading = document.getElementById('shareViewHeading');
+      const joinSection = document.getElementById('shareJoinSection');
+      const joinInput = document.getElementById('joinShareUrlInput');
+      const joinQrImg = document.getElementById('joinQrCodeImage');
+      const joinQrLoading = document.getElementById('joinQrLoading');
+      const copyBtn = document.getElementById('copyShareLinkBtn');
+      if (viewHeading) {
+        viewHeading.hidden = false;
+        viewHeading.style.display = 'block';
+      }
+      if (copyBtn) copyBtn.textContent = '보기 링크 복사';
+      if (!joinSection || !joinInput || !joinQrImg || !joinQrLoading) return;
+      joinSection.hidden = false;
+      joinSection.style.display = 'flex';
+      joinInput.value = '';
+      joinQrImg.style.display = 'none';
+      joinQrLoading.style.display = 'flex';
+      setShareJoinPendingView(true);
+      if (typeof joinSection.scrollIntoView === 'function') {
+        const reduce = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        joinSection.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' });
+      }
+    }
+
+    function applyShareJoinLayout(boardId, showSplit) {
+      const viewHeading = document.getElementById('shareViewHeading');
+      const joinSection = document.getElementById('shareJoinSection');
+      const joinInput = document.getElementById('joinShareUrlInput');
+      const joinQrImg = document.getElementById('joinQrCodeImage');
+      const joinQrLoading = document.getElementById('joinQrLoading');
+      const copyBtn = document.getElementById('copyShareLinkBtn');
+      if (viewHeading) {
+        viewHeading.hidden = !showSplit;
+        viewHeading.style.display = showSplit ? 'block' : 'none';
+      }
+      if (copyBtn) copyBtn.textContent = showSplit ? '보기 링크 복사' : '주소 복사';
+      if (!showSplit) {
+        clearShareModalJoinState();
+        return;
+      }
+      if (!joinSection || !joinInput || !joinQrImg || !joinQrLoading) return;
+      joinSection.hidden = false;
+      joinSection.style.display = 'flex';
+      joinInput.value = '';
+      joinQrImg.style.display = 'none';
+      joinQrLoading.style.display = 'flex';
+      setShareJoinPendingView(true);
+      const reqSeq = shareModalRequestSeq;
+      const isCurrent = () => reqSeq === shareModalRequestSeq && isShareModalShowingBoard(boardId);
+      sendGASRequest({ action: 'getJoinLink', boardId: boardId }).then((joinRes) => {
+        if (!isCurrent()) return;
+        if (joinRes && joinRes.success && joinRes.joinKey) {
+          const joinPageUrl = new URL(buildViewShareUrl(boardId));
+          joinPageUrl.searchParams.set('join', joinRes.joinKey);
+          const joinUrl = joinPageUrl.toString();
+          setShareJoinPendingView(false);
+          joinInput.value = joinUrl;
+          applyQrToImg(joinQrImg, joinQrLoading, joinUrl, isCurrent);
+        } else {
+          setShareJoinPendingView(false);
+          joinQrLoading.textContent = '참여 링크를 불러오지 못했어요.';
+        }
+      }).catch(() => {
+        if (!isCurrent()) return;
+        setShareJoinPendingView(false);
+        joinQrLoading.textContent = '참여 링크를 불러오지 못했어요.';
+      });
+    }
+
+    async function saveShareJoinSwitch(boardId, wantOn, wasOn) {
+      if (shareJoinSaveBoardId) return;
+      shareJoinSaveBoardId = String(boardId);
+      if (isShareModalShowingBoard(boardId)) {
+        syncShareJoinSwitch(boardId, wantOn);
+        if (wantOn) showShareJoinPending(boardId);
+      }
+      let res = null;
+      try {
+        res = await sendGASRequest({ action: 'updateBoardPolicy', boardId: boardId, requireJoinKey: wantOn });
+      } catch (e) {
+        res = null;
+      } finally {
+        shareJoinSaveBoardId = '';
+      }
+      const ok = Boolean(res && res.success);
+      let nowOn = wasOn;
+      if (ok) {
+        const target = (Array.isArray(allBoards) ? allBoards : []).find(b => String(b.Board_ID) === String(boardId));
+        nowOn = (res.policy && typeof res.policy.requireJoinKey === 'boolean') ? res.policy.requireJoinKey : wantOn;
+        if (target) {
+          target.policy = Object.assign({}, target.policy || {}, res.policy || {}, { requireJoinKey: nowOn });
+          target.requireJoinKey = nowOn;
+        }
+      }
+      if (isShareModalShowingBoard(boardId)) {
+        syncShareJoinSwitch(boardId, nowOn);
+        if (ok || wantOn) applyShareJoinLayout(boardId, nowOn);
+        /* 저장 중 스위치를 막으면 초점이 빠지므로, 갈 곳을 잃었으면 스위치로 돌려준다. */
+        const sw = document.getElementById('shareJoinSwitch');
+        const active = document.activeElement;
+        if (sw && (!active || active === document.body)) focusDialogElement(sw);
+      }
+      if (!ok) {
+        showToastNotification((res && res.message) || '참여 링크 설정을 저장하지 못했어요. 잠시 뒤 다시 해 주세요.', 'error');
+        return;
+      }
+      showToastNotification(nowOn
+        ? '참여 링크를 켰어요. 학생에게는 아래 참여 링크를 나눠 주세요.'
+        : '참여 링크를 껐어요. 이제 보기 링크로 들어온 손님도 글을 쓸 수 있어요.', 'success');
+      if (typeof syncState === 'function') syncState();
+    }
+
+    function onShareJoinSwitchChange() {
+      const sw = document.getElementById('shareJoinSwitch');
+      const boardId = getShareModalBoardId();
+      const board = (Array.isArray(allBoards) ? allBoards : []).find(b => String(b.Board_ID) === boardId);
+      const wasOn = boardRequiresJoinKey(board);
+      const wantOn = Boolean(sw && sw.checked);
+      if (!sw || !isTeacherMode || !board || board.isPending || shareJoinSaveBoardId || wantOn === wasOn) {
+        syncShareJoinSwitch(boardId, wasOn);
+        return;
+      }
+      if (!wantOn) {
+        saveShareJoinSwitch(boardId, false, wasOn);
+        return;
+      }
+      showConfirm(
+        "켜면 지금 나눠 준 보기 링크로 들어온 손님은 글·댓글을 쓸 수 없어요. 새로 생기는 참여 링크를 받은 사람만 쓸 수 있어요. 학생 계정으로 로그인한 학생은 그대로 쓸 수 있어요.",
+        () => { saveShareJoinSwitch(boardId, true, wasOn); },
+        () => { if (isShareModalShowingBoard(boardId)) syncShareJoinSwitch(boardId, wasOn); },
+        "학생용 참여 링크 켜기",
+        'info',
+        { okLabel: '참여 링크 켜기', cancelLabel: '취소', okVariant: 'primary' }
+      );
+    }
+
+    async function openShareModal(targetBoardId, returnFocusEl) {
+      /* [v1.8.0 UX-5] 로비에서는 boardId를 받아 연다. 보드 안에서는 지금처럼 현재 프로젝트. */
+      const reqBoardId = String(targetBoardId || currentBoardId || '');
+      if (!reqBoardId) return;
+      const openedInBoardId = currentBoardId;
       const reqSeq = ++shareModalRequestSeq;
       const longUrl = buildViewShareUrl(reqBoardId);
       const shareModal = document.getElementById('shareModal');
+      if (shareModal && shareModal.dataset) shareModal.dataset.boardId = reqBoardId;
       const urlInput = document.getElementById('shareUrlInput');
       const qrImg = document.getElementById('qrCodeImage');
       const qrLoading = document.getElementById('qrLoading');
@@ -13550,6 +13869,13 @@ var qrcode = function() {
         : null;
       const requireJoinKey = Boolean(boardObj && (boardObj.requireJoinKey || (boardObj.policy && boardObj.policy.requireJoinKey)));
       const showSplit = Boolean(isTeacherMode && requireJoinKey);
+      const boardNameEl = document.getElementById('shareModalBoardName');
+      if (boardNameEl) {
+        /* 로비에서 열면 어느 프로젝트의 공유 창인지 이름을 보여 준다. 보드 안에서는 머리글에 이름이 있어 숨긴다. */
+        const boardNameText = (!openedInBoardId && boardObj) ? String(boardObj.Board_Name || '').replace(/^'/, '') : '';
+        boardNameEl.textContent = boardNameText;
+        boardNameEl.hidden = !boardNameText;
+      }
       const viewHeading = document.getElementById('shareViewHeading');
       const joinHint = document.getElementById('shareJoinHint');
       const joinSection = document.getElementById('shareJoinSection');
@@ -13561,10 +13887,12 @@ var qrcode = function() {
         viewHeading.style.display = showSplit ? 'block' : 'none';
       }
       if (joinHint) {
-        const showHint = !showSplit && isTeacherMode;
+        /* [v1.8.2 UX-4] 교사에게는 켜져 있든 꺼져 있든 참여 링크 스위치를 보여 준다. */
+        const showHint = Boolean(isTeacherMode);
         joinHint.hidden = !showHint;
         joinHint.style.display = showHint ? 'block' : 'none';
       }
+      if (typeof syncShareJoinSwitch === 'function') syncShareJoinSwitch(reqBoardId, showSplit);
       if (!showSplit) {
         clearShareModalJoinState();
       } else if (joinSection) {
@@ -13575,13 +13903,14 @@ var qrcode = function() {
       const shareTrigger = Array.from(document.querySelectorAll('[data-action="open-share"]'))
         .find(el => !el.hidden && (el.offsetParent !== null || el.getClientRects?.().length > 0))
         || document.querySelector('[data-action="open-share"]');
-      shareModalReturnFocus = shareTrigger
+      shareModalReturnFocus = returnFocusEl
+        || shareTrigger
         || document.querySelector('.header-project-wrapper')
         || document.getElementById('currentBoardTitle');
 
       const isCurrentRequest = () => (
         reqSeq === shareModalRequestSeq
-        && currentBoardId === reqBoardId
+        && currentBoardId === openedInBoardId
         && shareModal
         && shareModal.style.display === 'flex'
       );
@@ -14160,6 +14489,7 @@ var qrcode = function() {
               </button>
               <div id="lobbyTeacherMenu" class="lobby-menu-panel" role="menu" hidden>
                 <button type="button" role="menuitem" data-action="open-board-modal" class="lobby-menu-item menu-item-primary">${renderIcon('plus')}<span>새 프로젝트 만들기</span></button>
+                <div class="lobby-menu-spacer" aria-hidden="true"></div>
                 <button type="button" role="menuitem" data-action="open-student-manage" class="lobby-menu-item">${renderIcon('users')}<span>학생 관리</span></button>
                 <button type="button" role="menuitem" data-action="open-bulk-register" class="lobby-menu-item">${renderIcon('user-plus')}<span>학생 일괄 등록</span></button>
                 <button type="button" role="menuitem" data-action="open-portfolio-modal" class="lobby-menu-item">${renderIcon('book')}<span>포트폴리오 PDF</span></button>
@@ -14524,7 +14854,8 @@ var qrcode = function() {
       showLoading(false);
       
       if (res.success && res.identity && res.identity.kind === 'admin') {
-        alert("권한이 승인되었습니다.");
+        /* [v1.8.0 UX-18] 성공은 누를 필요 없는 토스트로. 실패·오류는 알림 창 그대로. */
+        showToastNotification("권한이 승인되었습니다.", "success");
         refreshIdentityUI();
         await loadData(true);
         await processOfflineQueue(true);
@@ -14543,7 +14874,7 @@ var qrcode = function() {
         }
         clearLobbySnapshot();
         clearBoardSnapshots();
-        alert("교사 모드가 해제되었습니다.");
+        showToastNotification("교사 모드가 해제되었습니다.", "success");
         refreshIdentityUI();
         await loadData(true);
         await processOfflineQueue(true);
@@ -14642,7 +14973,7 @@ var qrcode = function() {
       showLoading(false);
       
       if (res.success && res.identity && res.identity.kind === 'student') {
-        alert(`${res.identity.userName || name} 학생으로 가입 및 로그인이 완료되었습니다.`);
+        showToastNotification(`${res.identity.userName || name} 학생으로 가입 및 로그인이 완료되었습니다.`, "success");
         closeModal('studentAuthModal');
         refreshIdentityUI();
         await loadData(true);
@@ -14670,7 +15001,7 @@ var qrcode = function() {
       showLoading(false);
       
       if (res.success && res.identity && res.identity.kind === 'student') {
-        alert(`${res.identity.userName} 학생님, 반갑습니다!`);
+        showToastNotification(`${res.identity.userName} 학생님, 반갑습니다!`, "success");
         closeModal('studentAuthModal');
         refreshIdentityUI();
         await loadData(true);
@@ -14680,22 +15011,36 @@ var qrcode = function() {
       }
     }
 
+    let studentLogoutInFlight = false;
     /**
      * 학생 로그아웃
      */
     function studentLogout() {
-      showConfirm("로그아웃 하시겠습니까?", async function() {
-        clearShareModalJoinState();
-        const result = await sendGASRequest({ action: 'logout' });
-        if (!result.success) {
-          alert(result.message || "로그아웃하지 못했습니다.");
-          return;
-        }
-        alert("로그아웃 되었습니다.");
-        refreshIdentityUI();
-        await loadData(true);
-        await processOfflineQueue(true);
-      }, null, "로그아웃", "info");
+      /* [v1.8.1] 실수로 누르면 비밀번호를 다시 넣어야 하므로 확인 창은 둔다(사용자 결정). 성공은 토스트와 [다시 로그인]. */
+      showConfirm("로그아웃 하시겠습니까?", runStudentLogout, null, "로그아웃", "info");
+    }
+
+    async function runStudentLogout() {
+      if (studentLogoutInFlight) return;
+      studentLogoutInFlight = true;
+      clearShareModalJoinState();
+      let result;
+      try {
+        result = await sendGASRequest({ action: 'logout' });
+      } finally {
+        studentLogoutInFlight = false;
+      }
+      if (!result || !result.success) {
+        alert((result && result.message) || "로그아웃하지 못했습니다.");
+        return;
+      }
+      showToastNotification("로그아웃 되었습니다.", "success", {
+        actionLabel: '다시 로그인',
+        onAction: () => openStudentAuthModal()
+      });
+      refreshIdentityUI();
+      await loadData(true);
+      await processOfflineQueue(true);
     }
 
     // 전역 변수로 현재 모달에 로드된 학생 목록 권한 임시 보관

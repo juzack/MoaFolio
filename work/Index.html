@@ -242,9 +242,11 @@
           <button type="button" role="menuitem" data-action="present-board" class="lobby-menu-item board-present-menu-item"><span class="ui-icon" data-icon="presentation"></span><span>발표</span></button>
           <button type="button" role="menuitem" data-action="edit-board-header" class="lobby-menu-item"><span class="ui-icon" data-icon="edit"></span><span>프로젝트 설정·정책</span></button>
           <button type="button" role="menuitem" id="teacherPermissionControl" data-action="open-permissions" class="lobby-menu-item"><span class="ui-icon" data-icon="users"></span><span>참여자 권한</span></button>
-          <button type="button" role="menuitem" id="teacherTrashControl" data-action="open-trash" class="lobby-menu-item"><span class="ui-icon" data-icon="trash"></span><span>휴지통</span></button>
+          <div class="lobby-menu-spacer" aria-hidden="true"></div>
+          <button type="button" role="menuitem" data-action="open-student-manage" class="lobby-menu-item"><span class="ui-icon" data-icon="users"></span><span>학생 관리</span></button>
           <button type="button" role="menuitem" data-action="open-bulk-register" class="lobby-menu-item"><span class="ui-icon" data-icon="user-plus"></span><span>학생 일괄 등록</span></button>
           <button type="button" role="menuitem" data-action="open-portfolio-modal" class="lobby-menu-item"><span class="ui-icon" data-icon="book"></span><span>포트폴리오 PDF</span></button>
+          <button type="button" role="menuitem" id="teacherTrashControl" data-action="open-trash" class="lobby-menu-item"><span class="ui-icon" data-icon="trash"></span><span>휴지통</span></button>
           <div class="lobby-menu-spacer" aria-hidden="true"></div>
           <button type="button" role="menuitem" id="teacherSettingsControl" data-action="open-settings" class="lobby-menu-item"><span class="ui-icon" data-icon="sliders"></span><span>환경 설정</span></button>
           <button type="button" role="menuitem" data-action="logout-teacher" class="lobby-menu-item menu-item-muted"><span class="ui-icon" data-icon="logout"></span><span>교사 모드 해제</span></button>
@@ -328,7 +330,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.7.9</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.8.6</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -402,16 +404,31 @@
         <h2 id="boardModalTitle" class="display-font">새 프로젝트 만들기</h2>
         <p>새로운 탐구 활동이나 전시회를 위한 공간을 만듭니다.</p>
       </div>
-      <label class="input-label" for="newBoardName">프로젝트 이름</label>
-      <input type="text" id="newBoardName" placeholder="예) 6학년 2반 디자인 전시회" required>
+      <!-- [v1.8.2 UX-3] 시작 방법 두 갈래: 빈 프로젝트(기본) / 기존 프로젝트 복제 -->
+      <div class="board-create-modes" role="group" aria-label="시작 방법">
+        <button type="button" id="boardCreateModeBlank" class="board-create-mode choice" data-action="set-board-create-mode" data-mode="blank" aria-pressed="true">빈 프로젝트</button>
+        <button type="button" id="boardCreateModeClone" class="board-create-mode choice" data-action="set-board-create-mode" data-mode="clone" aria-pressed="false">기존 프로젝트 복제</button>
+      </div>
+      <p id="boardCreateCloneEmptyNote" class="board-create-note" hidden>복제할 프로젝트가 아직 없어요.</p>
+      <div id="boardCreateBlankPane">
+        <label class="input-label" for="newBoardName">프로젝트 이름</label>
+        <input type="text" id="newBoardName" placeholder="예) 6학년 2반 디자인 전시회" required>
 
-      <!-- 방 잠금 기능 추가 -->
-      <label class="input-label" for="newBoardPassword">입장 암호 (선택)</label>
-      <input type="text" id="newBoardPassword" maxlength="100" placeholder="비워두면 누구나 자유롭게 입장 가능">
+        <!-- 방 잠금 기능 추가 -->
+        <label class="input-label" for="newBoardPassword">입장 암호 (선택)</label>
+        <input type="text" id="newBoardPassword" maxlength="100" placeholder="비워두면 누구나 자유롭게 입장 가능">
 
-      <div class="modal-actions">
-        <button class="cancel-btn" data-action="close-modal" data-modal="boardModal">취소</button>
-        <button class="btn btn--primary" data-action="submit-board">프로젝트 생성</button>
+        <div class="modal-actions">
+          <button class="cancel-btn" data-action="close-modal" data-modal="boardModal">취소</button>
+          <button class="btn btn--primary" data-action="submit-board">프로젝트 생성</button>
+        </div>
+      </div>
+      <div id="boardCreateClonePane" hidden>
+        <p id="boardCloneSourceLabel" class="board-create-note">복제할 프로젝트를 고르세요. 다음 창에서 새 이름과 복사할 내용을 정해요.</p>
+        <div id="boardCloneSourceList" class="board-clone-source-list" role="list" aria-labelledby="boardCloneSourceLabel"></div>
+        <div class="modal-actions">
+          <button class="cancel-btn" data-action="close-modal" data-modal="boardModal">취소</button>
+        </div>
       </div>
     </div>
   </div>
@@ -554,6 +571,7 @@
     <div class="modal-content dialog" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle" tabindex="-1" data-dialog="info">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="shareModal" aria-label="닫기">&times;</button>
       <h2 id="shareModalTitle" class="display-font">프로젝트 공유하기</h2>
+      <p id="shareModalBoardName" class="share-modal-board-name" hidden></p>
       <p id="shareModalSubtitle">QR코드를 스캔하거나 링크를 복사하여 공유하세요.
       </p>
       <div id="shareViewSection">
@@ -570,7 +588,16 @@
           <input type="text" id="shareUrlInput" readonly>
           <button id="copyShareLinkBtn" data-action="copy-share-link" class="btn btn--primary share-copy-btn">주소 복사</button>
         </div>
-        <p id="shareJoinHint">보기만 하는 링크를 따로 주려면 프로젝트 설정에서 '참여 링크가 있어야 글쓰기'를 켜세요.</p>
+        <!-- [v1.8.2 UX-4] 교사만: 공유 창에서 바로 참여 링크 켜고 끄기(프로젝트 설정의 '학생용 참여 링크 따로 만들기'와 같은 값) -->
+        <div id="shareJoinHint" class="share-join-toggle" hidden>
+          <label class="policy-switch share-join-switch" for="shareJoinSwitch">
+            <span class="share-join-switch-text">
+              <span class="share-join-switch-title">학생용 참여 링크 따로 만들기</span>
+              <span id="shareJoinSwitchDesc" class="share-join-switch-desc">켜면 위 링크는 보기 전용이 되고, 글을 쓸 수 있는 참여 링크가 따로 생겨요.</span>
+            </span>
+            <input type="checkbox" id="shareJoinSwitch" role="switch" aria-checked="false" aria-describedby="shareJoinSwitchDesc">
+          </label>
+        </div>
       </div>
       <div id="shareJoinSection" hidden style="display: none;">
         <p class="share-section-heading">손님 참여 링크 — 우리 반 학생용, 글·댓글을 올릴 수 있어요</p>
@@ -752,7 +779,10 @@
         <h2 id="permissionModalTitle" class="display-font">참여자 권한 설정</h2>
         <p>이 프로젝트에서 학생별 읽기·쓰기 권한을 관리합니다. (가입 허용 모드에서 작동)</p>
       </div>
-      <p class="permission-password-hint">학생 비밀번호는 로비 &gt; 교사 메뉴 &gt; 학생 관리에서 초기화할 수 있어요.</p>
+      <div class="permission-password-hint">
+        <span class="permission-password-hint-text">학생이 비밀번호를 잊었으면 학생 관리에서 초기화할 수 있어요.</span>
+        <button type="button" class="btn btn--secondary permission-student-manage-btn" data-action="open-student-manage">학생 관리 열기</button>
+      </div>
       
       <div id="studentPermissionList">
         <!-- 동적으로 참여 학생 권한 목록 채워짐 -->
@@ -889,7 +919,7 @@
           <input type="checkbox" id="policyRequireApproval" role="switch" disabled>
         </label>
         <label class="policy-switch" for="policyRequireJoinKey">
-          <span>참여 링크가 있어야 글쓰기 (가입 없이 들어온 손님에게만 적용)</span>
+          <span>학생용 참여 링크 따로 만들기 (가입 없이 들어온 손님에게만 적용)</span>
           <input type="checkbox" id="policyRequireJoinKey" role="switch" disabled>
         </label>
         <p class="policy-switch-note">켜면 지금까지 나눠 준 링크는 '보기 전용'이 됩니다. 학생 계정·동결·승인 후 게시는 그대로 적용됩니다.</p>
