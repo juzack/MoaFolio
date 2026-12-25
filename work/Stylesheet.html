@@ -1413,6 +1413,17 @@
       color: var(--on-surface);
     }
 
+    /* [v1.9.6 UX-22] 칩 줄 끝 [+ 새 주제](교사): 거르기 칩과 구분되게 점선 테두리 */
+    .filter-chip.filter-chip--add-topic {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      background: transparent;
+      box-shadow: none;
+      border: 1.5px dashed var(--border-dashed-muted);
+      color: var(--on-surface-variant);
+    }
+
     .filter-chip.hidden-topic-filter {
       opacity: 0.58;
       filter: grayscale(0.45);

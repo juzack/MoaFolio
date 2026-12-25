@@ -7281,6 +7281,17 @@
           btn.addEventListener('click', () => filterTopic(topic.Topic_Name));
           filterContainer.appendChild(btn);
         });
+
+        /* [v1.9.6 UX-22] 보기는 배치만 바꾸고 도구는 같다: 칸반의 [새 주제 추가]를 담벼락·타임라인 칩 줄 끝에도(교사만). */
+        if (isTeacherMode) {
+          const addTopicChip = document.createElement('button');
+          addTopicChip.type = 'button';
+          addTopicChip.className = 'filter-chip filter-chip--add-topic';
+          addTopicChip.innerHTML = renderIcon('plus', { size: 16 }) + '<span>새 주제</span>';
+          addTopicChip.setAttribute('aria-label', '새 주제 추가');
+          addTopicChip.addEventListener('click', openTopicModal);
+          filterContainer.appendChild(addTopicChip);
+        }
       } else {
         filterContainer.style.display = 'none';
         boardContainer.classList.remove('has-filter');
