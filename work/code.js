@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.8.8";
+const APP_VERSION = "1.9.2";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -60,6 +60,10 @@ const BOARD_THEME_COLUMNS = ["Board_Theme"];
 const ALLOWED_BOARD_THEMES = ["clean", "classic", "midnight", "pop"];
 const BOARD_COVER_COLUMNS = ["Board_Cover", "Board_Cover_File_IDs"];
 const BOARD_JOIN_COLUMNS = ["Join_Key_Required", "Join_Key"];
+// [v1.9.0 UX-10] 프로젝트별 처음 보이는 방식·정렬. 기존 사본에는 칸이 없으므로 처음 저장할 때 끝에 만든다(빈 칸 = 칸반·등록순).
+const BOARD_VIEW_COLUMNS = ["Default_View", "Default_Sort"];
+const ALLOWED_DEFAULT_VIEWS = ["kanban", "masonry", "timeline"];
+const ALLOWED_DEFAULT_SORTS = ["asc", "desc"];
 const JOIN_GEN_CACHE_PREFIX = "AUTH_JOIN_GEN_";
 const JOIN_GEN_EPOCH_PREFIX = "AUTH_EPOCH_JOIN_GEN_";
 const JOIN_KEY_MIN_LEN = 22;
@@ -889,6 +893,30 @@ function validateBoardThemeInput_(raw) {
     }
     if (ALLOWED_BOARD_THEMES.indexOf(value) === -1) {
         return { ok: false, code: "INVALID_INPUT", message: "지원하지 않는 테마입니다." };
+    }
+    return { ok: true, value: value };
+}
+
+/**
+ * [v1.9.0 UX-10] 처음 보이는 방식·정렬 정규화 (빈 칸·칸 없음·미허용 값은 kanban / asc).
+ */
+function normalizeBoardDefaultView_(raw) {
+    const value = normalizeSheetText_(raw).toLowerCase();
+    return ALLOWED_DEFAULT_VIEWS.indexOf(value) !== -1 ? value : "kanban";
+}
+
+function normalizeBoardDefaultSort_(raw) {
+    const value = normalizeSheetText_(raw).toLowerCase();
+    return ALLOWED_DEFAULT_SORTS.indexOf(value) !== -1 ? value : "asc";
+}
+
+/**
+ * [v1.9.0 UX-10] 처음 보이는 방식·정렬 입력 검증 (허용 목록 외 값은 INVALID_INPUT).
+ */
+function validateBoardDefaultInput_(raw, allowed, label) {
+    const value = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    if (allowed.indexOf(value) === -1) {
+        return { ok: false, code: "INVALID_INPUT", message: "지원하지 않는 " + label + "입니다." };
     }
     return { ok: true, value: value };
 }
@@ -2397,6 +2425,8 @@ function maskBoard_(boardRow) {
     }
     masked.hasPassword = normalizeSheetText_(src.Board_Password) !== "";
     masked.theme = normalizeBoardTheme_(src.Board_Theme);
+    masked.defaultView = normalizeBoardDefaultView_(src.Default_View);
+    masked.defaultSort = normalizeBoardDefaultSort_(src.Default_Sort);
     masked.requireJoinKey = normalizeSheetText_(src.Join_Key_Required).toUpperCase() === "TRUE";
     return masked;
 }
@@ -4486,7 +4516,7 @@ function doGet(e) {
     return template.evaluate()
         .setTitle('Moafolio')
         .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
-        .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+        .addMetaTag('viewport', 'width=device-width, initial-scale=1, interactive-widget=resizes-content');
 }
 
 function clearCache_(options) {
@@ -9518,7 +9548,7 @@ function processDriveSharePendingMenu() {
 
 /**
  * [2026-11-27] M4 보드별 정책 변경 (관리자 전용, updateBoardPolicy).
- * 전달된 필드(isFrozen, allowComments, allowReactions, requireApproval)만 갱신한다.
+ * 전달된 필드(isFrozen, allowComments, allowReactions, requireApproval, theme, cover, requireJoinKey, defaultView, defaultSort)만 갱신한다.
  */
 function handleUpdateBoardPolicy_(data) {
     const auth = requireAdminOrForbidden_(data && data.session);
@@ -9540,8 +9570,29 @@ function handleUpdateBoardPolicy_(data) {
         validatedTheme = themeCheck.value;
     }
 
+    // [v1.9.0 UX-10] 처음 보이는 방식·정렬은 보낸 필드만 검증·저장한다.
+    let validatedDefaultView = null;
+    if (data && data.defaultView !== undefined) {
+        const viewCheck = validateBoardDefaultInput_(data.defaultView, ALLOWED_DEFAULT_VIEWS, "보기 방식");
+        if (!viewCheck.ok) {
+            return JSONResponse_({ success: false, code: viewCheck.code, message: viewCheck.message });
+        }
+        validatedDefaultView = viewCheck.value;
+    }
+    let validatedDefaultSort = null;
+    if (data && data.defaultSort !== undefined) {
+        const sortCheck = validateBoardDefaultInput_(data.defaultSort, ALLOWED_DEFAULT_SORTS, "정렬");
+        if (!sortCheck.ok) {
+            return JSONResponse_({ success: false, code: sortCheck.code, message: sortCheck.message });
+        }
+        validatedDefaultSort = sortCheck.value;
+    }
+    const wantsViewColumns = validatedDefaultView !== null || validatedDefaultSort !== null;
+
     let finalPolicy = null;
     let finalTheme = "clean";
+    let finalDefaultView = "kanban";
+    let finalDefaultSort = "asc";
     let finalCover = null;
     let updatedRowObj = null;
     const lockRes = withScriptLock_(function () {
@@ -9551,7 +9602,9 @@ function handleUpdateBoardPolicy_(data) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
 
-        const headers = ensureColumns_(sheet, BOARD_POLICY_COLUMNS.concat(BOARD_THEME_COLUMNS).concat(BOARD_COVER_COLUMNS).concat(BOARD_JOIN_COLUMNS));
+        const policyColumns = BOARD_POLICY_COLUMNS.concat(BOARD_THEME_COLUMNS).concat(BOARD_COVER_COLUMNS).concat(BOARD_JOIN_COLUMNS);
+        // 처음 보기 칸은 그 값을 저장할 때만 만든다(다른 정책만 바꿀 때는 기존 사본 시트 모양을 그대로 둔다).
+        const headers = ensureColumns_(sheet, wantsViewColumns ? policyColumns.concat(BOARD_VIEW_COLUMNS) : policyColumns);
         const beforeVals = sheet.getRange(rowIndex, 1, 1, headers.length).getValues()[0];
         const beforeObj = {};
         for (let c = 0; c < headers.length; c++) beforeObj[headers[c]] = beforeVals[c];
@@ -9595,6 +9648,8 @@ function handleUpdateBoardPolicy_(data) {
                 if (data.requireApproval !== undefined) restoreCol("Require_Approval", beforeObj.Require_Approval);
                 if (validatedTheme !== null) restoreCol("Board_Theme", beforeObj.Board_Theme);
                 if (validatedCover !== null) restoreCol("Board_Cover", beforeObj.Board_Cover);
+                if (validatedDefaultView !== null) restoreCol("Default_View", beforeObj.Default_View);
+                if (validatedDefaultSort !== null) restoreCol("Default_Sort", beforeObj.Default_Sort);
                 SpreadsheetApp.flush();
             } catch (restoreErr) {
                 restoreOk = false;
@@ -9645,6 +9700,14 @@ function handleUpdateBoardPolicy_(data) {
                     sheet.getRange(rowIndex, coverIdx + 1).setValue(validatedCover.sheetValue);
                 }
             }
+            if (validatedDefaultView !== null) {
+                const viewIdx = headers.indexOf("Default_View");
+                if (viewIdx !== -1) sheet.getRange(rowIndex, viewIdx + 1).setValue(validatedDefaultView);
+            }
+            if (validatedDefaultSort !== null) {
+                const sortIdx = headers.indexOf("Default_Sort");
+                if (sortIdx !== -1) sheet.getRange(rowIndex, sortIdx + 1).setValue(validatedDefaultSort);
+            }
             if (enableJoin && reqIdx !== -1) {
                 sheet.getRange(rowIndex, reqIdx + 1).setValue("TRUE");
             } else if (disableJoin) {
@@ -9667,6 +9730,8 @@ function handleUpdateBoardPolicy_(data) {
         for (let c = 0; c < headers.length; c++) rowObj[headers[c]] = rowVals[c];
         finalPolicy = extractBoardPolicy_(rowObj);
         finalTheme = normalizeBoardTheme_(rowObj.Board_Theme);
+        finalDefaultView = normalizeBoardDefaultView_(rowObj.Default_View);
+        finalDefaultSort = normalizeBoardDefaultSort_(rowObj.Default_Sort);
         updatedRowObj = rowObj;
         runBestEffortCacheSteps_("updateBoardPolicy 커밋 후 캐시·버전 무효화", [
             function () { invalidateBoardsMetaCache_(); },
@@ -9692,6 +9757,8 @@ function handleUpdateBoardPolicy_(data) {
         success: true,
         policy: finalPolicy,
         theme: finalTheme,
+        defaultView: finalDefaultView,
+        defaultSort: finalDefaultSort,
         coverSetting: finalCover ? finalCover.setting : "auto",
         coverSource: finalCover ? finalCover.source : "auto",
         coverFileId: finalCover ? finalCover.fileId : null,
@@ -11556,6 +11623,9 @@ function handleCloneBoard_(data) {
                 const srcIsVisible = String(srcBoard.Is_Visible || "").trim().toUpperCase() === "FALSE" ? "FALSE" : "TRUE";
                 const srcPolicy = extractBoardPolicy_(srcBoard);
                 const srcTheme = normalizeBoardTheme_(srcBoard.Board_Theme);
+                // [v1.9.0 UX-10] 처음 보기 설정도 복사한다. 원본 시트에 칸이 없으면(기존 사본) 칸을 새로 만들지 않고 비워 둔다(= 칸반·등록순).
+                const srcDefaultView = normalizeSheetText_(srcBoard.Default_View) ? normalizeBoardDefaultView_(srcBoard.Default_View) : "";
+                const srcDefaultSort = normalizeSheetText_(srcBoard.Default_Sort) ? normalizeBoardDefaultSort_(srcBoard.Default_Sort) : "";
 
                 const newBoardObj = {
                     "Board_ID": newBoardId,
@@ -11574,6 +11644,8 @@ function handleCloneBoard_(data) {
                     "Allow_Reactions": srcPolicy.allowReactions ? "TRUE" : "FALSE",
                     "Require_Approval": srcPolicy.requireApproval ? "TRUE" : "FALSE",
                     "Board_Theme": srcTheme,
+                    "Default_View": srcDefaultView,
+                    "Default_Sort": srcDefaultSort,
                     "Join_Key_Required": srcPolicy.requireJoinKey ? "TRUE" : "FALSE",
                     "Join_Key": srcPolicy.requireJoinKey ? ("'" + generateJoinKey_()) : ""
                 };

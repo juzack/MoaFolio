@@ -1077,6 +1077,116 @@
 
     let userViewPrefs = loadUserViewPrefs();
 
+    /* [v1.9.0 UX-10] 프로젝트별 처음 보기. 교사가 프로젝트 설정에서 정한 값(board.defaultView·defaultSort)이 기본이고,
+       이 기기에서 사람이 직접 바꾼 보기는 프로젝트별로 기억한다. 기억할 때 그때의 교사 기본값(viewBase·sortBase)도 함께 적어 두고,
+       교사가 기본값을 바꾸면(값이 달라지면) 그 기억은 쓰지 않고 다시 교사 기본값부터 보여 준다. */
+    const BOARD_VIEW_MEMORY_KEY = 'moafolio_board_view_prefs';
+    const BOARD_VIEW_MEMORY_MAX = 60;
+    const ALLOWED_BOARD_VIEWS = ['kanban', 'masonry', 'timeline'];
+    const ALLOWED_BOARD_SORTS = ['asc', 'desc'];
+    let boardEntryViewSettled = true;
+    let boardEntryViewTouched = false;
+
+    function normalizeClientDefaultView(raw) {
+      const val = String(raw || '').trim().toLowerCase();
+      return ALLOWED_BOARD_VIEWS.includes(val) ? val : 'kanban';
+    }
+
+    function normalizeClientDefaultSort(raw) {
+      const val = String(raw || '').trim().toLowerCase();
+      return ALLOWED_BOARD_SORTS.includes(val) ? val : 'asc';
+    }
+
+    function getBoardViewDefaults(board) {
+      return {
+        view: normalizeClientDefaultView(board && board.defaultView),
+        sort: normalizeClientDefaultSort(board && board.defaultSort)
+      };
+    }
+
+    function loadBoardViewMemory() {
+      try {
+        const parsed = JSON.parse(safeStorageGet(localStorage, BOARD_VIEW_MEMORY_KEY) || 'null');
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function resolveBoardEntryView(boardId, board) {
+      const defaults = getBoardViewDefaults(board);
+      const result = { view: defaults.view, sort: defaults.sort };
+      const entry = boardId ? loadBoardViewMemory()[String(boardId)] : null;
+      if (!entry || typeof entry !== 'object') return result;
+      if (ALLOWED_BOARD_VIEWS.includes(entry.view) && entry.viewBase === defaults.view) result.view = entry.view;
+      if (ALLOWED_BOARD_SORTS.includes(entry.sort) && entry.sortBase === defaults.sort) result.sort = entry.sort;
+      return result;
+    }
+
+    function resolveBoardEntryViewForId(boardId) {
+      return resolveBoardEntryView(boardId, allBoards.find(b => String(b.Board_ID) === String(boardId)));
+    }
+
+    function rememberBoardViewChoice(boardId, field, value) {
+      if (!boardId || (field !== 'view' && field !== 'sort')) return false;
+      const allowed = field === 'view' ? ALLOWED_BOARD_VIEWS : ALLOWED_BOARD_SORTS;
+      if (!allowed.includes(value)) return false;
+      boardEntryViewTouched = true;
+      const key = String(boardId);
+      const defaults = getBoardViewDefaults(allBoards.find(b => String(b.Board_ID) === key));
+      const memory = loadBoardViewMemory();
+      const prev = memory[key] && typeof memory[key] === 'object' ? memory[key] : {};
+      const entry = { ...prev, at: Date.now() };
+      entry[field] = value;
+      entry[field + 'Base'] = defaults[field];
+      memory[key] = entry;
+      const keys = Object.keys(memory);
+      if (keys.length > BOARD_VIEW_MEMORY_MAX) {
+        keys.sort((a, b) => (Number(memory[a] && memory[a].at) || 0) - (Number(memory[b] && memory[b].at) || 0))
+          .slice(0, keys.length - BOARD_VIEW_MEMORY_MAX)
+          .forEach(oldKey => { delete memory[oldKey]; });
+      }
+      return safeStorageSet(localStorage, BOARD_VIEW_MEMORY_KEY, JSON.stringify(memory));
+    }
+
+    function syncBoardViewControlsUI() {
+      const map = {
+        kanban: document.getElementById('btnViewKanban'),
+        masonry: document.getElementById('btnViewMasonry'),
+        timeline: document.getElementById('btnViewTimeline')
+      };
+      Object.entries(map).forEach(([key, btn]) => {
+        if (!btn) return;
+        const active = key === currentView;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+      const sortAsc = document.getElementById('btnSortAsc');
+      const sortDesc = document.getElementById('btnSortDesc');
+      if (sortAsc) { sortAsc.classList.toggle('active', currentSortOrder === 'asc'); sortAsc.setAttribute('aria-checked', String(currentSortOrder === 'asc')); }
+      if (sortDesc) { sortDesc.classList.toggle('active', currentSortOrder === 'desc'); sortDesc.setAttribute('aria-checked', String(currentSortOrder === 'desc')); }
+      const sortLabel = document.getElementById('boardSortCurrentLabel');
+      if (sortLabel) sortLabel.textContent = currentSortOrder === 'desc' ? '최신순' : '등록순';
+    }
+
+    /* 들어갈 때 프로젝트 정보가 아직 없었거나(바로 열기 링크) 로비 목록보다 서버 값이 새로우면, 처음 받은 서버 응답으로 한 번만 다시 정한다.
+       그 사이 사람이 보기를 직접 바꿨으면 건드리지 않는다. 그리는 것은 부르는 쪽(applySorting)이 한다. */
+    function refineBoardEntryView(boardId) {
+      if (boardEntryViewSettled || currentBoardId === null || String(currentBoardId) !== String(boardId)) return false;
+      boardEntryViewSettled = true;
+      if (boardEntryViewTouched) return false;
+      const next = resolveBoardEntryViewForId(boardId);
+      if (next.view === currentView && next.sort === currentSortOrder) return false;
+      if (next.view !== currentView) {
+        currentView = next.view;
+        currentTopicFilter = 'All';
+        if (currentView === 'timeline') timelineResetScroll = true;
+      }
+      currentSortOrder = next.sort;
+      syncBoardViewControlsUI();
+      return true;
+    }
+
     function resolveEffectiveTheme(boardTheme, viewPrefs, inBoard) {
       const base = inBoard ? normalizeClientBoardTheme(boardTheme) : 'clean';
       const prefs = sanitizeUserViewPrefs(viewPrefs);
@@ -1185,6 +1295,21 @@
       });
       const coverPreview = document.getElementById('boardCoverPreview');
       if (coverPreview) coverPreview.setAttribute('data-board-theme', normalized);
+    }
+
+    /* [v1.9.0 UX-10] 프로젝트 설정 창의 처음 보이는 방식·처음 정렬 고르기(저장은 [설정 저장]에서 함께). */
+    let editBoardDefaultView = 'kanban';
+    let editBoardDefaultSort = 'asc';
+
+    function setBoardDefaultViewPickerValue(view, sort) {
+      editBoardDefaultView = normalizeClientDefaultView(view);
+      editBoardDefaultSort = normalizeClientDefaultSort(sort);
+      document.querySelectorAll('#boardDefaultViewPicker [data-action="select-board-default-view"]').forEach((btn) => {
+        btn.setAttribute('aria-checked', String(btn.dataset.defaultView === editBoardDefaultView));
+      });
+      document.querySelectorAll('#boardDefaultSortPicker [data-action="select-board-default-sort"]').forEach((btn) => {
+        btn.setAttribute('aria-checked', String(btn.dataset.defaultSort === editBoardDefaultSort));
+      });
     }
 
     function selectBoardThemeOption(theme) {
@@ -1856,6 +1981,8 @@
 
     document.addEventListener("DOMContentLoaded", () => {
       updateTeacherAuthUI();
+      /* [v1.9.0 UX-17] 화면 폭이 좁아지거나 넓어지면 카드 댓글 단추 동작·이름을 맞춘다. */
+      bindCommentToggleMediaWatch();
       // [접근성] div 등에 role="button"을 준 요소는 Enter·스페이스로도 누를 수 있게 한다(진짜 button은 브라우저가 처리).
       document.addEventListener('keydown', function (event) {
         if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -1870,6 +1997,13 @@
       document.addEventListener('keydown', handleDialogTabKey);
       document.addEventListener('focusin', rememberFocusForDialogs, true);
       watchDialogOverlays();
+      /* [v1.9.1] 휴대폰에서 상세 창 댓글 입력칸을 누르면 댓글 쓰기 모드로(키보드에 입력칸이 가리지 않게). */
+      document.addEventListener('focusin', event => {
+        const target = event.target;
+        if (!target || typeof target.closest !== 'function') return;
+        if (!target.closest('#viewModalContent .detail-comment-input-area')) return;
+        if (isNarrowCommentLayout()) enterDetailCommentMode();
+      });
       // [v1.7.1 UX-16] 글쓰기 창에 쓰는 글자를 잠깐씩 기기에 남긴다(앱을 벗어날 때는 바로).
       const postModalForDraft = document.getElementById('postModal');
       if (postModalForDraft) {
@@ -2115,8 +2249,14 @@
                 break;
               case 'go-lobby': goToLobby(); break;
               case 'edit-board-header': openEditBoardModalFromHeader(event); break;
-              case 'change-view': changeView(control.dataset.view); break;
-              case 'change-sort': changeSortOrder(control.dataset.sort); break;
+              case 'change-view':
+                changeView(control.dataset.view);
+                rememberBoardViewChoice(currentBoardId, 'view', currentView);
+                break;
+              case 'change-sort':
+                changeSortOrder(control.dataset.sort);
+                rememberBoardViewChoice(currentBoardId, 'sort', currentSortOrder);
+                break;
               case 'open-share': openShareModal(); break;
               case 'open-board-share': {
                 /* [v1.8.0 UX-5] 로비 카드 메뉴: 보드에 들어가지 않고 그 프로젝트의 공유 창을 연다. 닫으면 카드 메뉴 단추로 초점을 돌린다. */
@@ -2142,6 +2282,12 @@
                 break;
               case 'select-board-theme':
                 selectBoardThemeOption(control.dataset.themeValue);
+                break;
+              case 'select-board-default-view':
+                setBoardDefaultViewPickerValue(control.dataset.defaultView, editBoardDefaultSort);
+                break;
+              case 'select-board-default-sort':
+                setBoardDefaultViewPickerValue(editBoardDefaultView, control.dataset.defaultSort);
                 break;
               case 'select-board-cover-mode':
                 selectBoardCoverMode(control.dataset.coverMode);
@@ -2199,7 +2345,7 @@
                 playYoutubePreview(control);
                 break;
               case 'toggle-reaction': toggleReaction(control.dataset.postId); break;
-              case 'toggle-comments': togglePostComments(control.dataset.postId); break;
+              case 'toggle-comments': handleCommentToggle(control.dataset.postId); break;
               case 'toggle-pin': togglePostPin(control.dataset.postId); break;
               case 'set-post-color': setPostColor(control.dataset.postId, control.dataset.color || ''); break;
               case 'approve-post': moderatePost(control.dataset.postId, 'approve'); break;
@@ -2229,6 +2375,7 @@
                 enterBoard(control.dataset.boardId || '', control.dataset.boardName || '');
                 break;
               case 'close-modal': requestCloseModal(control.dataset.modal); break;
+              case 'exit-comment-mode': exitDetailCommentMode(); break;
               case 'submit-board': submitBoard(); break;
               case 'submit-post': submitPost(); break;
               case 'submit-topic': submitTopic(); break;
@@ -5601,6 +5748,7 @@
             lastDataHash = JSON.stringify({ boardId: targetId, data: comparableDirect });
             saveBoardSnapshot(targetId, comparableDirect);
             updateLocalState(directBoard);
+            if (typeof refineBoardEntryView === 'function') refineBoardEntryView(targetId);
             if (typeof updateBoardWriteNotice === 'function') updateBoardWriteNotice();
             renderStudentAuthBar();
             applyEffectiveTheme();
@@ -5745,6 +5893,7 @@
             renderLobby();
           }
         } else {
+          if (typeof refineBoardEntryView === 'function') refineBoardEntryView(requestedBoardId);
           applySorting(true);
         }
         lastFullRefreshAt = Date.now();
@@ -6344,8 +6493,15 @@
      * 지정한 캔버스로 진입합니다. (필요 시 암호 입력을 요구함)
      */
     function applyBoardEntryUI(boardId, boardName) {
-      currentView = 'kanban';
-      currentSortOrder = 'asc';
+      /* [v1.9.0 UX-10] 이 기기에서 직접 바꾼 보기 → 없으면 교사가 정한 처음 보기(없으면 칸반·등록순). 처음 그리기 전에 정해 깜빡임이 없다. */
+      const entryView = typeof resolveBoardEntryViewForId === 'function'
+        ? resolveBoardEntryViewForId(boardId)
+        : { view: 'kanban', sort: 'asc' };
+      currentView = entryView.view;
+      currentSortOrder = entryView.sort;
+      if (currentView === 'timeline') timelineResetScroll = true;
+      boardEntryViewTouched = false;
+      boardEntryViewSettled = false;
       currentTopicFilter = 'All';
       showPendingOnly = false;
       boardSearchOpen = false;
@@ -6357,18 +6513,7 @@
       const boardSearchInput = document.getElementById('boardSearchInput');
       if (boardSearchInput) boardSearchInput.value = '';
 
-      const sortAsc = document.getElementById('btnSortAsc');
-      const sortDesc = document.getElementById('btnSortDesc');
-      if (sortAsc) { sortAsc.classList.add('active'); sortAsc.setAttribute('aria-checked', 'true'); }
-      if (sortDesc) { sortDesc.classList.remove('active'); sortDesc.setAttribute('aria-checked', 'false'); }
-      const sortLabel = document.getElementById('boardSortCurrentLabel');
-      if (sortLabel) sortLabel.textContent = '등록순';
-      const btnKanban = document.getElementById('btnViewKanban');
-      const btnMasonry = document.getElementById('btnViewMasonry');
-      const btnTimeline = document.getElementById('btnViewTimeline');
-      if (btnKanban) { btnKanban.classList.add('active'); btnKanban.setAttribute('aria-pressed', 'true'); }
-      if (btnMasonry) { btnMasonry.classList.remove('active'); btnMasonry.setAttribute('aria-pressed', 'false'); }
-      if (btnTimeline) { btnTimeline.classList.remove('active'); btnTimeline.setAttribute('aria-pressed', 'false'); }
+      if (typeof syncBoardViewControlsUI === 'function') syncBoardViewControlsUI();
 
       const topHeader = document.querySelector('.top-header');
       if (topHeader) topHeader.style.display = 'flex';
@@ -7658,6 +7803,124 @@
       };
     }
 
+    /* [v1.9.0 UX-17] 댓글 입구: 좁은 화면(1099px 이하: 휴대폰·태블릿)에서는 카드 안에서 펼치지 않고 글 상세 창의 댓글 입력칸으로 바로 간다
+       (열 안 스크롤이 겹치고 키보드가 입력칸을 가리는 문제). 넓은 화면(1100px 이상)은 지금처럼 카드 안에서 펼친다. 발표 모드 댓글은 그대로. */
+    /* [v1.9.1] 가로로 둔 태블릿처럼 넓은 터치 기기도 키보드 문제가 같으므로 상세 창으로 보낸다(사용자 결정). */
+    const NARROW_COMMENT_MEDIA = '(max-width: 1099px), (hover: none) and (pointer: coarse)';
+    let narrowCommentMql = null;
+
+    function isNarrowCommentLayout() {
+      try {
+        return Boolean(window.matchMedia && window.matchMedia(NARROW_COMMENT_MEDIA).matches);
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function getCommentToggleLabel(count, expanded) {
+      if (isNarrowCommentLayout()) return `댓글 ${count}개 보기·쓰기`;
+      return `댓글 ${count}개 ${expanded ? '접기' : '펼치기'}`;
+    }
+
+    function getCommentToggleAttrs(postId, count, expanded) {
+      const panelId = `post-comments-${encodeURIComponent(String(postId || ''))}`;
+      if (isNarrowCommentLayout()) {
+        return `aria-haspopup="dialog" aria-label="${escapeHtml(getCommentToggleLabel(count, false))}"`;
+      }
+      return `aria-controls="${escapeHtml(panelId)}" aria-expanded="${expanded}" aria-label="${escapeHtml(getCommentToggleLabel(count, expanded))}"`;
+    }
+
+    /* 화면 폭이 바뀌면 단추 이름·속성을 맞추고, 좁아질 때 카드 안에 펼쳐 둔 댓글은 닫는다(입력 중이던 글은 다시 그리기 전까지 칸 안에 남는다). */
+    function syncCommentToggleMode() {
+      const narrow = isNarrowCommentLayout();
+      if (narrow && expandedCommentPosts.size > 0) {
+        expandedCommentPosts.forEach(key => {
+          const panel = document.getElementById(`post-comments-${encodeURIComponent(key)}`);
+          if (panel) panel.hidden = true;
+        });
+        expandedCommentPosts.clear();
+      }
+      document.querySelectorAll('.comment-toggle-button').forEach(button => {
+        const key = String(button.dataset.postId || '');
+        const count = button.querySelector('.comment-toggle-count')?.textContent || '0';
+        if (narrow) {
+          button.removeAttribute('aria-expanded');
+          button.removeAttribute('aria-controls');
+          button.setAttribute('aria-haspopup', 'dialog');
+          button.setAttribute('aria-label', getCommentToggleLabel(count, false));
+        } else {
+          const expanded = expandedCommentPosts.has(key);
+          button.removeAttribute('aria-haspopup');
+          button.setAttribute('aria-controls', `post-comments-${encodeURIComponent(key)}`);
+          button.setAttribute('aria-expanded', String(expanded));
+          button.setAttribute('aria-label', getCommentToggleLabel(count, expanded));
+        }
+      });
+    }
+
+    function bindCommentToggleMediaWatch() {
+      if (narrowCommentMql || !window.matchMedia) return;
+      try {
+        narrowCommentMql = window.matchMedia(NARROW_COMMENT_MEDIA);
+        if (typeof narrowCommentMql.addEventListener === 'function') narrowCommentMql.addEventListener('change', syncCommentToggleMode);
+        else if (typeof narrowCommentMql.addListener === 'function') narrowCommentMql.addListener(syncCommentToggleMode);
+      } catch (e) {
+        narrowCommentMql = null;
+      }
+    }
+
+    function openPostCommentsInDetail(postId) {
+      const key = String(postId || '');
+      const post = allPosts.find(p => String(p.Post_ID) === key);
+      if (!post || post.isOfflinePending) return false;
+      openViewModal(post.Post_ID);
+      const viewModal = document.getElementById('viewModal');
+      const content = document.getElementById('viewModalContent');
+      if (!viewModal || !content || viewModal.dataset.postId !== key) return false;
+      /* [v1.9.1] 입력칸에 저절로 초점을 주지 않는다: 창이 열리는 중에 키보드가 먼저 올라오면 휴대폰이 화면 위치를 잘못 잡아
+         입력칸이 가려졌다(사용자 확인). 입력칸을 창 위쪽에 두고, 학생이 직접 눌러 키보드를 연다. 댓글을 쓸 수 없으면 목록만 보인다. */
+      if (!enterDetailCommentMode()) {
+        const section = content.querySelector('.detail-comments-section');
+        if (section && typeof section.scrollIntoView === 'function') section.scrollIntoView({ block: 'start' });
+      }
+      return true;
+    }
+
+    /* [v1.9.1] 휴대폰 댓글 쓰기 모드: 키보드가 화면 아래 절반을 덮으므로 글 본문(사진·설명)은 접고,
+       입력칸을 창 위쪽(머리 바로 아래)으로 올리고 댓글은 그 아래에 오래된 것부터(최근 것이 맨 아래) 둔다. 창 전체를 스크롤할 필요가 없다.
+       [글 전체 보기]를 누르거나 창을 닫으면 원래 모양으로 돌아간다. */
+    function enterDetailCommentMode() {
+      const content = document.getElementById('viewModalContent');
+      if (!content || !content.querySelector('.detail-comment-input-area')) return false;
+      content.classList.add('is-comment-mode');
+      scrollDetailCommentsToLatest();
+      return true;
+    }
+
+    /* [v1.9.1] 댓글 쓰기 모드에서는 가장 최근 댓글(맨 아래)이 보이게 본문을 맨 아래로 내린다. */
+    function scrollDetailCommentsToLatest() {
+      const content = document.getElementById('viewModalContent');
+      if (!content || !content.classList.contains('is-comment-mode')) return;
+      const body = content.querySelector('.view-modal-body');
+      if (body) body.scrollTop = body.scrollHeight;
+    }
+
+    function exitDetailCommentMode() {
+      const content = document.getElementById('viewModalContent');
+      if (!content) return;
+      content.classList.remove('is-comment-mode');
+      const body = content.querySelector('.view-modal-body');
+      if (body) body.scrollTop = 0;
+    }
+
+    function handleCommentToggle(postId) {
+      if (isNarrowCommentLayout()) {
+        openPostCommentsInDetail(postId);
+        return;
+      }
+      togglePostComments(postId);
+    }
+
     function togglePostComments(postId) {
       const key = String(postId || '');
       const panel = document.getElementById(`post-comments-${encodeURIComponent(key)}`);
@@ -7672,7 +7935,7 @@
         if (button.dataset.postId !== key) return;
         button.setAttribute('aria-expanded', String(isExpanded));
         const count = button.querySelector('.comment-toggle-count')?.textContent || '0';
-        button.setAttribute('aria-label', `댓글 ${count}개 ${isExpanded ? '접기' : '펼치기'}`);
+        button.setAttribute('aria-label', getCommentToggleLabel(count, isExpanded));
       });
     }
 
@@ -7888,11 +8151,10 @@
       const postComments = allComments.filter(c => c.Post_ID === post.Post_ID);
       const postId = String(post.Post_ID || '');
       const commentsPanelId = `post-comments-${encodeURIComponent(postId)}`;
-      const commentsExpanded = expandedCommentPosts.has(postId);
+      const commentsExpanded = expandedCommentPosts.has(postId) && !isNarrowCommentLayout();
       const commentToggleHtml = post.isOfflinePending ? '' : `
         <button type="button" class="comment-toggle-button" data-action="toggle-comments"
-          data-post-id="${escapeHtml(postId)}" aria-controls="${escapeHtml(commentsPanelId)}"
-          aria-expanded="${commentsExpanded}" aria-label="댓글 ${postComments.length}개 ${commentsExpanded ? '접기' : '펼치기'}">
+          data-post-id="${escapeHtml(postId)}" ${getCommentToggleAttrs(postId, postComments.length, commentsExpanded)}>
           ${iconCommentBubble}
           <span class="comment-toggle-count">${postComments.length}</span>
         </button>`;
@@ -8074,6 +8336,7 @@
       if (post.isOfflinePending) return;
       const displayData = getPostDisplayData(post);
       const modalContent = document.getElementById('viewModalContent');
+      if (modalContent) modalContent.classList.remove('is-comment-mode');
       let mediaHtml = '';
 
       if (post.File_ID && post.File_MimeType) {
@@ -8163,6 +8426,7 @@
             <div class="view-modal-date">${escapeHtml(dateStr)}</div>
             ${renderReactionButton(post, 'detail-reaction-button')}
           </div>
+          <button type="button" class="view-comment-mode-exit" data-action="exit-comment-mode">글 전체 보기</button>
           <section class="detail-comments-section" aria-label="댓글">
             <div class="detail-comments-heading"><h3>댓글</h3><span class="detail-comment-count">${postComments.length}</span></div>
             <div class="detail-comment-list">${renderPostCommentItems(postComments, postKey, canWrite, 'comment-bubble-detail-')}</div>
@@ -8188,8 +8452,10 @@
       const count = document.querySelector('#viewModalContent .detail-comment-count');
       if (!list || !count) return;
       const comments = allComments.filter(comment => String(comment.Post_ID) === String(postId));
+      const grew = comments.length > Number(count.textContent || 0);
       count.textContent = String(comments.length);
       list.innerHTML = renderPostCommentItems(comments, String(postId), canWriteCurrentBoard(), 'comment-bubble-detail-');
+      if (grew) scrollDetailCommentsToLatest();
     }
 
     function loadPresentModePreferences() {
@@ -10526,6 +10792,7 @@
       document.getElementById('clearBoardPassword').checked = false;
       previewBoardTheme = null;
       setBoardThemePickerValue(board.theme || 'clean');
+      setBoardDefaultViewPickerValue(board.defaultView, board.defaultSort);
       initBoardCoverSection(board);
       document.getElementById('editBoardModal').style.display = 'flex';
 
@@ -10550,6 +10817,13 @@
       }
       board.policy = result.board.policy;
       if (result.board.theme) { board.theme = result.board.theme; setBoardThemePickerValue(board.theme); }
+      if (result.board.defaultView || result.board.defaultSort) {
+        const viewPickerUntouched = editBoardDefaultView === normalizeClientDefaultView(board.defaultView)
+          && editBoardDefaultSort === normalizeClientDefaultSort(board.defaultSort);
+        board.defaultView = normalizeClientDefaultView(result.board.defaultView);
+        board.defaultSort = normalizeClientDefaultSort(result.board.defaultSort);
+        if (viewPickerUntouched) setBoardDefaultViewPickerValue(board.defaultView, board.defaultSort);
+      }
       if (result.board.pendingCount !== undefined) board.pendingCount = result.board.pendingCount;
       setBoardPolicyForm(boardId, board.policy);
     }
@@ -10610,6 +10884,13 @@
           || nextPolicy.requireJoinKey !== previousPolicy.requireJoinKey
         )
       );
+      /* [v1.9.0 UX-10] 처음 보기는 바뀐 값만 updateBoardPolicy로 보낸다(운영 정책을 아직 못 불러왔어도 저장할 수 있다). */
+      const oldDefaults = getBoardViewDefaults(board);
+      const nextDefaultView = normalizeClientDefaultView(editBoardDefaultView);
+      const nextDefaultSort = normalizeClientDefaultSort(editBoardDefaultSort);
+      const defaultViewChanged = nextDefaultView !== oldDefaults.view;
+      const defaultSortChanged = nextDefaultSort !== oldDefaults.sort;
+      const viewDefaultsChanged = defaultViewChanged || defaultSortChanged;
       const settingsChanged = (
         newName !== String(oldName || '').replace(/^'/, '')
         || Boolean(newPassword)
@@ -10637,7 +10918,7 @@
 
       let settingsSaved = false;
       try {
-        if (settingsChanged || !policyChanged) {
+        if (settingsChanged || (!policyChanged && !viewDefaultsChanged)) {
           const editRes = await sendGASRequest({
             action: 'editBoard',
             boardId: boardId,
@@ -10649,7 +10930,7 @@
           });
           if (!editRes || !editRes.success) {
             restoreBoardCoverFields(board, oldCoverSnap);
-            const msg = policyChanged
+            const msg = (policyChanged || viewDefaultsChanged)
               ? '설정을 저장하지 못했어요. 운영 정책도 아직 저장하지 않았어요. 다시 [설정 저장]을 눌러 주세요.'
               : ('수정 실패: ' + ((editRes && editRes.message) || '오류가 발생했습니다.'));
             if (policyStatus) policyStatus.textContent = msg;
@@ -10669,25 +10950,28 @@
           }
         }
 
-        if (policyChanged) {
-          const policyPayload = {
-            action: 'updateBoardPolicy',
-            boardId: boardId,
-            isFrozen: nextPolicy.isFrozen,
-            allowComments: nextPolicy.allowComments,
-            allowReactions: nextPolicy.allowReactions,
-            requireApproval: nextPolicy.requireApproval,
-            theme: selectedTheme
-          };
-          // 참여 링크 스위치는 실제로 바꾼 경우에만 보낸다(옛 화면 값으로 켜진 보호를 끄지 않게).
-          if (nextPolicy.requireJoinKey !== previousPolicy.requireJoinKey) {
-            policyPayload.requireJoinKey = nextPolicy.requireJoinKey;
+        if (policyChanged || viewDefaultsChanged) {
+          const policyPayload = { action: 'updateBoardPolicy', boardId: boardId };
+          if (policyChanged) {
+            policyPayload.isFrozen = nextPolicy.isFrozen;
+            policyPayload.allowComments = nextPolicy.allowComments;
+            policyPayload.allowReactions = nextPolicy.allowReactions;
+            policyPayload.requireApproval = nextPolicy.requireApproval;
+            policyPayload.theme = selectedTheme;
+            // 참여 링크 스위치는 실제로 바꾼 경우에만 보낸다(옛 화면 값으로 켜진 보호를 끄지 않게).
+            if (nextPolicy.requireJoinKey !== previousPolicy.requireJoinKey) {
+              policyPayload.requireJoinKey = nextPolicy.requireJoinKey;
+            }
           }
+          if (defaultViewChanged) policyPayload.defaultView = nextDefaultView;
+          if (defaultSortChanged) policyPayload.defaultSort = nextDefaultSort;
           const polRes = await sendGASRequest(policyPayload);
           if (!polRes || !polRes.success) {
             const msg = settingsSaved
-              ? '설정은 저장했지만 운영 정책은 저장하지 못했어요. 다시 [설정 저장]을 눌러 주세요.'
-              : ((polRes && polRes.message) || '운영 정책을 저장하지 못했어요.');
+              ? (policyChanged
+                ? '설정은 저장했지만 운영 정책은 저장하지 못했어요. 다시 [설정 저장]을 눌러 주세요.'
+                : '설정은 저장했지만 처음 보이는 방식은 저장하지 못했어요. 다시 [설정 저장]을 눌러 주세요.')
+              : ((polRes && polRes.message) || (policyChanged ? '운영 정책을 저장하지 못했어요.' : '처음 보이는 방식을 저장하지 못했어요.'));
             if (policyStatus) policyStatus.textContent = msg;
             alert(msg);
             if (settingsSaved) {
@@ -10696,9 +10980,15 @@
             }
             return;
           }
-          board.policy = polRes.policy ? { ...previousPolicy, ...polRes.policy } : { ...previousPolicy, ...nextPolicy };
-          if (polRes.theme) board.theme = normalizeClientBoardTheme(polRes.theme);
-          setBoardPolicyForm(boardId, board.policy);
+          if (policyChanged) {
+            board.policy = polRes.policy ? { ...previousPolicy, ...polRes.policy } : { ...previousPolicy, ...nextPolicy };
+            setBoardPolicyForm(boardId, board.policy);
+          } else if (polRes.policy && board.policy && typeof board.policy === 'object') {
+            board.policy = { ...board.policy, ...polRes.policy };
+          }
+          if (polRes.theme && policyChanged) board.theme = normalizeClientBoardTheme(polRes.theme);
+          board.defaultView = normalizeClientDefaultView(polRes.defaultView || nextDefaultView);
+          board.defaultSort = normalizeClientDefaultSort(polRes.defaultSort || nextDefaultSort);
         }
 
         previewBoardTheme = null;

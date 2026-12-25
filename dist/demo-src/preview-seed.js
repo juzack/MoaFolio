@@ -47,13 +47,13 @@ function seedSheets() {
       ["Is_Global_Frozen", "FALSE"]
     ],
     Boards: [
-      ["Board_ID", "Board_Name", "Board_Password", "Created_At", "Last_Accessed", "Is_Visible", "Board_Theme"],
-      ["b_open", "5학년 과학 탐구", "", d10, m3, "TRUE", "clean"],
-      ["b_reading", "우리 반 독서 기록장", "", d7, h1, "TRUE", "pop"],
-      ["b_locked", "수학 문제 만들기 (암호 A1)", "A1", d7, d1, "TRUE", "midnight"],
-      ["b_art", "미술 작품 전시회", "", d10, d3, "TRUE", "classic"],
-      ["b_career", "6학년 진로 탐색 (암호 B2)", "B2", d10, d7, "TRUE", "clean"],
-      ["b_hidden", "학급 회의 안건", "", now, "", "FALSE", "pop"]
+      ["Board_ID", "Board_Name", "Board_Password", "Created_At", "Last_Accessed", "Is_Visible", "Board_Theme", "Default_View", "Default_Sort"],
+      ["b_open", "5학년 과학 탐구", "", d10, m3, "TRUE", "clean", "", ""],
+      ["b_reading", "우리 반 독서 기록장", "", d7, h1, "TRUE", "pop", "", ""],
+      ["b_locked", "수학 문제 만들기 (암호 A1)", "A1", d7, d1, "TRUE", "midnight", "", ""],
+      ["b_art", "미술 작품 전시회", "", d10, d3, "TRUE", "classic", "masonry", "desc"],
+      ["b_career", "6학년 진로 탐색 (암호 B2)", "B2", d10, d7, "TRUE", "clean", "", ""],
+      ["b_hidden", "학급 회의 안건", "", now, "", "FALSE", "pop", "", ""]
     ],
     Topics: [
       ["Board_ID", "Topic_Name", "Timestamp", "Is_Hidden"],
