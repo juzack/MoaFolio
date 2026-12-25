@@ -52,6 +52,9 @@
     let presentModePostIds = [];
     let presentModeIndex = -1;
     let presentModeTrigger = null;
+    // [v1.6.6 UX-7] 칸반 발표: 화면 순서대로의 모둠 목록 [{ topic, postIds }]과 지금 모둠. 칸반이 아니면 비어 있다.
+    let presentModeGroups = [];
+    let presentModeGroupTopic = '';
     let presentModeImageFit = true;
     let presentModeCaptionVisible = true;
     let presentModeCommentsVisible = false;
@@ -293,6 +296,9 @@
       'eye-off': '<path d="M9.88 5.09A10.94 10.94 0 0 1 12 5c5.5 0 9 7 9 7a15.7 15.7 0 0 1-2.95 3.82"></path><path d="M6.61 6.61C3.9 8.3 2 10.7 2 12c.5.7 4 7 10 7a10.5 10.5 0 0 0 4.16-.85"></path><path d="M10.58 10.58a2 2 0 0 0 2.83 2.83"></path><line x1="2" y1="2" x2="22" y2="22"></line>',
       'send': '<line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>',
       'play': '<path d="M8 5v14l11-7z" stroke="none"></path>',
+      'palette': '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.56-2.5 5.56-5.56C21.97 6.01 17.46 2 12 2z"></path>',
+      'pin-off': '<path d="M12 17v5"></path><path d="M9 3h6l-1 7 4 3H6l4-3z"></path><path d="M3 3l18 18"></path>',
+      'presentation': '<path d="M2 3h20"></path><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"></path><path d="m7 21 5-5 5 5"></path><path d="M10 7.5v5l4-2.5z"></path>',
       'link-doc': '<path d="M7 3h7l5 5v13H7z"></path><path d="M14 3v5h5M10 13h6M10 17h6"></path>',
       'plus': '<path d="M12 5v14"></path><path d="M5 12h14"></path>',
       'settings': '<circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>',
@@ -408,7 +414,7 @@
       if (titleEl) titleEl.innerText = title;
       setCustomAlertIcon(iconEl, icon);
       
-      buttonsContainer.innerHTML = `<button id="customAlertBtnOk" class="submit-btn" style="margin: 0; padding: 12px 32px; border-radius: 12px; background: var(--primary); color: var(--on-primary); border: none; font-weight: 800; cursor: pointer;">확인</button>`;
+      buttonsContainer.innerHTML = `<button id="customAlertBtnOk" class="btn btn--primary">확인</button>`;
       
       modal.style.display = 'flex';
       
@@ -441,8 +447,8 @@
       setCustomAlertIcon(iconEl, icon);
       
       buttonsContainer.innerHTML = `
-        <button id="customAlertBtnCancel" class="cancel-btn" style="padding: 12px 24px; border-radius: 12px; border: 1px solid var(--outline-variant); background: var(--surface-white); color: var(--on-surface); font-weight: bold; cursor: pointer;">취소</button>
-        <button id="customAlertBtnOk" class="submit-btn" style="margin: 0; padding: 12px 24px; border-radius: 12px; background: var(--color-danger-action); color: var(--on-primary); border: none; font-weight: 800; cursor: pointer;">확인</button>
+        <button id="customAlertBtnCancel" class="btn btn--secondary">취소</button>
+        <button id="customAlertBtnOk" class="btn btn--danger">확인</button>
       `;
       
       modal.style.display = 'flex';
@@ -1895,6 +1901,18 @@
               case 'present-next':
                 movePresentPost(1);
                 break;
+              case 'present-next-group':
+                movePresentToNextGroup();
+                break;
+              case 'present-prev-group':
+                movePresentToPrevGroup();
+                break;
+              case 'present-board':
+                openBoardPresentMode(control);
+                break;
+              case 'present-topic':
+                openTopicPresentMode(control.dataset.topicName, control);
+                break;
               case 'present-toggle-mode':
                 togglePresentMode();
                 break;
@@ -1924,6 +1942,9 @@
               case 'edit-topic': editTopic(control.dataset.topicName); break;
               case 'delete-topic': deleteTopic(control.dataset.topicName); break;
               case 'open-post-modal': openPostModal(control.dataset.topicName); break;
+              case 'open-post-fab': openPostModalFromFab(); break;
+              case 'retry-upload': retryInflightUpload(control.dataset.uploadId); break;
+              case 'edit-upload': editInflightUpload(control.dataset.uploadId); break;
               case 'open-topic-modal': openTopicModal(); break;
               case 'submit-comment':
                 submitComment(control.dataset.postId, control.closest('.comment-input-area'));
@@ -2568,6 +2589,13 @@
       if (identityChanged && hasVerifiedIdentity) {
         setTimeout(() => processOfflineQueue(true), 0);
       }
+      if (identityChanged) {
+        try {
+          clearStaleInflightUploads();
+        } catch (e) {
+          console.warn('올리기 카드 정리 실패', e);
+        }
+      }
     }
 
     function saveSessionResponse(result, options) {
@@ -3073,7 +3101,7 @@
       if (emptyTrashBtn) emptyTrashBtn.disabled = trashItems.length === 0;
       if (trashItems.length === 0) {
         const empty = document.createElement('p');
-        empty.className = 'trash-empty-state';
+        empty.className = 'empty-state trash-empty-state';
         empty.textContent = '휴지통이 비어 있습니다.';
         list.appendChild(empty);
         return;
@@ -3199,6 +3227,25 @@
       }
     }
 
+    // [v1.6.7] 영구 삭제 뒤 Drive 휴지통으로 옮기지 못한 첨부 파일 알림(없으면 빈 글자).
+    function describePurgeDriveWarning(result, emptied) {
+      const count = Math.max(0, Math.floor(Number(result && result.driveWarning) || 0));
+      if (count === 0) return '';
+      const lead = emptied ? '휴지통은 비웠지만' : '영구 삭제했지만';
+      return `${lead} 첨부 파일 ${count}개를 Drive 휴지통으로 옮기지 못했어요. 시트 메뉴의 첨부파일 공유 점검에서 확인해 주세요.`;
+    }
+
+    // 영구 삭제·비우기 결과 알림. 첨부 파일을 다 옮기지 못했으면 완료 대신 경고를 남긴다.
+    function showPurgeResult(result, listed, emptied, successText) {
+      const driveWarning = describePurgeDriveWarning(result, emptied);
+      if (listed) {
+        if (driveWarning) setTrashStatus(driveWarning, 'warning');
+        else setTrashStatus(successText, 'success');
+      } else if (driveWarning) {
+        showToastNotification(driveWarning, 'error');
+      }
+    }
+
     function purgeTrash(opId) {
       if (!isTeacherMode || !opId) return;
       showConfirm('영구 삭제한 항목은 복구할 수 없습니다. 계속하시겠습니까?', async function() {
@@ -3207,9 +3254,8 @@
           setTrashStatus(getTrashErrorMessage(result), 'error');
           return;
         }
-        if (await listTrash()) {
-          setTrashStatus(`영구 삭제 완료: ${Number(result.purged) || 0}개 항목`, 'success');
-        }
+        const listed = await listTrash();
+        showPurgeResult(result, listed, false, `영구 삭제 완료: ${Number(result.purged) || 0}개 항목`);
       }, null, '영구 삭제', '!');
     }
 
@@ -3225,9 +3271,8 @@
           setTrashStatus(getTrashErrorMessage(result), 'error');
           return;
         }
-        if (await listTrash()) {
-          setTrashStatus(`휴지통 비우기 완료: ${Number(result.purged) || 0}개 항목`, 'success');
-        }
+        const listed = await listTrash();
+        showPurgeResult(result, listed, true, `휴지통 비우기 완료: ${Number(result.purged) || 0}개 항목`);
       }, null, '휴지통 비우기', '!');
     }
 
@@ -3734,7 +3779,10 @@
       if (!authorName) return alert('작성자 이름을 입력해 주세요.');
       if (!name || !content) return alert('제목과 내용을 모두 입력해 주세요.');
 
+      if (!topic) return alert('어디에 올릴지 골라 주세요.');
+
       const draftAttachmentGen = attachmentSelectionGen;
+      const uploadBoardId = currentBoardId;
       closeModal('postModal', { keepPostDraftId: true });
       
       // 비차단 미니 업로드 토스트 카드 생성
@@ -3745,7 +3793,7 @@
       card.className = 'mini-upload-card';
       card.id = uploadId;
       card.innerHTML = `
-        <div style="position: relative; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+        <div class="mini-progress-wrap">
           <svg class="mini-progress-svg" viewBox="0 0 36 36">
             <circle class="mini-progress-bg" cx="18" cy="18" r="14"></circle>
             <circle class="mini-progress-bar" id="bar-${uploadId}" cx="18" cy="18" r="14"></circle>
@@ -3795,6 +3843,11 @@
       };
       const restoreDraft = (message) => {
         document.getElementById('postTopic').value = draft.topic;
+        const topicSelect = document.getElementById('postTopicSelect');
+        if (topicSelect) {
+          topicSelect.value = draft.topic;
+          if (topicSelect.classList) topicSelect.classList.remove('is-empty');
+        }
         document.getElementById('postAuthor').value = draft.authorName;
         document.getElementById('postName').value = draft.name;
         document.getElementById('postContent').value = draft.content;
@@ -3973,16 +4026,54 @@
       };
 
       const postRequestId = payload.requestId;
+      // [v1.6.6 UX-14] 서버 응답을 기다리는 동안 그 모둠에 '올리는 중' 카드를 먼저 그리고 그 카드로 옮겨 간다.
+      const uploadEntry = {
+        boardId: uploadBoardId,
+        state: 'sending',
+        signature: onlinePostSig,
+        payload: payload,
+        restoreDraft: restoreDraft,
+        needsApproval: uploadNeedsApproval(uploadBoardId),
+        awaiting: true,
+        owner: currentUploadOwnerKey(),
+        post: {
+          Board_ID: uploadBoardId,
+          Post_ID: uploadId,
+          Topic: topic,
+          Name: name,
+          Content: content,
+          link: localLinkData,
+          File_ID: fileData ? "local_temp" : "",
+          File_MimeType: fileMimeType,
+          Local_File_Data: fileData,
+          Timestamp: new Date().toISOString(),
+          Author_Name: authorName,
+          isMine: true,
+          isOfflinePending: true,
+          uploadState: 'sending'
+        }
+      };
+      inflightUploads.set(uploadId, uploadEntry);
+      if (currentBoardId === uploadBoardId) {
+        if (currentTopicFilter !== 'All' && String(topic).trim() !== String(currentTopicFilter).trim()) {
+          currentTopicFilter = topic;
+        }
+        renderBoard();
+        revealPostCard(uploadId, false);
+      }
+
       sendGASRequest(payload).then(async (result) => {
         clearInterval(progressInterval);
+        uploadEntry.awaiting = false;
         const cardEl = document.getElementById(uploadId);
         
         if (result.success) {
+          const isPendingApproval = result.approval === 'Pending';
           if (progressMode === "FULL_OVERLAY") {
             showLoading(false);
-            showToastNotification("작품이 성공적으로 등록되었습니다!", "success");
+            showToastNotification(isPendingApproval ? "작품을 올렸어요. 선생님이 확인하면 모두에게 보여요." : "작품이 성공적으로 등록되었습니다!", "success");
           } else {
-            updateProgress(100, "게시 완료!");
+            updateProgress(100, isPendingApproval ? "올렸어요 · 선생님 확인을 기다려요" : "게시 완료!");
             const barEl = document.getElementById(`bar-${uploadId}`);
             const textEl = document.getElementById(`text-${uploadId}`);
             if (barEl) {
@@ -3994,27 +4085,7 @@
             }
           }
 
-          const newPost = {
-            Board_ID: currentBoardId,
-            Post_ID: result.postId,
-            Topic: topic,
-            Name: name,
-            Content: content,
-            link: localLinkData,
-            File_ID: result.fileId || "",
-            File_MimeType: result.fileMimeType || "",
-            Timestamp: new Date().toISOString(),
-            Author_Name: authorName,
-            isMine: true,
-            approval: result.approval || 'Approved'
-          };
-          allPosts.push(newPost);
-
-          if (currentTopicFilter !== 'All' && String(topic).trim() !== String(currentTopicFilter).trim()) {
-            currentTopicFilter = topic;
-          }
-
-          renderBoard();
+          finishInflightUpload(uploadId, result);
 
           if (progressMode === "FULL_OVERLAY") {
             syncState();
@@ -4048,7 +4119,7 @@
           if (isUncertainWriteResponse(result)) {
             markPostDraftRetryable(onlinePostSig, postRequestId);
           }
-          restoreDraft('오류가 발생했습니다: ' + (result.message || '작품을 등록하지 못했습니다.'));
+          failInflightUpload(uploadId, result);
           
           if (progressMode !== "FULL_OVERLAY") {
             setTimeout(() => {
@@ -4062,6 +4133,193 @@
           }
         }
       });
+    }
+
+    // [v1.6.6 UX-14] '올리는 중' 카드 목록. 서버 목록(allPosts)을 다시 받아도 사라지지 않게 따로 두고 renderBoard가 끝에 붙인다.
+    const inflightUploads = new Map();
+
+    // '올리는 중' 카드 상태 전이: sending → done(성공) | failed(실패), failed → sending(다시 시도) | removed(고치기).
+    function nextUploadCardState(state, event) {
+      if (state === 'sending' && event === 'success') return 'done';
+      if (state === 'sending' && event === 'fail') return 'failed';
+      if (state === 'failed' && event === 'retry') return 'sending';
+      if (state === 'failed' && event === 'edit') return 'removed';
+      if (state === 'failed' && event === 'dismiss') return 'removed';
+      return state;
+    }
+
+    // '올리는 중' 카드 글자. 승인이 필요한 보드면 올린 뒤 선생님 확인을 기다린다는 것을 함께 알린다.
+    function describeUploadCard(state, options) {
+      const opts = options || {};
+      if (state === 'failed') {
+        return { badge: '올리지 못했어요', note: opts.message ? String(opts.message) : '연결을 확인하고 다시 시도해 주세요.' };
+      }
+      return {
+        badge: '올리는 중…',
+        note: opts.needsApproval ? '다 올라가면 선생님이 확인한 뒤 모두에게 보여요.' : ''
+      };
+    }
+
+    function uploadNeedsApproval(boardId) {
+      const teacher = typeof isTeacherMode !== 'undefined' && isTeacherMode === true;
+      const board = allBoards.find(item => item.Board_ID === boardId);
+      return !teacher && Boolean(board && board.policy && board.policy.requireApproval);
+    }
+
+    function findBoardCardElement(postId) {
+      const board = document.getElementById('board');
+      if (!board || typeof board.querySelectorAll !== 'function') return null;
+      return Array.from(board.querySelectorAll('.card[data-post-id]'))
+        .find(card => card.getAttribute('data-post-id') === String(postId)) || null;
+    }
+
+    // 카드로 옮겨 가고(highlight면 잠깐 강조) 보이게 한다. 칸반 열 안, 가로 칸반, 타임라인 모두 가장 가까운 스크롤 상자가 움직인다.
+    function revealPostCard(postId, highlight) {
+      const run = () => {
+        const card = findBoardCardElement(postId);
+        if (!card) return;
+        if (typeof card.scrollIntoView === 'function') {
+          const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          card.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+        }
+        if (highlight) {
+          card.classList.add('just-posted');
+          setTimeout(() => card.classList.remove('just-posted'), 1600);
+        }
+      };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+      else run();
+    }
+
+    // [v1.6.7] 카드를 만든 사람(신원). 공용 기기에서 로그아웃·다른 사람 로그인 뒤에는 앞 사람 카드를 다루지 않는다.
+    function currentUploadOwnerKey() {
+      if (typeof currentIdentity === 'undefined' || !currentIdentity) return '';
+      return String(currentIdentity.kind || '') + ':' + String(currentIdentity.userId || '');
+    }
+
+    function isUploadOwnedByCurrentUser(entry) {
+      return Boolean(entry) && String(entry.owner || '') === currentUploadOwnerKey();
+    }
+
+    // [v1.6.7] 로그아웃하거나 다른 사람으로 로그인하면 '올리지 못했어요' 카드와 응답을 기다리지 않는 '올리는 중' 카드를 지운다.
+    // 응답을 기다리는 카드는 남겨 결과를 받되, 결과가 오면 아래 finish/fail에서 주인이 다르면 조용히 지운다.
+    // 오프라인 업로드 대기열(offlineQueue)은 여기서 건드리지 않는다(원래 규칙대로 계정별로 보류·전송).
+    function clearStaleInflightUploads() {
+      let removed = 0;
+      Array.from(inflightUploads.entries()).forEach(([id, entry]) => {
+        if (!entry) return;
+        if (entry.state === 'failed' || (entry.state === 'sending' && entry.awaiting !== true)) {
+          inflightUploads.delete(id);
+          removed++;
+        }
+      });
+      if (removed > 0 && currentBoardId !== null) renderBoard();
+      return removed;
+    }
+
+    function dropForeignInflightUpload(uploadId, entry) {
+      inflightUploads.delete(uploadId);
+      if (currentBoardId === entry.boardId) renderBoard();
+    }
+
+    function finishInflightUpload(uploadId, result) {
+      const entry = inflightUploads.get(uploadId);
+      if (!entry) return;
+      if (!isUploadOwnedByCurrentUser(entry)) {
+        dropForeignInflightUpload(uploadId, entry);
+        return;
+      }
+      entry.state = nextUploadCardState(entry.state, 'success');
+      inflightUploads.delete(uploadId);
+      const local = entry.post;
+      const newPost = {
+        Board_ID: entry.boardId,
+        Post_ID: result.postId,
+        Topic: local.Topic,
+        Name: local.Name,
+        Content: local.Content,
+        link: local.link,
+        File_ID: result.fileId || "",
+        File_MimeType: result.fileMimeType || "",
+        Timestamp: local.Timestamp,
+        Author_Name: local.Author_Name,
+        isMine: true,
+        approval: result.approval || 'Approved'
+      };
+      if (!allPosts.some(post => String(post.Post_ID) === String(result.postId))) {
+        allPosts.push(newPost);
+      }
+      if (currentBoardId !== entry.boardId) return;
+      if (currentTopicFilter !== 'All' && String(local.Topic).trim() !== String(currentTopicFilter).trim()) {
+        currentTopicFilter = local.Topic;
+      }
+      renderBoard();
+      revealPostCard(result.postId, true);
+    }
+
+    function failInflightUpload(uploadId, result) {
+      const entry = inflightUploads.get(uploadId);
+      if (!entry) return;
+      if (!isUploadOwnedByCurrentUser(entry)) {
+        dropForeignInflightUpload(uploadId, entry);
+        return;
+      }
+      entry.state = nextUploadCardState(entry.state, 'fail');
+      entry.message = (result && result.message) || '작품을 등록하지 못했습니다.';
+      entry.post.uploadState = entry.state;
+      entry.post.uploadMessage = entry.message;
+      showToastNotification('작품을 올리지 못했어요: ' + entry.message + ' 카드에서 [다시 시도]나 [고치기]를 눌러 주세요.', 'error');
+      if (currentBoardId === entry.boardId) {
+        renderBoard();
+        revealPostCard(uploadId, false);
+      }
+    }
+
+    // [다시 시도]: 응답을 못 받은 경우(결과 불명)에는 같은 요청 ID로 다시 보내 서버가 중복을 막게 하고, 그 밖에는 새 ID로 보낸다.
+    async function retryInflightUpload(uploadId) {
+      const entry = inflightUploads.get(uploadId);
+      if (!entry || entry.state !== 'failed') return;
+      if (!isUploadOwnedByCurrentUser(entry)) {
+        dropForeignInflightUpload(uploadId, entry);
+        return;
+      }
+      if (!requireBoardWritePermission()) return;
+      entry.state = nextUploadCardState(entry.state, 'retry');
+      entry.post.uploadState = entry.state;
+      entry.post.uploadMessage = '';
+      const payload = { ...entry.payload, requestId: resolvePostDraftRequestId(entry.signature) };
+      entry.payload = payload;
+      entry.awaiting = true;
+      if (currentBoardId === entry.boardId) renderBoard();
+      const result = await sendGASRequest(payload);
+      entry.awaiting = false;
+      if (!inflightUploads.has(uploadId)) return;
+      if (!isUploadOwnedByCurrentUser(entry)) {
+        dropForeignInflightUpload(uploadId, entry);
+        return;
+      }
+      if (result && result.success) {
+        showToastNotification(result.approval === 'Pending' ? '작품을 올렸어요. 선생님이 확인하면 모두에게 보여요.' : '작품을 올렸어요.', 'success');
+        finishInflightUpload(uploadId, result);
+        syncState();
+        return;
+      }
+      if (isUncertainWriteResponse(result)) markPostDraftRetryable(entry.signature, payload.requestId);
+      failInflightUpload(uploadId, result || {});
+    }
+
+    // [고치기]: 카드를 지우고 쓴 내용(첨부 포함)을 글쓰기 창에 다시 채운다(예전 실패 흐름과 같음).
+    function editInflightUpload(uploadId) {
+      const entry = inflightUploads.get(uploadId);
+      if (!entry || entry.state !== 'failed') return;
+      if (!isUploadOwnedByCurrentUser(entry)) {
+        dropForeignInflightUpload(uploadId, entry);
+        return;
+      }
+      entry.state = nextUploadCardState(entry.state, 'edit');
+      inflightUploads.delete(uploadId);
+      if (currentBoardId === entry.boardId) renderBoard();
+      entry.restoreDraft('고친 뒤 다시 게시해 주세요.');
     }
 
     function showViewPasswordLock() {
@@ -4096,7 +4354,7 @@
               <p class="password-dialog-error" role="alert" hidden></p>
               <div class="modal-actions">
                 <button type="button" class="cancel-btn" data-role="cancel">취소</button>
-                <button type="submit" class="submit-btn" data-role="ok" style="margin: 0;">확인</button>
+                <button type="submit" class="btn btn--primary" data-role="ok">확인</button>
               </div>
             </form>
           </div>`;
@@ -4732,7 +4990,7 @@
         hasCounts: true,
         posts: board.postCount,
         topics: board.topicCount,
-        text: `글 ${board.postCount} · 모둠 ${board.topicCount}`
+        text: `글 ${board.postCount} · 주제 ${board.topicCount}`
       };
     }
 
@@ -4863,7 +5121,7 @@
       if (boardsToRender.length === 0) {
         // [Q1-10] 빈 상태: 아이콘 + 상황별 안내 + (검색 중이면) 검색어 지우기
         const empty = document.createElement('div');
-        empty.className = 'lobby-empty-state';
+        empty.className = 'empty-state lobby-empty-state';
         const emptyIcon = document.createElement('span');
         emptyIcon.className = 'lobby-empty-icon';
         emptyIcon.setAttribute('aria-hidden', 'true');
@@ -4924,7 +5182,7 @@
           : '';
 
         const metricsLeftHtml = scaleInfo.hasCounts
-          ? `<span class="lobby-metric-item">${fileTextIcon}<span class="lobby-metric-text">글 ${scaleInfo.posts}</span></span><span class="lobby-metric-item">${usersIcon}<span class="lobby-metric-text">모둠 ${scaleInfo.topics}</span></span>`
+          ? `<span class="lobby-metric-item">${fileTextIcon}<span class="lobby-metric-text">글 ${scaleInfo.posts}</span></span><span class="lobby-metric-item">${usersIcon}<span class="lobby-metric-text">주제 ${scaleInfo.topics}</span></span>`
           : `<span class="lobby-metric-item lobby-metric-locked">${lockMetricIcon}<span class="lobby-metric-text">암호를 입력하면 보여요</span></span>`;
         const metricsHtml = `
           <div class="lobby-metrics-left">${metricsLeftHtml}</div>
@@ -5128,6 +5386,7 @@
       if (topHeader) topHeader.style.display = 'none';
       const boardContainer = document.getElementById('boardContainer');
       if (boardContainer) boardContainer.style.display = 'none';
+      document.body.classList.remove('has-post-fab');
       const lobby = document.getElementById('lobbyContainer');
       if (lobby) {
         lobby.style.display = 'block';
@@ -5394,13 +5653,153 @@
       if (!isSilent) showLoading(false);
     }
 
+    // [v1.6.6] 사용성 계산 함수 시작 (화면을 건드리지 않는 순수 계산, 시험에서 따로 불러 쓴다)
+    // 떠 있는 [+ 올리기]가 글쓰기 창을 어느 모둠으로 열지: 고른 모둠이 실제로 있으면 그 모둠, 아니면 '' (창에서 고르기).
+    function resolvePostFabTopic(filterTopicName, topicNames) {
+      const wanted = String(filterTopicName == null ? '' : filterTopicName).trim();
+      if (!wanted || wanted === 'All') return '';
+      const list = Array.isArray(topicNames) ? topicNames : [];
+      const found = list.find(name => String(name).trim() === wanted);
+      return found === undefined ? '' : String(found);
+    }
+
+    // 빈 담벼락·타임라인 문구: '전체'인지, 모둠을 골랐는지, 검색 중인지에 따라 나눈다.
+    function getWallEmptyMessage(filterTopicName, options) {
+      const opts = options || {};
+      const topic = String(filterTopicName == null ? '' : filterTopicName).trim();
+      if (opts.searching) {
+        return { title: '찾는 작품이 없어요.', desc: '검색어나 작성자 조건을 바꿔 보세요.', showAll: false };
+      }
+      if (!topic || topic === 'All') {
+        return {
+          title: '아직 올라온 작품이 없어요.',
+          desc: opts.canWrite ? '[+ 올리기]를 눌러 첫 작품을 올려 보세요.' : '',
+          showAll: false
+        };
+      }
+      return {
+        title: `${topic}에 아직 작품이 없어요.`,
+        desc: opts.canWrite ? '[+ 올리기]를 눌러 여기에 첫 작품을 올려 보세요.' : '',
+        showAll: true
+      };
+    }
+
+    // 휴대폰 칸반: 지금 화면 가운데에 가장 가까운 열 번호와 "3/7" 표시.
+    function computeKanbanChipState(scrollLeft, columnLefts, columnWidth, viewportWidth) {
+      const lefts = Array.isArray(columnLefts) ? columnLefts.filter(value => Number.isFinite(value)) : [];
+      const count = lefts.length;
+      if (!count) return { index: -1, label: '' };
+      const width = Number(columnWidth) > 0 ? Number(columnWidth) : 0;
+      const view = Number(viewportWidth) > 0 ? Number(viewportWidth) : width;
+      const center = (Number(scrollLeft) || 0) + view / 2;
+      let best = 0;
+      let bestDistance = Infinity;
+      lefts.forEach((left, index) => {
+        const distance = Math.abs(left + width / 2 - center);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = index;
+        }
+      });
+      return { index: best, label: `${best + 1}/${count}` };
+    }
+
+    // 칸반 발표: 지금 모둠 다음에 발표할 글이 있는 모둠(없으면 null). groups = [{ topic, postIds }]
+    function findNextPresentGroup(groups, currentTopic) {
+      const list = Array.isArray(groups) ? groups : [];
+      const at = list.findIndex(group => String(group.topic) === String(currentTopic));
+      if (at < 0) return null;
+      for (let index = at + 1; index < list.length; index++) {
+        const group = list[index];
+        if (group && Array.isArray(group.postIds) && group.postIds.length > 0) return group;
+      }
+      return null;
+    }
+
+    // 칸반 발표: 지금 모둠 앞에서 발표할 글이 있는 가장 가까운 모둠(없으면 null).
+    function findPrevPresentGroup(groups, currentTopic) {
+      const list = Array.isArray(groups) ? groups : [];
+      const at = list.findIndex(group => String(group.topic) === String(currentTopic));
+      if (at < 0) return null;
+      for (let index = at - 1; index >= 0; index--) {
+        const group = list[index];
+        if (group && Array.isArray(group.postIds) && group.postIds.length > 0) return group;
+      }
+      return null;
+    }
+
+    // 발표 위치 표시: 칸반은 "2모둠 · 3 / 5", 다른 보기는 "3 / 12".
+    function formatPresentPosition(topicName, current, total, grouped) {
+      const counter = `${current} / ${total}`;
+      return grouped && topicName ? `${topicName} · ${counter}` : counter;
+    }
+
+    // 발표 화면 밀기: 확대하지 않았을 때 가로로 60px 이상, 세로보다 가로가 뚜렷하면 1(다음) / -1(이전), 아니면 0.
+    const PRESENT_SWIPE_MIN_PX = 60;
+    function classifyPresentSwipe(deltaX, deltaY, zoomScale) {
+      if (Number(zoomScale) > 1) return 0;
+      const dx = Number(deltaX) || 0;
+      const dy = Number(deltaY) || 0;
+      if (Math.abs(dx) < PRESENT_SWIPE_MIN_PX) return 0;
+      if (Math.abs(dx) <= Math.abs(dy) * 1.2) return 0;
+      return dx < 0 ? 1 : -1;
+    }
+
+    // 두 손가락 확대: 처음 손가락 사이 거리 대비 지금 거리 비율로 배율을 정하고 최소·최대 안으로 자른다.
+    function computePinchScale(startDistance, currentDistance, startScale, minScale, maxScale) {
+      const start = Number(startDistance);
+      const now = Number(currentDistance);
+      const base = Number(startScale) > 0 ? Number(startScale) : 1;
+      if (!(start > 0) || !(now > 0)) return base;
+      const next = base * (now / start);
+      return Math.min(Number(maxScale), Math.max(Number(minScale), next));
+    }
+
+    // [v1.6.6] 사용성 계산 함수 끝
+
     /**
      * 담벼락/타임라인 뷰에서 주제(섹션)별로 필터링할 수 있는 필터 바를 렌더링합니다.
      */
     function renderFilterBar() {
       const filterContainer = document.getElementById('filterContainer');
       const boardContainer = document.getElementById('boardContainer');
-      
+      filterContainer.classList.remove('is-kanban-jump');
+      boardContainer.classList.remove('has-kanban-jump');
+      filterContainer.removeAttribute('aria-label');
+      filterContainer.removeAttribute('role');
+
+      if (currentView === 'kanban') {
+        // [v1.6.6 UX-12] 휴대폰(680px 이하) 칸반에서만 보이는 모둠 칩 바. 누르면 그 열로 이동한다(필터 아님).
+        const kanbanTopics = allTopics.filter(t => t.Board_ID === currentBoardId);
+        if (kanbanTopics.length < 2) {
+          filterContainer.style.display = 'none';
+          boardContainer.classList.remove('has-filter');
+          return;
+        }
+        filterContainer.style.display = 'flex';
+        filterContainer.classList.add('is-kanban-jump');
+        filterContainer.setAttribute('role', 'navigation');
+        filterContainer.setAttribute('aria-label', '주제로 이동');
+        boardContainer.classList.remove('has-filter');
+        boardContainer.classList.add('has-kanban-jump');
+        filterContainer.innerHTML = '';
+        kanbanTopics.forEach((topic, index) => {
+          const isHidden = isTeacherMode && isTrueValue(topic.isHidden);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `filter-chip kanban-jump-chip${isHidden ? ' hidden-topic-filter' : ''}`;
+          btn.textContent = isHidden ? `${topic.Topic_Name} · 숨김` : topic.Topic_Name;
+          btn.dataset.columnIndex = String(index);
+          btn.addEventListener('click', () => scrollKanbanToColumn(index));
+          filterContainer.appendChild(btn);
+        });
+        const count = document.createElement('span');
+        count.className = 'kanban-jump-count';
+        count.setAttribute('aria-live', 'polite');
+        filterContainer.appendChild(count);
+        return;
+      }
+
       if (currentView === 'masonry' || currentView === 'timeline') {
         filterContainer.style.display = 'flex';
         boardContainer.classList.add('has-filter');
@@ -5443,6 +5842,96 @@
     function filterTopic(topicName) {
       currentTopicFilter = topicName;
       renderBoard();
+    }
+
+    // [v1.6.6 UX-12] 휴대폰 칸반 모둠 칩: 누르면 그 열로 옮기고, 화면에 보이는 열의 칩을 강조한다.
+    function isKanbanJumpBarVisible() {
+      const bar = document.getElementById('filterContainer');
+      return Boolean(currentView === 'kanban' && bar && bar.classList.contains('is-kanban-jump')
+        && window.getComputedStyle(bar).display !== 'none');
+    }
+
+    function scrollKanbanToColumn(index) {
+      const board = document.getElementById('board');
+      if (!board) return;
+      const column = board.querySelectorAll('.column')[index];
+      if (!column) return;
+      const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const boardRect = board.getBoundingClientRect();
+      const columnRect = column.getBoundingClientRect();
+      const targetLeft = board.scrollLeft + (columnRect.left - boardRect.left) - (boardRect.width - columnRect.width) / 2;
+      if (typeof board.scrollTo === 'function') {
+        board.scrollTo({ left: Math.max(0, targetLeft), behavior: reduceMotion ? 'auto' : 'smooth' });
+      } else {
+        board.scrollLeft = Math.max(0, targetLeft);
+      }
+      updateKanbanJumpChips(index);
+    }
+
+    function updateKanbanJumpChips(forcedIndex) {
+      if (!isKanbanJumpBarVisible()) return;
+      const board = document.getElementById('board');
+      const bar = document.getElementById('filterContainer');
+      const columns = board ? Array.from(board.querySelectorAll('.column')) : [];
+      if (!columns.length) return;
+      const lefts = columns.map(column => column.offsetLeft);
+      const state = Number.isInteger(forcedIndex)
+        ? { index: forcedIndex, label: `${forcedIndex + 1}/${columns.length}` }
+        : computeKanbanChipState(board.scrollLeft, lefts, columns[0].offsetWidth, board.clientWidth);
+      const chips = Array.from(bar.querySelectorAll('.kanban-jump-chip'));
+      chips.forEach((chip, index) => {
+        const active = index === state.index;
+        chip.classList.toggle('active', active);
+        if (active) chip.setAttribute('aria-current', 'true');
+        else chip.removeAttribute('aria-current');
+      });
+      const count = bar.querySelector('.kanban-jump-count');
+      if (count && count.textContent !== state.label) count.textContent = state.label;
+      const activeChip = chips[state.index];
+      if (activeChip && typeof activeChip.scrollIntoView === 'function') {
+        const barRect = bar.getBoundingClientRect();
+        const chipRect = activeChip.getBoundingClientRect();
+        if (chipRect.left < barRect.left || chipRect.right > barRect.right - 48) {
+          bar.scrollLeft += chipRect.left - barRect.left - 12;
+        }
+      }
+    }
+
+    let kanbanJumpFrame = 0;
+    function scheduleKanbanJumpUpdate() {
+      if (kanbanJumpFrame) return;
+      const run = () => {
+        kanbanJumpFrame = 0;
+        updateKanbanJumpChips();
+      };
+      kanbanJumpFrame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(run) : setTimeout(run, 16);
+    }
+
+    // [v1.6.6 UX-11] 떠 있는 [+ 올리기]: 쓰기 권한이 있고 모둠이 하나라도 있으면 모든 보기에서 보인다.
+    function getPostFabTopic() {
+      const topicNames = allTopics.filter(t => t.Board_ID === currentBoardId).map(t => t.Topic_Name);
+      if (currentView === 'kanban') {
+        if (isKanbanJumpBarVisible()) {
+          const active = document.querySelector('#filterContainer .kanban-jump-chip.active');
+          const index = active ? Number(active.dataset.columnIndex) : -1;
+          if (index >= 0 && index < topicNames.length) return String(topicNames[index]);
+        }
+        return '';
+      }
+      return resolvePostFabTopic(currentTopicFilter, topicNames);
+    }
+
+    function syncPostFab() {
+      const fab = document.getElementById('postFab');
+      if (!fab) return;
+      const hasTopics = allTopics.some(t => t.Board_ID === currentBoardId);
+      const show = currentBoardId !== null && hasTopics && canWriteCurrentBoard();
+      fab.hidden = !show;
+      document.body.classList.toggle('has-post-fab', show);
+    }
+
+    function openPostModalFromFab() {
+      openPostModal(getPostFabTopic());
     }
 
     function normalizeSearchText(value) {
@@ -5586,6 +6075,30 @@
       });
     }
 
+    // [v1.6.6 UX-11] 빈 담벼락·타임라인: '전체'면 "아직 올라온 작품이 없어요", 모둠을 골랐으면 "○○에 아직 작품이 없어요 · [전체 보기]".
+    function fillWallEmptyState(emptyDiv, canWrite) {
+      const searching = Boolean(normalizeSearchText(boardSearchTerm) || boardSearchMineOnly || boardSearchAuthor || showPendingOnly);
+      const message = getWallEmptyMessage(currentTopicFilter, { canWrite, searching });
+      const title = document.createElement('p');
+      title.className = 'empty-state__title';
+      title.textContent = message.title;
+      emptyDiv.appendChild(title);
+      if (message.desc) {
+        const desc = document.createElement('p');
+        desc.className = 'empty-state__desc';
+        desc.textContent = message.desc;
+        emptyDiv.appendChild(desc);
+      }
+      if (message.showAll) {
+        const allBtn = document.createElement('button');
+        allBtn.type = 'button';
+        allBtn.className = 'btn btn--secondary empty-state__action';
+        allBtn.textContent = '전체 보기';
+        allBtn.addEventListener('click', () => filterTopic('All'));
+        emptyDiv.appendChild(allBtn);
+      }
+    }
+
     /**
      * 현재 선택된 캔버스 보드 화면을 렌더링합니다.
      */
@@ -5640,6 +6153,10 @@
         !showPendingOnly || !isTeacherMode || post.approval === 'Pending'
       );
       renderBoardSearchControls(boardPosts, currentPosts.length);
+      // [v1.6.6 UX-14] '올리는 중'·'올리지 못함' 카드는 검색·승인 대기 거르기와 상관없이 그 모둠 끝에 보인다.
+      inflightUploads.forEach(entry => {
+        if (entry.boardId === currentBoardId && entry.post) currentPosts.push(entry.post);
+      });
 
       // 담벼락/타임라인 뷰인 경우 선택한 주제 필터 적용
       let displayPosts = currentPosts;
@@ -5673,15 +6190,18 @@
               </button>
               <div id="${escapeHtml(topicMenuId)}" class="topic-card-menu post-card-menu" role="menu"
                 aria-label="주제 작업" hidden>
-                <button type="button" role="menuitem" class="post-card-menu-item topic-rename-item"
-                  data-action="edit-topic">이름 변경</button>
-                <button type="button" role="menuitem" class="post-card-menu-item topic-visibility-button"
+                <button type="button" role="menuitem" class="post-card-menu-item present-menu-item topic-present-item"
+                  data-action="present-topic"${topicPosts.some(item => !item.isOfflinePending) ? '' : ' disabled'}><span class="post-card-menu-icon">${renderIcon('presentation', { size: 18 })}</span><span>이 주제 발표</span></button>
+                <div class="post-card-menu-divider" aria-hidden="true"></div>
+                <button type="button" role="menuitem" class="post-card-menu-item has-icon topic-rename-item"
+                  data-action="edit-topic"><span class="post-card-menu-icon">${renderIcon('edit', { size: 16 })}</span><span>이름 변경</span></button>
+                <button type="button" role="menuitem" class="post-card-menu-item has-icon topic-visibility-button"
                   data-action="toggle-topic-hidden" data-hidden="${!isTopicHidden}"
                   ${pendingTopicVisibilityKeys.has(topicVisibilityKey) ? 'disabled' : ''}>
-                  ${isTopicHidden ? '보이기' : '숨기기'}</button>
+                  <span class="post-card-menu-icon">${renderIcon(isTopicHidden ? 'eye' : 'eye-off', { size: 16 })}</span><span>${isTopicHidden ? '보이기' : '숨기기'}</span></button>
                 <div class="post-card-menu-divider" aria-hidden="true"></div>
-                <button type="button" role="menuitem" class="post-card-menu-item menu-item-danger topic-delete-btn"
-                  data-action="delete-topic">삭제</button>
+                <button type="button" role="menuitem" class="post-card-menu-item has-icon menu-item-danger topic-delete-btn"
+                  data-action="delete-topic"><span class="post-card-menu-icon">${renderIcon('trash', { size: 16 })}</span><span>삭제</span></button>
               </div>
             </div>
           ` : '';
@@ -5691,7 +6211,7 @@
               <div class="topic-header-surface${isTopicHidden ? ' is-topic-hidden' : ''}">
                 <div class="topic-title-edit">
                   <span class="topic-title-text"></span>
-                  <span class="topic-post-count" aria-label="글 ${topicPosts.length}개">${topicPosts.length}</span>
+                  <span class="topic-post-count${topicPosts.length === 0 ? ' is-empty' : ''}" aria-label="글 ${topicPosts.length}개">${topicPosts.length}</span>
                   ${hiddenBadge}
                 </div>
                 ${topicMenuHtml}
@@ -5702,7 +6222,9 @@
           if (isTeacherMode) {
             titleEdit.dataset.action = 'edit-topic';
             titleEdit.dataset.topicName = topic.Topic_Name;
-            titleEdit.title = '클릭하여 섹션 이름 수정';
+            titleEdit.title = '클릭하여 주제 이름 수정';
+            const presentTopicBtn = colDiv.querySelector('.topic-present-item');
+            if (presentTopicBtn) presentTopicBtn.dataset.topicName = topic.Topic_Name;
             const renameBtn = colDiv.querySelector('.topic-rename-item');
             if (renameBtn) renameBtn.dataset.topicName = topic.Topic_Name;
             const delBtn = colDiv.querySelector('.topic-delete-btn');
@@ -5768,19 +6290,19 @@
         if (currentTopics.length === 0) {
           // [Q1-11] 모둠(섹션)이 하나도 없을 때 가운데 안내
           const emptyBoard = document.createElement('div');
-          emptyBoard.className = 'board-empty-state';
+          emptyBoard.className = 'empty-state board-empty-state';
           const emptyTitle = document.createElement('p');
           emptyTitle.className = 'board-empty-title';
-          emptyTitle.textContent = isTeacherMode ? '첫 모둠을 만들어 활동을 시작해 보세요.' : '아직 모둠이 없어요.';
+          emptyTitle.textContent = isTeacherMode ? '첫 주제를 만들어 활동을 시작해 보세요.' : '아직 주제가 없어요.';
           const emptyDesc = document.createElement('p');
           emptyDesc.className = 'board-empty-desc';
-          emptyDesc.textContent = isTeacherMode ? '모둠(섹션)을 만들면 학생들이 그 안에 작품을 올릴 수 있어요.' : '선생님이 모둠을 만들면 작품을 올릴 수 있어요.';
+          emptyDesc.textContent = isTeacherMode ? '주제(모둠·단원·과제 등)를 만들면 학생들이 그 안에 작품을 올릴 수 있어요.' : '선생님이 주제를 만들면 작품을 올릴 수 있어요.';
           emptyBoard.append(emptyTitle, emptyDesc);
           if (isTeacherMode) {
             const firstTopicBtn = document.createElement('button');
             firstTopicBtn.type = 'button';
             firstTopicBtn.className = 'submit-btn board-empty-action';
-            firstTopicBtn.innerHTML = renderIcon('plus', { size: 18 }) + '<span>첫 모둠 만들기</span>';
+            firstTopicBtn.innerHTML = renderIcon('plus', { size: 18 }) + '<span>첫 주제 만들기</span>';
             firstTopicBtn.addEventListener('click', openTopicModal);
             emptyBoard.appendChild(firstTopicBtn);
           }
@@ -5790,7 +6312,7 @@
         if (isTeacherMode && currentTopics.length > 0) {
           const addColBtn = document.createElement('button');
           addColBtn.className = 'add-column-btn';
-          addColBtn.innerHTML = renderIcon('plus', { size: 18 }) + '<span>새 섹션 추가</span>';
+          addColBtn.innerHTML = renderIcon('plus', { size: 18 }) + '<span>새 주제 추가</span>';
           addColBtn.addEventListener('click', openTopicModal);
           fragment.appendChild(addColBtn);
         }
@@ -5798,8 +6320,8 @@
         // 담벼락(Masonry) / 타임라인 뷰
         if (displayPosts.length === 0 && currentView !== 'timeline') {
           const emptyDiv = document.createElement('div');
-          emptyDiv.style.cssText = "column-span: all; text-align: center; color: var(--on-surface-variant); padding: 50px; background: var(--surface-container-low); border-radius: 1rem; box-sizing: border-box; font-weight: 600; width: 100%; margin: 20px 0;";
-          emptyDiv.innerText = "선택한 섹션에 등록된 작품이 없습니다.";
+          emptyDiv.className = 'empty-state empty-state--panel empty-state--wall';
+          fillWallEmptyState(emptyDiv, canWrite);
           fragment.appendChild(emptyDiv);
         } else {
           if (currentView === 'timeline') {
@@ -5826,8 +6348,8 @@
 
             if (displayPosts.length === 0) {
               const emptyDiv = document.createElement('div');
-              emptyDiv.className = 'timeline-empty-state';
-              emptyDiv.innerText = '선택한 섹션에 등록된 작품이 없습니다.';
+              emptyDiv.className = 'empty-state timeline-empty-state';
+              fillWallEmptyState(emptyDiv, canWrite);
               shell.appendChild(emptyDiv);
             } else {
               const track = document.createElement('div');
@@ -6022,6 +6544,13 @@
       }
       const viewModal = document.getElementById('viewModal');
       if (viewModal && viewModal.dataset.postId) renderViewModalComments(viewModal.dataset.postId);
+      syncPostFab();
+      if (!board.kanbanJumpBound) {
+        board.kanbanJumpBound = true;
+        board.addEventListener('scroll', scheduleKanbanJumpUpdate, { passive: true });
+        window.addEventListener('resize', scheduleKanbanJumpUpdate);
+      }
+      if (currentView === 'kanban') updateKanbanJumpChips();
     }
 
     /**
@@ -6091,7 +6620,7 @@
                 data-comment-id="${escapeHtml(commentId)}">${iconDelete}</button>
             </div>`
           : '';
-        return `<div class="comment-item${comment.byTeacher === true ? ' is-teacher' : ''}" style="width: 100%;">
+        return `<div class="comment-item${comment.byTeacher === true ? ' is-teacher' : ''}">
           <div class="comment-header">
             <div>
               <span class="comment-name">${escapeHtml(comment.Commenter_Name)}</span>
@@ -6116,6 +6645,10 @@
       if (post.isOfflinePending) {
         card.classList.add('offline-pending');
       }
+      if (post.uploadState) {
+        card.classList.add('is-uploading');
+        if (post.uploadState === 'failed') card.classList.add('is-upload-failed');
+      }
       card.setAttribute('data-post-id', post.Post_ID);
       
       const isPostOwner = post.isMine === true;
@@ -6131,7 +6664,7 @@
         if (post.Local_File_Data && post.File_MimeType) {
           const mime = post.File_MimeType;
           if (mime.startsWith('image/')) {
-            mediaHtml = `<div class="card-media"><img src="${escapeHtml(post.Local_File_Data)}" alt="미디어" style="width:100%; aspect-ratio:16/9; object-fit:cover; display:block; border-radius:0;"></div>`;
+            mediaHtml = `<div class="card-media"><img src="${escapeHtml(post.Local_File_Data)}" alt="미디어" class="card-media-img"></div>`;
           } else {
             const realFileName = post.FileName || post.File_Name || post.fileName || (post.Name + " 첨부문서");
             mediaHtml = `
@@ -6141,7 +6674,7 @@
                 </div>
                 <div class="post-file-meta">
                   <div class="post-file-name" title="${escapeHtml(realFileName)}">${escapeHtml(realFileName)}</div>
-                  <div class="post-file-ext">업로드 대기 중...</div>
+                  <div class="post-file-ext">${post.uploadState === 'failed' ? '올리지 못했어요' : post.uploadState ? '올리는 중…' : '업로드 대기 중...'}</div>
                 </div>
               </div>`;
           }
@@ -6156,9 +6689,9 @@
           
           if (mime.startsWith('image/') || mime.startsWith('video/')) {
             const imgUrl = "https:\/\/drive.google.com/thumbnail?id=" + safeFileId + "&sz=w1000";
-            const playBadge = mime.startsWith('video/') ? '<div style="position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); width:64px; height:64px; background-color:var(--glass-bg); backdrop-filter:var(--glass-blur); border-radius:50%; display:flex; justify-content:center; align-items:center; box-shadow:var(--ambient-shadow); pointer-events:none; z-index:10;"><div style="color:var(--primary); font-size:32px; margin-left:6px;">▶</div></div>' : '';
+            const playBadge = mime.startsWith('video/') ? '<div class="card-play-badge"><div class="card-play-icon">▶</div></div>' : '';
             // [성능] 화면에 보일 때만 받는다(학교 와이파이에서 첫 화면이 화면 밖 사진까지 기다리지 않게).
-            mediaHtml = `<div class="card-media" style="position:relative;"><img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(String(post.Name || '게시글'))} 첨부 사진" loading="lazy" decoding="async" style="width:100%; aspect-ratio:16/9; object-fit:cover; display:block; border-radius:0;">${playBadge}</div>`;
+            mediaHtml = `<div class="card-media card-media--badge"><img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(String(post.Name || '게시글'))} 첨부 사진" loading="lazy" decoding="async" class="card-media-img">${playBadge}</div>`;
           } else if (mime.startsWith('audio/') || mime === 'application/pdf') {
             mediaHtml = `<div class="card-media"><iframe src="${escapeHtml(previewUrl)}" title="${escapeHtml(String(post.Name || '게시글'))} 첨부 미리보기" loading="lazy" allowfullscreen style="width:100%; height:180px; border:none; border-radius:0;"></iframe></div>`;
           } else {
@@ -6226,25 +6759,25 @@
                 ${pendingPostColorIds.has(String(post.Post_ID)) ? 'disabled' : ''}>${isSelected ? iconCheckSmall : ''}</button>`;
           }).join('');
           const pinButton = isTeacherMode
-            ? `<button type="button" role="menuitem" class="post-card-menu-item"
+            ? `<button type="button" role="menuitem" class="post-card-menu-item has-icon"
                 data-action="toggle-pin" data-post-id="${menuPostId}"
                 ${pendingPostPinIds.has(String(post.Post_ID)) ? 'disabled' : ''}>
-                ${isPostPinned(post) ? '고정 해제' : '고정'}</button>`
+                <span class="post-card-menu-icon">${renderIcon(isPostPinned(post) ? 'pin-off' : 'pin', { size: 16 })}</span><span>${isPostPinned(post) ? '고정 해제' : '고정'}</span></button>`
             : '';
           writeMenuHtml = `
             ${pinButton}
             <div class="post-card-color-group" role="group" aria-label="카드 색상">
               <div class="post-card-color-header">
-                <span class="post-card-color-label">카드 색</span>
+                <span class="post-card-color-label"><span class="post-card-menu-icon">${renderIcon('palette', { size: 16 })}</span><span>카드 색</span></span>
                 <span class="post-card-color-current">${escapeHtml(currentColorOption.label)}</span>
               </div>
               <div class="post-card-color-swatches">${colorSwatches}</div>
             </div>
             <div class="post-card-menu-divider" aria-hidden="true"></div>
-            <button type="button" role="menuitem" class="post-card-menu-item"
-              data-action="open-edit-post" data-post-id="${menuPostId}">편집</button>
-            <button type="button" role="menuitem" class="post-card-menu-item menu-item-danger"
-              data-action="delete-post" data-post-id="${menuPostId}">삭제</button>`;
+            <button type="button" role="menuitem" class="post-card-menu-item has-icon"
+              data-action="open-edit-post" data-post-id="${menuPostId}"><span class="post-card-menu-icon">${renderIcon('edit', { size: 16 })}</span><span>편집</span></button>
+            <button type="button" role="menuitem" class="post-card-menu-item has-icon menu-item-danger"
+              data-action="delete-post" data-post-id="${menuPostId}"><span class="post-card-menu-icon">${renderIcon('trash', { size: 16 })}</span><span>삭제</span></button>`;
         }
         adminButtons = `
           <div class="post-card-menu-container">
@@ -6256,7 +6789,7 @@
             <div id="${escapeHtml(postMenuId)}" class="post-card-menu" role="menu"
               aria-label="게시글 메뉴" hidden>
               <button type="button" role="menuitem" class="post-card-menu-item present-menu-item"
-                data-action="open-present-mode" data-post-id="${menuPostId}">${renderIcon('maximize', { size: 18 })}<span>크게 보기 (발표)</span></button>
+                data-action="open-present-mode" data-post-id="${menuPostId}"><span class="post-card-menu-icon">${renderIcon('presentation', { size: 18 })}</span><span>발표로 보기</span></button>
               ${writeMenuHtml}
             </div>
           </div>`;
@@ -6291,8 +6824,24 @@
             : '';
       
       let badgeOffline = '';
-      if (post.isOfflinePending) {
-        badgeOffline = `<div class="offline-badge" style="margin-bottom: 8px;">[업로드 대기중]</div>`;
+      let uploadActionsHtml = '';
+      if (post.uploadState) {
+        const uploadEntry = inflightUploads.get(String(post.Post_ID));
+        const uploadText = describeUploadCard(post.uploadState, {
+          needsApproval: Boolean(uploadEntry && uploadEntry.needsApproval),
+          message: post.uploadMessage
+        });
+        const isFailed = post.uploadState === 'failed';
+        badgeOffline = `<div class="offline-badge offline-badge--card upload-state-badge${isFailed ? ' is-failed' : ''}">${isFailed ? renderIcon('alert-circle', { size: 14 }) : '<span class="upload-spinner" aria-hidden="true"></span>'}<span>${escapeHtml(uploadText.badge)}</span></div>${uploadText.note ? `<p class="upload-state-note">${escapeHtml(uploadText.note)}</p>` : ''}`;
+        if (isFailed) {
+          const safeUploadId = escapeHtml(String(post.Post_ID));
+          uploadActionsHtml = `<div class="upload-card-actions">
+            <button type="button" class="btn btn--primary upload-card-action" data-action="retry-upload" data-upload-id="${safeUploadId}">다시 시도</button>
+            <button type="button" class="btn btn--secondary upload-card-action" data-action="edit-upload" data-upload-id="${safeUploadId}">고치기</button>
+          </div>`;
+        }
+      } else if (post.isOfflinePending) {
+        badgeOffline = `<div class="offline-badge offline-badge--card">[업로드 대기중]</div>`;
       }
       
       let html = `
@@ -6301,7 +6850,7 @@
           ${badgeOffline}
           ${badgeHtml}
           ${postStateBadges}
-          <div class="card-title">${escapeHtml(post.Name)} <span class="post-author-name" style="font-size:0.8rem; font-weight:500; margin-left:6px;">by ${safeAuthorName}</span></div>
+          <div class="card-title">${escapeHtml(post.Name)} <span class="post-author-name post-author-name--inline">by ${safeAuthorName}</span></div>
           <div class="card-content">${linkify(displayData.content)}</div>
           ${renderLinkCard(displayData.link, post.Post_ID)}
         </div>
@@ -6318,6 +6867,7 @@
           ${moderationButtons
             ? `<div class="post-card-management-row">${moderationButtons}</div>`
             : ''}
+          ${uploadActionsHtml}
         </div>
         ${commentStatusNotice}`;
  
@@ -6378,9 +6928,9 @@
       return `
         <div class="card-skeleton">
           <div class="skeleton-block skeleton-badge"></div>
-          <div class="skeleton-block skeleton-image" style="margin-bottom: 8px;"></div>
-          <div class="skeleton-block skeleton-title" style="margin-bottom: 12px;"></div>
-          <div class="skeleton-block skeleton-text" style="margin-bottom: 6px;"></div>
+          <div class="skeleton-block skeleton-image"></div>
+          <div class="skeleton-block skeleton-title"></div>
+          <div class="skeleton-block skeleton-text"></div>
           <div class="skeleton-block skeleton-text-sub"></div>
         </div>
       `;
@@ -6467,11 +7017,11 @@
             else fileExt = mime.split('/').pop().toUpperCase() + ' 파일';
           }
           mediaHtml = `
-            <div style="padding: 50px 20px; text-align: center; background: var(--surface-container-low); border-radius: 1.5rem; border: 2px dashed var(--outline-variant); display: flex; flex-direction: column; align-items: center; justify-content: center; margin-bottom: 20px;">
-              ${renderIcon('file-text', { size: 56, style: 'color: var(--primary); margin-bottom: 16px;' })}
-              <div style="font-family: var(--font-sans); font-weight: 900; font-size: 1.3rem; letter-spacing: -0.02em; color: var(--on-surface); margin-bottom: 8px; word-break: break-all; max-width: 90%;">${escapeHtml(realFileName)}</div>
-              <div style="font-size: 0.95rem; color: var(--on-surface-variant); font-weight: 500; margin-bottom: 30px;">${escapeHtml(fileExt)}</div>
-              <a class="view-original-link" href="${escapeHtml(previewUrl)}" target="_blank" rel="noopener noreferrer" style="display: inline-flex; align-items: center; gap: 8px; background: var(--primary); color: var(--on-primary); min-height: 44px; padding: 12px 24px; border-radius: 10px; text-decoration: none; font-weight: 700; font-size: 1rem; transition: all 0.2s ease;">
+            <div class="view-file-fallback">
+              ${renderIcon('file-text', { size: 56, className: 'view-file-fallback-icon' })}
+              <div class="view-file-fallback-name">${escapeHtml(realFileName)}</div>
+              <div class="view-file-fallback-type">${escapeHtml(fileExt)}</div>
+              <a class="view-original-link" href="${escapeHtml(previewUrl)}" target="_blank" rel="noopener noreferrer">
                 ${renderIcon('external-link', { size: 20 })}원본 파일 열기
               </a>
             </div>`;
@@ -6516,7 +7066,7 @@
           <div class="view-modal-byline">${escapeHtml(topicName)} · ${escapeHtml(authorName)}</div>
           <div class="view-modal-header-actions">
             <button type="button" class="view-modal-header-button view-present-button" data-action="open-present-mode"
-              data-post-id="${safePostId}">${renderIcon('maximize', { size: 16 })}<span>전체 화면</span></button>
+              data-post-id="${safePostId}">${renderIcon('presentation', { size: 16 })}<span>발표</span></button>
             <button type="button" class="view-modal-header-button view-modal-header-close"
               data-action="close-modal" data-modal="viewModal" aria-label="닫기">${renderIcon('x', { size: 18 })}</button>
           </div>
@@ -6598,18 +7148,92 @@
       if (currentView === 'kanban' && sourceCard?.closest('.column')) {
         cards = Array.from(sourceCard.closest('.column').querySelectorAll('.post-card[data-post-id]'));
       }
-      const visiblePostIds = cards.filter(card => {
-        const post = allPosts.find(item => String(item.Post_ID) === card.dataset.postId);
-        if (!post || post.isOfflinePending || card.hidden || card.closest('[hidden]')) return false;
-        let current = card;
-        while (current && current !== board) {
-          const style = window.getComputedStyle(current);
-          if (style.display === 'none' || style.visibility === 'hidden') return false;
-          current = current.parentElement;
-        }
-        return true;
-      }).map(card => card.dataset.postId);
+      const visiblePostIds = cards.filter(card => isPresentableCard(card, board)).map(card => card.dataset.postId);
       return visiblePostIds.includes(String(postId)) ? visiblePostIds : [String(postId)];
+    }
+
+    function isPresentableCard(card, board) {
+      const post = allPosts.find(item => String(item.Post_ID) === card.dataset.postId);
+      if (!post || post.isOfflinePending || card.hidden || card.closest('[hidden]')) return false;
+      let current = card;
+      while (current && current !== board) {
+        const style = window.getComputedStyle(current);
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+        current = current.parentElement;
+      }
+      return true;
+    }
+
+    // [v1.6.6 UX-7] 칸반 발표용 모둠 목록: 화면의 열 순서대로, 발표할 수 있는 글만.
+    function collectPresentGroups() {
+      const board = document.getElementById('board');
+      if (!board || currentView !== 'kanban') return [];
+      return Array.from(board.querySelectorAll('.column')).map(column => ({
+        topic: column.getAttribute('data-topic') || '',
+        postIds: Array.from(column.querySelectorAll('.post-card[data-post-id]'))
+          .filter(card => isPresentableCard(card, board))
+          .map(card => card.dataset.postId)
+      }));
+    }
+
+    // [v1.6.6 UX-6] 머리글 [발표]: 지금 보기·필터의 첫 작품부터(칸반이면 글이 있는 첫 모둠부터).
+    function getFirstPresentablePostId() {
+      const board = document.getElementById('board');
+      if (!board) return '';
+      if (currentView === 'kanban') {
+        const first = collectPresentGroups().find(group => group.postIds.length > 0);
+        return first ? first.postIds[0] : '';
+      }
+      const card = Array.from(board.querySelectorAll('.post-card[data-post-id]')).find(item => isPresentableCard(item, board));
+      return card ? card.dataset.postId : '';
+    }
+
+    function openBoardPresentMode(trigger) {
+      const postId = getFirstPresentablePostId();
+      if (!postId) {
+        showToastNotification('발표할 작품이 아직 없어요.', 'warning');
+        return;
+      }
+      openPresentMode(postId, trigger);
+    }
+
+    function openTopicPresentMode(topicName, trigger) {
+      closeOpenTopicMenus();
+      const group = collectPresentGroups().find(item => String(item.topic) === String(topicName));
+      if (!group || !group.postIds.length) {
+        showToastNotification('이 주제에는 발표할 작품이 아직 없어요.', 'warning');
+        return;
+      }
+      openPresentMode(group.postIds[0], trigger);
+    }
+
+    function movePresentToNextGroup() {
+      if (!isPresentModeOpen()) return false;
+      const fresh = collectPresentGroups();
+      if (fresh.length) presentModeGroups = fresh;
+      const next = findNextPresentGroup(presentModeGroups, presentModeGroupTopic);
+      if (!next) return false;
+      presentModePostIds = next.postIds.slice();
+      presentModeIndex = 0;
+      presentModeGroupTopic = next.topic;
+      renderPresentMode();
+      document.getElementById('presentModeOverlay')?.focus();
+      return true;
+    }
+
+    /* 이전 모둠으로: 그 모둠의 마지막 작품부터 보여 준다(뒤로 넘기던 흐름이 이어지도록). */
+    function movePresentToPrevGroup() {
+      if (!isPresentModeOpen()) return false;
+      const fresh = collectPresentGroups();
+      if (fresh.length) presentModeGroups = fresh;
+      const prev = findPrevPresentGroup(presentModeGroups, presentModeGroupTopic);
+      if (!prev) return false;
+      presentModePostIds = prev.postIds.slice();
+      presentModeIndex = presentModePostIds.length - 1;
+      presentModeGroupTopic = prev.topic;
+      renderPresentMode();
+      document.getElementById('presentModeOverlay')?.focus();
+      return true;
     }
 
     function openPresentMode(postId, trigger) {
@@ -6620,6 +7244,11 @@
       presentModePostIds = getPresentModePosts(postId, trigger);
       presentModeIndex = presentModePostIds.indexOf(String(postId));
       if (presentModeIndex < 0) presentModeIndex = 0;
+      presentModeGroups = currentView === 'kanban' ? collectPresentGroups() : [];
+      const startGroup = presentModeGroups.find(group => group.postIds.includes(String(postId))
+        && group.postIds.length === presentModePostIds.length);
+      presentModeGroupTopic = startGroup ? startGroup.topic : '';
+      if (!startGroup) presentModeGroups = [];
       presentModeTrigger = trigger || document.activeElement;
       presentModeImageFit = true;
       presentModeCaptionVisible = true;
@@ -6677,6 +7306,8 @@
       presentModePostIds = [];
       presentModeIndex = -1;
       presentModeTrigger = null;
+      presentModeGroups = [];
+      presentModeGroupTopic = '';
       if (trigger && trigger.isConnected && !trigger.closest('[hidden]')) trigger.focus();
       else if (postId) {
         const card = Array.from(document.querySelectorAll('.post-card[data-post-id]'))
@@ -6738,6 +7369,25 @@
       const fileId = hasFile ? encodeURIComponent(String(post.File_ID)) : '';
       const previewUrl = hasFile ? "https:\/\/drive.google.com/file/d/" + fileId + "/preview" : '';
       const textScale = [0.78, 0.9, 1, 1.12, 1.25][presentModePrefs.fontStep];
+      const groupedPresent = presentModeGroups.length > 0 && Boolean(presentModeGroupTopic);
+      const nextGroup = groupedPresent && presentModeIndex >= total - 1
+        ? findNextPresentGroup(presentModeGroups, presentModeGroupTopic)
+        : null;
+      const prevGroup = groupedPresent && presentModeIndex <= 0
+        ? findPrevPresentGroup(presentModeGroups, presentModeGroupTopic)
+        : null;
+      const prevButtonHtml = prevGroup
+        ? `<button type="button" class="present-nav-button present-nav-previous present-next-group present-prev-group" data-action="present-prev-group" aria-label="이전 주제 ${escapeHtml(prevGroup.topic)}의 마지막 작품으로"><span class="present-next-group-label">← 이전: ${escapeHtml(prevGroup.topic)}</span></button>`
+        : `<button type="button" class="present-nav-button present-nav-previous" data-action="present-previous" aria-label="이전 글" ${presentModeIndex === 0 ? 'disabled' : ''}>${renderIcon('chevron-left', { size: 28 })}</button>`;
+      const positionHtml = groupedPresent
+        ? `<span class="present-topic-chip">${escapeHtml(formatPresentPosition(presentModeGroupTopic, current, total, true))}</span>`
+        : `<span class="present-topic-chip">${escapeHtml(topicName)}</span><span>${formatPresentPosition(topicName, current, total, false)}</span>`;
+      const nextButtonHtml = nextGroup
+        ? `<button type="button" class="present-nav-button present-nav-next present-next-group" data-action="present-next-group" aria-label="다음 주제 ${escapeHtml(nextGroup.topic)}의 첫 작품으로"><span class="present-next-group-label">다음: ${escapeHtml(nextGroup.topic)} →</span></button>`
+        : `<button type="button" class="present-nav-button present-nav-next" data-action="present-next" aria-label="다음 글" ${presentModeIndex >= total - 1 ? 'disabled' : ''}>${renderIcon('chevron-right', { size: 28 })}</button>`;
+      const isImagePost = hasFile && mime.startsWith('image/');
+      const keyHintFine = `← → 넘기기 · Esc 닫기${hasFile ? (mime.startsWith('image/') ? ' · 휠·+ − 확대 · 두 번 눌러 원래대로' : '') : ' · + − 글자 크기'}`;
+      const keyHintTouch = isImagePost ? '좌우로 밀어 넘기기 · 두 손가락으로 확대' : '좌우로 밀어 넘기기';
       const commentsButton = `<button type="button" class="present-toolbar-button present-comments-toggle"
         data-action="present-toggle-comments" aria-expanded="${presentModeCommentsVisible}">
         ${renderIcon('comment', { size: 16 })}<span>${presentModeCommentsVisible ? '댓글 숨기기' : '댓글 보기'} · ${comments.length}</span></button>`;
@@ -6797,7 +7447,7 @@
       overlay.innerHTML = `
         <div class="present-mode-content">
           <header class="present-topbar">
-            <div class="present-position"><span class="present-topic-chip">${escapeHtml(topicName)}</span><span>${current} / ${total}</span></div>
+            <div class="present-position">${positionHtml}</div>
             <div class="present-toolbar">
               ${controlsHtml}
               ${originalLink}
@@ -6808,10 +7458,10 @@
           <div class="present-main${presentModeCommentsVisible ? ' has-comments' : ''}">
             <div class="present-media-content">
               ${contentHtml}
-              <button type="button" class="present-nav-button present-nav-previous" data-action="present-previous" aria-label="이전 글" ${presentModeIndex === 0 ? 'disabled' : ''}>${renderIcon('chevron-left', { size: 28 })}</button>
-              <button type="button" class="present-nav-button present-nav-next" data-action="present-next" aria-label="다음 글" ${presentModeIndex >= total - 1 ? 'disabled' : ''}>${renderIcon('chevron-right', { size: 28 })}</button>
+              ${prevButtonHtml}
+              ${nextButtonHtml}
               ${caption}
-              <div class="present-key-hint">← → 넘기기 · Esc 닫기${hasFile ? (mime.startsWith('image/') ? ' · 휠·+ − 확대 · 두 번 눌러 원래대로' : '') : ' · + − 글자 크기'}</div>
+              <div class="present-key-hint"><span class="present-key-hint-fine">${keyHintFine}</span><span class="present-key-hint-touch">${keyHintTouch}</span></div>
             </div>
             <aside class="present-comments" style="--present-text-scale:${textScale}"${presentModeCommentsVisible ? '' : ' hidden'} aria-label="댓글 목록">
               <header class="present-comments-heading"><h2>댓글</h2><span>${comments.length}</span></header>
@@ -6830,6 +7480,7 @@
             <button type="button" data-action="present-dismiss-notice" aria-label="안내 닫기">×</button>
           </div>
         </div>`;
+      bindPresentSwipe(overlay);
       bindPresentImageZoom(overlay);
     }
 
@@ -6899,13 +7550,18 @@
       }, { passive: false });
       let drag = null;
       img.addEventListener('pointerdown', (event) => {
-        if (presentImageZoom.scale <= 1) return;
+        if (presentImageZoom.scale <= 1 || presentPinchActive) return;
         drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, x: presentImageZoom.x, y: presentImageZoom.y };
         try { img.setPointerCapture(event.pointerId); } catch (e) {}
         stage.classList.add('is-dragging');
         event.preventDefault();
       });
       img.addEventListener('pointermove', (event) => {
+        if (drag && presentPinchActive) {
+          drag = null;
+          stage.classList.remove('is-dragging');
+          return;
+        }
         if (!drag || event.pointerId !== drag.id) return;
         presentImageZoom.x = drag.x + (event.clientX - drag.startX);
         presentImageZoom.y = drag.y + (event.clientY - drag.startY);
@@ -6927,8 +7583,89 @@
       applyPresentImageZoom();
     }
 
+    // [v1.6.6 UX-19] 발표 화면 터치: 확대하지 않았을 때 가로로 밀면 이전·다음, 사진은 두 손가락으로 확대·축소.
+    // 휠·끌기·두 번 누르기·키보드는 bindPresentImageZoom과 keydown 처리 그대로 둔다.
+    let presentPinchActive = false;
+
+    function bindPresentSwipe(overlay) {
+      const area = overlay && overlay.querySelector('.present-media-content');
+      if (!area) return;
+      presentPinchActive = false;
+      const pointers = new Map();
+      let swipe = null;
+      let pinch = null;
+      let suppressClick = false;
+      const suppressNextClick = () => {
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 400);
+      };
+      const twoPoints = () => Array.from(pointers.values()).slice(0, 2);
+      const pointerDistance = () => {
+        const [first, second] = twoPoints();
+        return Math.hypot(first.x - second.x, first.y - second.y);
+      };
+      area.addEventListener('pointerdown', (event) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        if (event.target.closest('button, a, iframe, input, textarea, select')) return;
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (pointers.size === 1) {
+          swipe = presentImageZoom.scale > 1
+            ? null
+            : { id: event.pointerId, x: event.clientX, y: event.clientY, type: event.pointerType };
+          return;
+        }
+        swipe = null;
+        if (pointers.size === 2 && getPresentImage()) {
+          pinch = { startDistance: pointerDistance(), startScale: presentImageZoom.scale };
+          presentPinchActive = true;
+        }
+      });
+      area.addEventListener('pointermove', (event) => {
+        if (!pointers.has(event.pointerId)) return;
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (!pinch || pointers.size < 2) return;
+        const target = computePinchScale(pinch.startDistance, pointerDistance(), pinch.startScale, PRESENT_ZOOM_MIN, PRESENT_ZOOM_MAX);
+        const [first, second] = twoPoints();
+        if (presentImageZoom.scale > 0 && target !== presentImageZoom.scale) {
+          zoomPresentImageAt(target / presentImageZoom.scale, (first.x + second.x) / 2, (first.y + second.y) / 2);
+        }
+        event.preventDefault();
+      });
+      const endPointer = (event) => {
+        if (!pointers.has(event.pointerId)) return;
+        pointers.delete(event.pointerId);
+        if (pinch) {
+          if (pointers.size < 2) {
+            pinch = null;
+            presentPinchActive = false;
+            suppressNextClick();
+          }
+          swipe = null;
+          return;
+        }
+        const start = swipe;
+        swipe = null;
+        if (!start || start.id !== event.pointerId || event.type !== 'pointerup') return;
+        if (start.type === 'mouse' && window.getSelection && String(window.getSelection()).trim()) return;
+        const direction = classifyPresentSwipe(event.clientX - start.x, event.clientY - start.y, presentImageZoom.scale);
+        if (!direction) return;
+        suppressNextClick();
+        movePresentPost(direction);
+      };
+      area.addEventListener('pointerup', endPointer);
+      area.addEventListener('pointercancel', endPointer);
+      area.addEventListener('click', (event) => {
+        if (!suppressClick) return;
+        suppressClick = false;
+        event.preventDefault();
+        event.stopPropagation();
+      }, true);
+    }
+
     function movePresentPost(direction) {
       if (!isPresentModeOpen()) return;
+      if (direction > 0 && presentModeIndex >= presentModePostIds.length - 1 && movePresentToNextGroup()) return;
+      if (direction < 0 && presentModeIndex <= 0 && movePresentToPrevGroup()) return;
       const nextIndex = presentModeIndex + direction;
       if (nextIndex < 0 || nextIndex >= presentModePostIds.length) return;
       presentModeIndex = nextIndex;
@@ -6990,12 +7727,12 @@
         return;
       }
       const topicName = document.getElementById('newTopicName').value.trim();
-      if (!topicName) return alert('섹션 이름을 입력하세요.');
+      if (!topicName) return alert('주제 이름을 입력하세요.');
       
       // 중복 주제 이름 검사 (무결성 확보)
       const isDuplicate = allTopics.some(t => t.Board_ID === currentBoardId && String(t.Topic_Name).trim() === topicName);
       if (isDuplicate) {
-        alert('이미 존재하는 섹션 이름입니다. 다른 이름을 입력하세요.');
+        alert('이미 있는 주제 이름입니다. 다른 이름을 입력하세요.');
         return;
       }
 
@@ -7253,7 +7990,7 @@
         } else {
           syncState();
         }
-      }, null, "섹션 삭제", "info");
+      }, null, "주제 삭제", "info");
     }
 
     /**
@@ -7413,8 +8150,7 @@
         return;
       }
 
-      document.getElementById('postTopic').value = topicName;
-      document.getElementById('displayPostTopic').innerText = topicName;
+      setPostTopicChoice(topicName);
       
       const authorInput = document.getElementById('postAuthor');
       if (authorInput) {
@@ -7437,6 +8173,39 @@
       resetLinkPreview('post');
       if (typeof removeFilePreview === 'function') removeFilePreview();
       document.getElementById('postModal').style.display = 'flex';
+    }
+
+    // [v1.6.6 UX-11] 글쓰기 창 맨 위 '어디에 올리나요?': 모둠을 알고 열면 그 모둠이 골라져 있고, 모르면(전체) 학생이 고른다.
+    function setPostTopicChoice(topicName) {
+      const hidden = document.getElementById('postTopic');
+      const select = document.getElementById('postTopicSelect');
+      const wanted = String(topicName == null ? '' : topicName);
+      const topics = allTopics.filter(t => t.Board_ID === currentBoardId);
+      const known = topics.some(t => String(t.Topic_Name) === wanted);
+      const chosen = known ? wanted : '';
+      if (select) {
+        select.replaceChildren();
+        if (!chosen) {
+          const placeholder = document.createElement('option');
+          placeholder.value = '';
+          placeholder.textContent = '어디에 올릴까요?';
+          placeholder.disabled = true;
+          select.appendChild(placeholder);
+        }
+        topics.forEach(topic => {
+          const option = document.createElement('option');
+          option.value = topic.Topic_Name;
+          option.textContent = isTeacherMode && isTrueValue(topic.isHidden) ? `${topic.Topic_Name} · 숨김` : topic.Topic_Name;
+          select.appendChild(option);
+        });
+        select.value = chosen;
+        select.classList.toggle('is-empty', !chosen);
+        select.onchange = () => {
+          if (hidden) hidden.value = select.value;
+          select.classList.toggle('is-empty', !select.value);
+        };
+      }
+      if (hidden) hidden.value = chosen;
     }
 
     function openTopicModal() {
@@ -7515,7 +8284,7 @@
           .replace(/&#39;/g, "'");
         const safeUrl = safeExternalUrl(rawUrl);
         if (!safeUrl) return escapedUrl;
-        return `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: underline; word-break: break-all;">${escapedUrl}</a>`;
+        return `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="linkified-url">${escapedUrl}</a>`;
       });
     }
 
@@ -8659,7 +9428,7 @@
           // 중복 이름 체크 (무결성 확보)
           const isDuplicate = allTopics.some(t => t.Board_ID === currentBoardId && String(t.Topic_Name).trim() === newName);
           if (isDuplicate) {
-            alert('이미 존재하는 섹션 이름입니다. 다른 이름을 사용해 주세요.');
+            alert('이미 있는 주제 이름입니다. 다른 이름을 사용해 주세요.');
             return;
           }
 
@@ -11894,7 +12663,7 @@ var qrcode = function() {
 
       if (students.length === 0) {
         const empty = document.createElement('p');
-        empty.className = 'portfolio-empty-state';
+        empty.className = 'empty-state portfolio-empty-state';
         empty.textContent = studentRoster.length
           ? '검색한 이름의 학생이 없습니다.'
           : '등록된 학생이 없습니다.';
@@ -12694,7 +13463,7 @@ var qrcode = function() {
       if (!currentBoardId) return;
       
       const listContainer = document.getElementById('studentPermissionList');
-      listContainer.innerHTML = '<div style="padding:20px; text-align:center; color:var(--outline);">참여자 목록 불러오는 중...</div>';
+      listContainer.innerHTML = '<div class="empty-state empty-state--inline">참여자 목록 불러오는 중...</div>';
       document.getElementById('permissionModal').style.display = 'flex';
       
       const res = await sendGASRequest({
@@ -12707,7 +13476,7 @@ var qrcode = function() {
         renderPermissionModalList();
       } else {
         const errorMessage = document.createElement('div');
-        errorMessage.style.cssText = 'padding:20px; text-align:center; color:var(--error);';
+        errorMessage.className = 'empty-state empty-state--inline empty-state--error';
         errorMessage.textContent = res.message || '목록을 가져오지 못했습니다.';
         listContainer.replaceChildren(errorMessage);
       }
@@ -12722,7 +13491,7 @@ var qrcode = function() {
       listContainer.innerHTML = '';
       
       if (tempPermissions.length === 0) {
-        listContainer.innerHTML = '<div style="padding:30px; text-align:center; color:var(--outline); font-weight:600;">가입된 학생(참여자)이 없습니다.<br><span style="font-size:0.8rem; font-weight:400; margin-top:5px; display:inline-block;">학생이 회원가입을 하면 이 목록에 추가됩니다.</span></div>';
+        listContainer.innerHTML = '<div class="empty-state empty-state--inline empty-state--roomy"><p class="empty-state__title">가입된 학생(참여자)이 없습니다.</p><p class="empty-state__desc">학생이 회원가입을 하면 이 목록에 추가됩니다.</p></div>';
         return;
       }
       
@@ -12847,7 +13616,7 @@ var qrcode = function() {
 
       if (filtered.length === 0) {
         const empty = document.createElement('div');
-        empty.className = 'portfolio-empty-state';
+        empty.className = 'empty-state portfolio-empty-state';
         empty.textContent = studentManageRoster.length === 0
           ? '등록된 학생이 없습니다.'
           : '검색 조건에 맞는 학생이 없습니다.';

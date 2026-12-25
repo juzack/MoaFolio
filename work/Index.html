@@ -120,7 +120,7 @@
     ol, ul, menu { list-style: none; margin: 0; padding: 0; }
     dialog { padding: 0; }
     textarea { resize: vertical; }
-    input::placeholder, textarea::placeholder { opacity: 1; color: #9ca3af; }
+    input::placeholder, textarea::placeholder { opacity: 1; color: var(--field-placeholder); }
     button, [role="button"] { cursor: pointer; }
     :disabled { cursor: default; }
     img, svg, video, canvas, audio, iframe, embed, object { display: block; vertical-align: middle; }
@@ -139,7 +139,7 @@
   </svg>
 
   <!-- 비차단 플로팅 미니 업로드 토스트 컨테이너 -->
-  <div id="miniUploadContainer" style="position: fixed; bottom: 24px; right: 24px; z-index: 10000; display: flex; flex-direction: column; gap: 12px; pointer-events: none;"></div>
+  <div id="miniUploadContainer"></div>
 
   <header class="top-header" style="display: none;">
     <div class="board-header-left">
@@ -208,14 +208,20 @@
         <span class="ui-icon" data-icon="search"></span>
       </button>
 
-      <button type="button" class="board-header-icon-btn" data-action="open-share" title="이 프로젝트 공유하기" aria-label="공유하기">
-        <span class="ui-icon" data-icon="share"></span>
-      </button>
-
       <button type="button" id="boardViewPrefsBtn" class="board-header-icon-btn view-prefs-trigger"
         data-action="toggle-view-prefs" title="보기 설정" aria-label="보기 설정"
         aria-haspopup="dialog" aria-expanded="false" aria-controls="viewPrefsPopover">
         <span class="ui-icon" data-icon="eye"></span>
+      </button>
+
+      <button type="button" class="board-header-icon-btn" data-action="open-share" title="이 프로젝트 공유하기" aria-label="공유하기">
+        <span class="ui-icon" data-icon="share"></span>
+      </button>
+
+      <button type="button" id="boardPresentBtn" class="board-header-icon-btn board-present-btn" data-action="present-board"
+        title="발표: 지금 보이는 첫 작품부터 크게 보기" aria-label="발표">
+        <span class="ui-icon" data-icon="presentation"></span>
+        <span class="board-present-label">발표</span>
       </button>
 
       <div id="boardTeacherControls" class="lobby-menu board-teacher-menu-wrap" hidden>
@@ -227,6 +233,7 @@
           <span class="ui-icon" data-icon="chevron-down" data-class="lobby-menu-chevron"></span>
         </button>
         <div id="boardTeacherMenu" class="lobby-menu-panel board-teacher-menu-panel" role="menu" aria-label="교사 관리 메뉴" hidden>
+          <button type="button" role="menuitem" data-action="present-board" class="lobby-menu-item board-present-menu-item"><span class="ui-icon" data-icon="presentation"></span><span>발표</span></button>
           <button type="button" role="menuitem" data-action="edit-board-header" class="lobby-menu-item"><span class="ui-icon" data-icon="edit"></span><span>프로젝트 설정·정책</span></button>
           <button type="button" role="menuitem" id="teacherPermissionControl" data-action="open-permissions" class="lobby-menu-item"><span class="ui-icon" data-icon="users"></span><span>참여자 권한</span></button>
           <button type="button" role="menuitem" id="teacherTrashControl" data-action="open-trash" class="lobby-menu-item"><span class="ui-icon" data-icon="trash"></span><span>휴지통</span></button>
@@ -315,7 +322,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.6.4</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.6.7</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -344,6 +351,10 @@
     </div>
     <div id="filterContainer" class="filter-container" style="display: none;"></div>
     <div id="board" class="board kanban"></div>
+    <button type="button" id="postFab" class="btn btn--primary post-fab" data-action="open-post-fab" aria-label="작품 올리기" hidden>
+      <span class="ui-icon" data-icon="plus" data-size="22"></span>
+      <span class="post-fab-label">올리기</span>
+    </button>
   </div>
 
   <!-- 개인 보기 설정 팝오버 -->
@@ -355,39 +366,39 @@
     <div class="view-prefs-group">
       <span class="view-prefs-group-label" id="viewPrefsBrightnessLabel">화면 밝기</span>
       <div class="view-prefs-options" role="radiogroup" aria-labelledby="viewPrefsBrightnessLabel">
-        <button type="button" role="radio" class="view-prefs-option" data-action="set-view-brightness" data-brightness="auto" aria-checked="true">보드 테마</button>
-        <button type="button" role="radio" class="view-prefs-option" data-action="set-view-brightness" data-brightness="light" aria-checked="false">밝게</button>
-        <button type="button" role="radio" class="view-prefs-option" data-action="set-view-brightness" data-brightness="dark" aria-checked="false">어둡게</button>
+        <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-brightness" data-brightness="auto" aria-checked="true">보드 테마</button>
+        <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-brightness" data-brightness="light" aria-checked="false">밝게</button>
+        <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-brightness" data-brightness="dark" aria-checked="false">어둡게</button>
       </div>
     </div>
     <div class="view-prefs-group">
       <span class="view-prefs-group-label" id="viewPrefsFontSizeLabel">글자 크기</span>
       <div class="view-prefs-options" role="radiogroup" aria-labelledby="viewPrefsFontSizeLabel">
-        <button type="button" role="radio" class="view-prefs-option" data-action="set-view-font-size" data-font-size="normal" aria-checked="true">보통</button>
-        <button type="button" role="radio" class="view-prefs-option" data-action="set-view-font-size" data-font-size="large" aria-checked="false">크게</button>
-        <button type="button" role="radio" class="view-prefs-option" data-action="set-view-font-size" data-font-size="xlarge" aria-checked="false">아주 크게</button>
+        <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-font-size" data-font-size="normal" aria-checked="true">보통</button>
+        <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-font-size" data-font-size="large" aria-checked="false">크게</button>
+        <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-font-size" data-font-size="xlarge" aria-checked="false">아주 크게</button>
       </div>
     </div>
   </div>
 
   <!-- 보드 생성 모달 (암호 입력 추가됨) -->
   <div class="modal-overlay" id="boardModal">
-    <div class="modal-content" style="max-width: 500px;">
+    <div class="modal-content">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="boardModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
         <h2 class="display-font">새 프로젝트 만들기</h2>
         <p>새로운 탐구 활동이나 전시회를 위한 공간을 만듭니다.</p>
       </div>
       <label class="input-label" for="newBoardName">프로젝트 이름</label>
-      <input type="text" id="newBoardName" placeholder="예) 6학년 2반 디자인 전시회" required style="margin-bottom: 10px;">
+      <input type="text" id="newBoardName" placeholder="예) 6학년 2반 디자인 전시회" required>
 
       <!-- 방 잠금 기능 추가 -->
       <label class="input-label" for="newBoardPassword">입장 암호 (선택)</label>
-      <input type="text" id="newBoardPassword" maxlength="100" placeholder="비워두면 누구나 자유롭게 입장 가능" style="margin-bottom: 10px;">
+      <input type="text" id="newBoardPassword" maxlength="100" placeholder="비워두면 누구나 자유롭게 입장 가능">
 
       <div class="modal-actions">
         <button class="cancel-btn" data-action="close-modal" data-modal="boardModal">취소</button>
-        <button class="submit-btn" data-action="submit-board" style="margin: 0;">프로젝트 생성</button>
+        <button class="btn btn--primary" data-action="submit-board">프로젝트 생성</button>
       </div>
     </div>
   </div>
@@ -401,26 +412,23 @@
       </div>
       <input type="hidden" id="postTopic">
 
-      <!-- 현재 위치 안내 배지 (아이들 실수 방지용) -->
-      <div style="margin-top: 0; margin-bottom: 15px;">
-        <span style="font-size: 0.85rem; color: var(--on-surface-variant); font-weight: 600; margin-right: 8px;">현재
-          업로드 위치:</span>
-        <span id="displayPostTopic"
-          style="background: var(--primary-soft); color: var(--primary); padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: 0.95rem; display: inline-block;"></span>
+      <!-- [v1.6.6] 올릴 모둠 고르기 (아이들 실수 방지용: 고른 모둠이 크게 보인다) -->
+      <div class="post-target">
+        <label class="post-target-label" for="postTopicSelect">어디에 올리나요?</label>
+        <select id="postTopicSelect" class="post-target-select" required></select>
       </div>
 
       <div class="modal-form-grid">
       <div class="modal-form-col">
-      <label class="input-label" for="postAuthor" style="margin-top: 0;">작성자 이름</label>
-      <input type="text" id="postAuthor" maxlength="30" placeholder="본인의 이름을 적어주세요" required style="margin-bottom: 10px;">
+      <label class="input-label input-label--first" for="postAuthor">작성자 이름</label>
+      <input type="text" id="postAuthor" maxlength="30" placeholder="본인의 이름을 적어주세요" required>
 
       <label class="input-label" for="postName">작품 제목</label>
       <input type="text" id="postName" maxlength="100" placeholder="포스트의 제목을 입력하세요" required>
       <label class="input-label" for="postContent">작품 내용 및 설명</label>
-      <textarea id="postContent" maxlength="10000" placeholder="당신의 생각이나 프로젝트 제작 과정에 대해 자유롭게 설명해 주세요..." required
-        style="height: 120px;"></textarea>
+      <textarea id="postContent" maxlength="10000" placeholder="당신의 생각이나 프로젝트 제작 과정에 대해 자유롭게 설명해 주세요..." required></textarea>
       <label class="input-label" for="postLink">관련 링크 (선택)</label>
-      <input type="url" id="postLink" placeholder="웹사이트, YouTube, Google 문서 링크" style="margin-bottom: 10px;">
+      <input type="url" id="postLink" placeholder="웹사이트, YouTube, Google 문서 링크">
       <div id="postLinkPreview" class="link-preview-container" hidden>
         <div id="postLinkPreviewContent" class="link-preview-content" aria-live="polite"></div>
         <button type="button" class="link-preview-clear" data-action="clear-post-link">링크 지우기</button>
@@ -431,11 +439,11 @@
       <div class="file-upload-zone" id="fileUploadZone">
         <div class="file-icon-wrapper"><span class="ui-icon" data-icon="upload"></span></div>
         <div class="file-text-wrapper">
-          <div style="font-weight: 800; text-align: center; color: var(--on-surface); font-size: 1.1rem;">파일 업로드</div>
-          <div style="font-size: 0.85rem; color: var(--on-surface-variant); margin-top: 6px;">이곳을 클릭하여 파일을 선택하세요.</div>
+          <div class="file-upload-title">파일 업로드</div>
+          <div class="file-upload-hint">이곳을 클릭하여 파일을 선택하세요.</div>
         </div>
         <div class="preview-container">
-          <div id="mediaPreviewContent" style="width: 100%; height: 100%; display: flex; flex-direction: column;"></div>
+          <div id="mediaPreviewContent"></div>
           <div class="change-file-overlay">
             <button type="button" class="change-file-btn"
               data-action="trigger-file-select"><span class="ui-icon" data-icon="refresh"></span> 파일 변경</button>
@@ -446,19 +454,21 @@
           accept="image/*,application/pdf,audio/*,video/*,text/plain,.doc,.docx,.docm,.dotx,.xls,.xlsx,.xlsm,.xlsb,.xltx,.ppt,.pptx,.pptm,.potx,.hwp,.hwpx,.zip"
           required>
       </div>
+      <!-- [v1.6.7] 첨부 파일 공개 범위 안내 -->
+      <p class="attach-exposure-note" id="postAttachExposureNote"><span class="ui-icon" data-icon="info" data-size="14" data-class="attach-exposure-icon" aria-hidden="true"></span><span>첨부한 사진·파일은 링크를 아는 사람이 볼 수 있어요. 개인정보는 올리지 마세요.</span></p>
       </div>
       </div>
       <div class="modal-actions">
         <button class="cancel-btn" data-action="close-modal" data-modal="postModal">취소</button>
-        <button class="submit-btn" data-action="submit-post" style="margin: 0;">게시하기</button>
+        <button class="btn btn--primary" data-action="submit-post">게시하기</button>
       </div>
     </div>
   </div>
 
   <div class="modal-overlay" id="topicModal">
     <div class="modal-content"><button type="button" class="modal-close" data-action="close-modal" data-modal="topicModal" aria-label="닫기">&times;</button>
-      <h2 class="display-font">새 컬럼 섹션 추가</h2><input type="text" id="newTopicName" maxlength="50" placeholder="예) 1단원: 색채의 이해"
-        required><button class="submit-btn" data-action="submit-topic">섹션 만들기</button>
+      <h2 class="display-font">새 주제 추가</h2><input type="text" id="newTopicName" maxlength="50" placeholder="예) 1단원: 색채의 이해"
+        required><button class="submit-btn" data-action="submit-topic">주제 만들기</button>
     </div>
   </div>
 
@@ -472,13 +482,12 @@
       <input type="hidden" id="editPostId">
       <div class="modal-form-grid">
       <div class="modal-form-col">
-      <label class="input-label" for="editPostName" style="margin-top: 0;">작품 제목</label>
+      <label class="input-label input-label--first" for="editPostName">작품 제목</label>
       <input type="text" id="editPostName" maxlength="100" placeholder="작품 제목을 입력하세요" required>
       <label class="input-label" for="editPostContent">작품 내용 및 설명</label>
-      <textarea id="editPostContent" maxlength="10000" placeholder="작품에 대한 설명을 자유롭게 수정해 주세요..." required
-        style="height: 120px;"></textarea>
+      <textarea id="editPostContent" maxlength="10000" placeholder="작품에 대한 설명을 자유롭게 수정해 주세요..." required></textarea>
       <label class="input-label" for="editPostLink">관련 링크 (선택)</label>
-      <input type="url" id="editPostLink" placeholder="웹사이트, YouTube, Google 문서 링크" style="margin-bottom: 10px;">
+      <input type="url" id="editPostLink" placeholder="웹사이트, YouTube, Google 문서 링크">
       <div id="editLinkPreview" class="link-preview-container" hidden>
         <div id="editLinkPreviewContent" class="link-preview-content" aria-live="polite"></div>
         <button type="button" class="link-preview-clear" data-action="clear-edit-link">링크 지우기</button>
@@ -501,10 +510,11 @@
             hidden>제거 취소</button>
         </div>
       </div>
+      <p class="attach-exposure-note" id="editAttachExposureNote"><span class="ui-icon" data-icon="info" data-size="14" data-class="attach-exposure-icon" aria-hidden="true"></span><span>첨부한 사진·파일은 링크를 아는 사람이 볼 수 있어요. 개인정보는 올리지 마세요.</span></p>
       </div>
       </div>
       <div class="modal-actions"><button class="cancel-btn" data-action="close-modal" data-modal="editModal">취소</button><button
-          class="submit-btn" data-action="submit-edit-post" style="margin: 0;">수정 내역 저장</button></div>
+          class="btn btn--primary" data-action="submit-edit-post">수정 내역 저장</button></div>
     </div>
   </div>
 
@@ -516,50 +526,43 @@
     aria-label="발표 모드" tabindex="-1" hidden></div>
 
   <div class="modal-overlay" id="shareModal" data-close-on-backdrop>
-    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle" tabindex="-1" style="max-width: 520px; text-align: center; align-items: center;">
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle" tabindex="-1">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="shareModal" aria-label="닫기">&times;</button>
-      <h2 id="shareModalTitle" class="display-font" style="margin-bottom: 5px;">프로젝트 공유하기</h2>
-      <p id="shareModalSubtitle" style="color: var(--on-surface-variant); font-size: 0.9rem; margin-bottom: 16px;">QR코드를 스캔하거나 링크를 복사하여 공유하세요.
+      <h2 id="shareModalTitle" class="display-font">프로젝트 공유하기</h2>
+      <p id="shareModalSubtitle">QR코드를 스캔하거나 링크를 복사하여 공유하세요.
       </p>
-      <div id="shareViewSection" style="width: 100%; display: flex; flex-direction: column; align-items: center;">
-        <p id="shareViewHeading" hidden style="font-weight: 700; font-size: 0.95rem; margin-bottom: 8px; color: var(--on-surface);">일반 보기 링크 — 학부모·다른 반용, 볼 수만 있어요</p>
-        <div
-          style="background: var(--surface-white); padding: 15px; border-radius: 1rem; box-shadow: var(--ambient-shadow); margin-bottom: 12px; display: inline-block;">
+      <div id="shareViewSection">
+        <p id="shareViewHeading" class="share-section-heading" hidden>일반 보기 링크 — 학부모·다른 반용, 볼 수만 있어요</p>
+        <div class="share-qr-frame">
           <button type="button" id="viewQrZoomBtn" class="qr-zoom-trigger" data-action="zoom-view-qr" aria-label="QR 크게 보기">
-            <img id="qrCodeImage" src="" alt="프로젝트 공유 QR 코드" style="width: 180px; height: 180px; display: none;">
+            <img id="qrCodeImage" src="" alt="프로젝트 공유 QR 코드" style="display: none;">
             <div id="qrLoading"
-              style="width: 180px; height: 180px; display: flex; justify-content: center; align-items: center; color: var(--color-muted-text); padding: 8px; box-sizing: border-box; font-size: 0.9rem; line-height: 1.4;">
+              style="display: flex;">
               생성 중...</div>
           </button>
         </div>
-        <div style="width: 100%; display: flex; gap: 8px;">
-          <input type="text" id="shareUrlInput" readonly
-            style="flex: 1; background: var(--surface-container-high); font-size: 0.85rem; color: var(--color-muted-text-dark);">
-          <button id="copyShareLinkBtn" data-action="copy-share-link" class="submit-btn"
-            style="margin: 0; padding: 0 20px; border-radius: 8px; font-size: 0.9rem; white-space: nowrap;">주소 복사</button>
+        <div class="share-link-row">
+          <input type="text" id="shareUrlInput" readonly>
+          <button id="copyShareLinkBtn" data-action="copy-share-link" class="btn btn--primary share-copy-btn">주소 복사</button>
         </div>
-        <p id="shareJoinHint" style="color: var(--on-surface-variant); font-size: 0.8rem; margin-top: 12px;">보기만 하는 링크를 따로 주려면 프로젝트 설정에서 '참여 링크가 있어야 글쓰기'를 켜세요.</p>
+        <p id="shareJoinHint">보기만 하는 링크를 따로 주려면 프로젝트 설정에서 '참여 링크가 있어야 글쓰기'를 켜세요.</p>
       </div>
-      <div id="shareJoinSection" hidden style="width: 100%; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--outline-variant); display: none; flex-direction: column; align-items: center;">
-        <p style="font-weight: 700; font-size: 0.95rem; margin-bottom: 4px; color: var(--on-surface);">손님 참여 링크 — 우리 반 학생용, 글·댓글을 올릴 수 있어요</p>
-        <p style="color: var(--on-surface-variant); font-size: 0.8rem; margin-bottom: 10px;">이 링크를 받은 사람은 누구나 글을 쓸 수 있어요. 반 밖으로 퍼지면 새로 만들어 주세요.</p>
-        <div
-          style="background: var(--surface-white); padding: 15px; border-radius: 1rem; box-shadow: var(--ambient-shadow); margin-bottom: 12px; display: inline-block;">
+      <div id="shareJoinSection" hidden style="display: none;">
+        <p class="share-section-heading">손님 참여 링크 — 우리 반 학생용, 글·댓글을 올릴 수 있어요</p>
+        <p class="share-section-desc">이 링크를 받은 사람은 누구나 글을 쓸 수 있어요. 반 밖으로 퍼지면 새로 만들어 주세요.</p>
+        <div class="share-qr-frame">
           <button type="button" id="joinQrZoomBtn" class="qr-zoom-trigger" data-action="zoom-join-qr" aria-label="QR 크게 보기">
-            <img id="joinQrCodeImage" src="" alt="손님 참여 QR 코드" style="width: 180px; height: 180px; display: none;">
+            <img id="joinQrCodeImage" src="" alt="손님 참여 QR 코드" style="display: none;">
             <div id="joinQrLoading"
-              style="width: 180px; height: 180px; display: flex; justify-content: center; align-items: center; color: var(--color-muted-text); padding: 8px; box-sizing: border-box; font-size: 0.9rem; line-height: 1.4;">
+              style="display: flex;">
               생성 중...</div>
           </button>
         </div>
-        <div style="width: 100%; display: flex; gap: 8px;">
-          <input type="text" id="joinShareUrlInput" readonly
-            style="flex: 1; background: var(--surface-container-high); font-size: 0.85rem; color: var(--color-muted-text-dark);">
-          <button id="copyJoinLinkBtn" data-action="copy-join-link" class="submit-btn"
-            style="margin: 0; padding: 0 20px; border-radius: 8px; font-size: 0.9rem; white-space: nowrap;">참여 링크 복사</button>
+        <div class="share-link-row">
+          <input type="text" id="joinShareUrlInput" readonly>
+          <button id="copyJoinLinkBtn" data-action="copy-join-link" class="btn btn--primary share-copy-btn">참여 링크 복사</button>
         </div>
-        <button type="button" id="rotateJoinLinkBtn" data-action="rotate-join-link" class="cancel-btn"
-          style="margin-top: 10px; padding: 8px 14px; font-size: 0.85rem;">참여 링크 새로 만들기</button>
+        <button type="button" id="rotateJoinLinkBtn" data-action="rotate-join-link" class="btn btn--secondary share-rotate-btn">참여 링크 새로 만들기</button>
       </div>
     </div>
   </div>
@@ -603,167 +606,157 @@
         <label class="input-label" for="settingAppSubtitle">부제목 (선택)</label>
         <input type="text" id="settingAppSubtitle" maxlength="60" autocomplete="off" placeholder="예) 5학년 2반 작품 모음">
       </section>
-      <label class="input-label" for="settingAdminPw" style="margin-top: 0;">마스터 관리자 암호</label>
+      <label class="input-label input-label--first" for="settingAdminPw">마스터 관리자 암호</label>
       <div class="password-setting-status" id="adminPasswordStatus">현재 설정 여부 확인 중</div>
-      <input type="password" id="settingAdminPw" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)" style="margin-bottom: 15px;">
+      <input type="password" id="settingAdminPw" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)">
       <label class="input-label" for="settingViewPw">전체 보기 암호 (선택)</label>
       <div class="password-setting-status" id="viewPasswordStatus">현재 설정 여부 확인 중</div>
-      <input type="password" id="settingViewPw" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)" style="margin-bottom: 15px;">
+      <input type="password" id="settingViewPw" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)">
       
       </div>
       <div class="modal-form-col">
       <!-- 학생 회원가입 허용 설정 추가 -->
-      <label class="input-label settings-row"
-        style="display: flex; align-items: center; justify-content: space-between; background: var(--surface-container); padding: 15px; border-radius: 12px; margin-top: 10px; margin-bottom: 10px;">
+      <label class="input-label settings-row">
         <div>
-          <div style="font-size: 1rem; color: var(--on-surface); font-weight: 700;">학생 회원가입 허용 여부</div>
-          <div style="font-size: 0.8rem; color: var(--on-surface-variant); margin-top: 4px; font-weight: 400;">켜두면 가입/로그인한 학생만 활동할 수 있게 제한하며, 꺼두면 로그인 없이 닉네임만 적어 자유롭게 참여합니다.</div>
+          <div class="settings-row-title">학생 회원가입 허용 여부</div>
+          <div class="settings-row-desc">켜두면 가입/로그인한 학생만 활동할 수 있게 제한하며, 꺼두면 로그인 없이 닉네임만 적어 자유롭게 참여합니다.</div>
         </div>
-        <select id="settingAllowStudentSignup"
-          style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--outline-variant); font-weight: 700;">
+        <select id="settingAllowStudentSignup">
           <option value="FALSE">비허용 (가입 없이 참여)</option>
           <option value="TRUE">허용 (회원가입 사용)</option>
         </select>
       </label>
 
-      <label class="input-label settings-row"
-        style="display: flex; align-items: center; justify-content: space-between; background: var(--surface-container); padding: 15px; border-radius: 12px; margin-top: 10px; margin-bottom: 10px;">
+      <label class="input-label settings-row">
         <div>
-          <div style="font-size: 1rem; color: var(--on-surface); font-weight: 700;">학생 기본 권한</div>
-          <div style="font-size: 0.8rem; color: var(--on-surface-variant); margin-top: 4px; font-weight: 400;">개별 권한이 없는 학생에게 적용됩니다.</div>
+          <div class="settings-row-title">학생 기본 권한</div>
+          <div class="settings-row-desc">개별 권한이 없는 학생에게 적용됩니다.</div>
         </div>
-        <select id="settingDefaultPermissionLevel"
-          style="padding: 8px 12px; border-radius: 8px; border: none; background: var(--surface-container-lowest); font-weight: 700;">
+        <select id="settingDefaultPermissionLevel">
           <option value="Editor">편집 가능</option>
           <option value="Viewer">읽기 전용</option>
         </select>
       </label>
       
-      <label class="input-label settings-row"
-        style="display: flex; align-items: center; justify-content: space-between; background: var(--surface-container); padding: 15px; border-radius: 12px; margin-top: 10px; margin-bottom: 10px;">
+      <label class="input-label settings-row">
         <div>
-          <div style="font-size: 1rem; color: var(--on-surface); font-weight: 700;">업로드 진행 화면 표시 방식 (A/B 테스트)</div>
-          <div style="font-size: 0.8rem; color: var(--on-surface-variant); margin-top: 4px; font-weight: 400;">게시물 작성 시 업로드 과정을 어떻게 표시할지 선택합니다. (전체 화면 불투명 로딩 vs. 우측 하단 미니 토스트)</div>
+          <div class="settings-row-title">업로드 진행 화면 표시 방식 (A/B 테스트)</div>
+          <div class="settings-row-desc">게시물 작성 시 업로드 과정을 어떻게 표시할지 선택합니다. (전체 화면 불투명 로딩 vs. 우측 하단 미니 토스트)</div>
         </div>
-        <select id="settingUploadProgressMode"
-          style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--outline-variant); font-weight: 700;">
+        <select id="settingUploadProgressMode">
           <option value="FULL_OVERLAY">전체 화면 차단 (Full Overlay)</option>
           <option value="BOTTOM_RIGHT">우측 하단 미니 토스트 (Bottom-Right)</option>
         </select>
       </label>
 
-      <label class="input-label settings-row"
-        style="display: flex; align-items: center; justify-content: space-between; background: var(--surface-container); padding: 15px; border-radius: 12px; margin-top: 10px; margin-bottom: 10px;">
+      <label class="input-label settings-row">
         <div>
-          <div style="font-size: 1rem; color: var(--on-surface); font-weight: 700;">담벼락(Masonry) 뷰 배치 방식</div>
-          <div style="font-size: 0.8rem; color: var(--on-surface-variant); margin-top: 4px; font-weight: 400;">담벼락 뷰에서 카드를 행별로 높이를 맞춰 고르게 시작할지(Grid), 상하 여백을 줄여 엇갈려 차곡차곡 쌓을지(Masonry) 선택합니다.</div>
+          <div class="settings-row-title">담벼락(Masonry) 뷰 배치 방식</div>
+          <div class="settings-row-desc">담벼락 뷰에서 카드를 행별로 높이를 맞춰 고르게 시작할지(Grid), 상하 여백을 줄여 엇갈려 차곡차곡 쌓을지(Masonry) 선택합니다.</div>
         </div>
-        <select id="settingMasonryLayoutMode"
-          style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--outline-variant); font-weight: 700;">
+        <select id="settingMasonryLayoutMode">
           <option value="GRID">행 높이 정렬 (Grid)</option>
           <option value="MASONRY">빈틈없는 배치 (Masonry)</option>
         </select>
       </label>
 
-      <label class="input-label settings-row"
-        style="display: flex; align-items: center; justify-content: space-between; background: var(--surface-container); padding: 15px; border-radius: 12px; margin-top: 10px;">
+      <label class="input-label settings-row">
         <div>
-          <div style="font-size: 1rem; color: var(--on-surface);">전체 프로젝트 동결 (Freeze)</div>
-          <div style="font-size: 0.8rem; color: var(--on-surface-variant); margin-top: 4px; font-weight: 400;">켜두면 모든
+          <div class="settings-row-title">전체 프로젝트 동결 (Freeze)</div>
+          <div class="settings-row-desc">켜두면 모든
             프로젝트에서 학생들의 쓰기/수정/삭제가 금지됩니다. (전시 모드)</div>
         </div>
-        <select id="settingGlobalFreeze"
-          style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--outline-variant); font-weight: 700;">
+        <select id="settingGlobalFreeze">
           <option value="FALSE">해제 (쓰기 가능)</option>
           <option value="TRUE">잠금 (읽기 전용)</option>
         </select>
       </label>
       </div>
       </div>
-      <div class="modal-actions" style="margin-top: 25px;">
+      <div class="modal-actions">
         <button class="cancel-btn" data-action="close-modal" data-modal="settingsModal">닫기</button>
-        <button class="submit-btn" data-action="save-settings" style="margin: 0; padding: 12px 24px; border-radius: 9999px;">설정 저장</button>
+        <button class="btn btn--primary" data-action="save-settings">설정 저장</button>
       </div>
     </div>
   </div>
 
   <!-- 학생 로그인 및 가입 모달 -->
   <div class="modal-overlay" id="studentAuthModal" data-close-on-backdrop>
-    <div class="modal-content" style="max-width: 420px; padding: 2.2rem; border-radius: 20px;">
+    <div class="modal-content">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="studentAuthModal" aria-label="닫기">&times;</button>
       
       <!-- 탭 컨트롤 -->
-      <div style="display: flex; gap: 10px; margin-bottom: 25px; border-bottom: 2px solid var(--surface-variant);">
-        <button id="authTabLogin" class="active" data-action="switch-auth-tab" data-tab="login" style="flex: 1; padding: 12px; font-weight: 800; font-size: 1.05rem; text-align: center; border: none; background: transparent; cursor: pointer; color: var(--outline); transition: 0.2s;">학생 로그인</button>
-        <button id="authTabRegister" data-action="switch-auth-tab" data-tab="register" style="flex: 1; padding: 12px; font-weight: 800; font-size: 1.05rem; text-align: center; border: none; background: transparent; cursor: pointer; color: var(--outline); transition: 0.2s;">학생 회원가입</button>
+      <div class="auth-tabs">
+        <button id="authTabLogin" class="active" data-action="switch-auth-tab" data-tab="login">학생 로그인</button>
+        <button id="authTabRegister" data-action="switch-auth-tab" data-tab="register">학생 회원가입</button>
       </div>
 
       <!-- 로그인 영역 -->
       <div id="authAreaLogin">
-        <div class="modal-header-text" style="margin-bottom: 20px; text-align: left;">
-          <h3 class="display-font" style="font-size: 1.3rem; font-weight: 800; color: var(--on-background);">참여 학생 로그인</h3>
-          <p style="font-size: 0.85rem; color: var(--outline); margin-top: 4px;">가입 시 입력했던 이름과 비밀번호를 입력해 주세요.</p>
+        <div class="modal-header-text">
+          <h3 class="display-font">참여 학생 로그인</h3>
+          <p>가입 시 입력했던 이름과 비밀번호를 입력해 주세요.</p>
         </div>
         <label class="input-label">이름</label>
-        <input type="text" id="loginStudentName" placeholder="예) 홍길동" style="margin-bottom: 12px; font-size: 0.95rem; padding: 12px;">
+        <input type="text" id="loginStudentName" placeholder="예) 홍길동">
         <label class="input-label">비밀번호 (PIN)</label>
-        <input type="password" id="loginStudentPw" placeholder="비밀번호를 입력해 주세요" style="margin-bottom: 20px; font-size: 0.95rem; padding: 12px;">
-        <button class="submit-btn" data-action="student-login" style="width: 100%; margin: 0; padding: 14px; font-size: 1rem; font-weight: 800; border-radius: 12px;">로그인하기</button>
+        <input type="password" id="loginStudentPw" placeholder="비밀번호를 입력해 주세요">
+        <button class="btn btn--primary btn--lg btn--block" data-action="student-login">로그인하기</button>
       </div>
 
       <!-- 가입 영역 -->
       <div id="authAreaRegister" style="display: none;">
-        <div class="modal-header-text" style="margin-bottom: 20px; text-align: left;">
-          <h3 class="display-font" style="font-size: 1.3rem; font-weight: 800; color: var(--on-background);">참여 학생 회원가입</h3>
-          <p style="font-size: 0.85rem; color: var(--outline); margin-top: 4px;">활동에 사용할 이름과 비밀번호(PIN)를 등록합니다.</p>
+        <div class="modal-header-text">
+          <h3 class="display-font">참여 학생 회원가입</h3>
+          <p>활동에 사용할 이름과 비밀번호(PIN)를 등록합니다.</p>
         </div>
         <label class="input-label">실명 또는 닉네임</label>
-        <input type="text" id="regStudentName" placeholder="실명을 입력해 주세요 (중복 방지)" style="margin-bottom: 12px; font-size: 0.95rem; padding: 12px;">
+        <input type="text" id="regStudentName" placeholder="실명을 입력해 주세요 (중복 방지)">
         <label class="input-label">간단한 비밀번호 (PIN)</label>
-        <input type="password" id="regStudentPw" placeholder="기억하기 쉬운 숫자 4자리 권장" style="margin-bottom: 20px; font-size: 0.95rem; padding: 12px;">
-        <button class="submit-btn" data-action="student-register" style="width: 100%; margin: 0; padding: 14px; font-size: 1rem; font-weight: 800; border-radius: 12px; background: var(--secondary);">회원 등록하기</button>
+        <input type="password" id="regStudentPw" placeholder="기억하기 쉬운 숫자 4자리 권장">
+        <button class="btn btn--primary btn--lg btn--block auth-register-btn" data-action="student-register">회원 등록하기</button>
       </div>
     </div>
   </div>
 
   <!-- 교사용 보드 참여자 권한 관리 모달 -->
   <div class="modal-overlay" id="permissionModal" data-close-on-backdrop>
-    <div class="modal-content modal-admin-wide" style="padding: 2.2rem; border-radius: 20px;">
+    <div class="modal-content modal-admin-wide">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="permissionModal" aria-label="닫기">&times;</button>
-      <div class="modal-header-text" style="margin-bottom: 16px;">
-        <h2 class="display-font" style="font-size: 1.6rem; font-weight: 800;">참여자 권한 설정</h2>
-        <p style="font-size: 0.85rem; color: var(--outline); margin-top: 4px;">이 프로젝트에서 학생별 읽기·쓰기 권한을 관리합니다. (가입 허용 모드에서 작동)</p>
+      <div class="modal-header-text">
+        <h2 class="display-font">참여자 권한 설정</h2>
+        <p>이 프로젝트에서 학생별 읽기·쓰기 권한을 관리합니다. (가입 허용 모드에서 작동)</p>
       </div>
       <p class="permission-password-hint">학생 비밀번호는 로비 &gt; 교사 메뉴 &gt; 학생 관리에서 초기화할 수 있어요.</p>
       
-      <div id="studentPermissionList" style="max-height: 320px; overflow-y: auto; border: 1px solid var(--outline-variant); border-radius: 12px; margin-bottom: 25px; padding: 8px; background: var(--surface-container-lowest);">
+      <div id="studentPermissionList">
         <!-- 동적으로 참여 학생 권한 목록 채워짐 -->
       </div>
 
-      <div class="modal-actions" style="margin: 0; justify-content: flex-end; gap: 8px;">
-        <button class="cancel-btn" data-action="close-modal" data-modal="permissionModal" style="padding: 12px 24px; border-radius: 10px;">취소</button>
-        <button class="submit-btn" data-action="save-board-permissions" style="margin: 0;">권한 설정 저장</button>
+      <div class="modal-actions">
+        <button class="btn btn--secondary" data-action="close-modal" data-modal="permissionModal">취소</button>
+        <button class="btn btn--primary" data-action="save-board-permissions">권한 설정 저장</button>
       </div>
     </div>
   </div>
 
   <!-- 전체 보기 암호 입력 모달 (Lock Screen) -->
-  <div class="modal-overlay" id="viewLockModal" style="display: none; z-index: 20000; background: var(--background);">
-    <div class="modal-content" style="max-width: 400px; padding: 2.5rem; text-align: center; box-shadow: var(--ambient-shadow); border-radius: 24px;">
-      <div style="display: flex; flex-direction: column; align-items: center; margin-bottom: 1.5rem;">
+  <div class="modal-overlay" id="viewLockModal" style="display: none;">
+    <div class="modal-content">
+      <div class="lock-brand">
         <svg class="lock-screen-logo" role="img" aria-label="Moafolio 로고" focusable="false" viewBox="0 0 64 64">
           <use href="#moafolioLogoMark"></use>
         </svg>
-        <h2 class="display-font" style="font-size: 2.2rem; font-weight: 800; color: var(--on-background); letter-spacing: -1px; line-height: 1;">
-          Moa<span style="font-weight: 400;">folio</span></h2>
+        <h2 class="display-font">
+          Moa<span class="lock-brand-light">folio</span></h2>
         <p class="lock-screen-subtitle">입장 암호가 필요한 공간</p>
       </div>
-      <div class="modal-header-text" style="margin-bottom: 20px;">
-        <p style="font-size: 0.95rem; color: var(--on-surface-variant); font-weight: 600; line-height: 1.5;">이 서비스는 보기 권한 제한이 설정되어 있습니다.<br>입장 암호를 입력해 주세요.</p>
+      <div class="modal-header-text">
+        <p>이 서비스는 보기 권한 제한이 설정되어 있습니다.<br>입장 암호를 입력해 주세요.</p>
       </div>
-      <input type="password" id="viewLockPassword" placeholder="입장 암호 입력" style="margin-bottom: 20px; font-size: 1rem; padding: 14px; text-align: center; border-radius: 12px;">
-      <button class="submit-btn" data-action="submit-view-lock" style="width: 100%; margin: 0; padding: 14px; font-size: 1.05rem; font-weight: 800; border-radius: 12px; background: var(--primary);">입장하기</button>
-      <div style="margin-top: 20px;">
+      <input type="password" id="viewLockPassword" placeholder="입장 암호 입력">
+      <button class="btn btn--primary btn--lg btn--block" data-action="submit-view-lock">입장하기</button>
+      <div class="lock-teacher-entry">
         <button type="button" class="lock-teacher-entry-btn" data-action="teacher-login-from-lock">교사 인증으로 입장</button>
       </div>
     </div>
@@ -771,21 +764,21 @@
 
   <!-- 프로젝트 설정 수정 모달 -->
   <div class="modal-overlay" id="editBoardModal" data-close-on-backdrop>
-    <div class="modal-content modal-admin-wide modal-form-wide" style="padding: 2.2rem; border-radius: 20px;">
+    <div class="modal-content modal-admin-wide modal-form-wide">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="editBoardModal" aria-label="닫기">&times;</button>
-      <div class="modal-header-text" style="margin-bottom: 20px;">
-        <h2 class="display-font" style="font-size: 1.6rem; font-weight: 800;">프로젝트 설정 수정</h2>
-        <p style="font-size: 0.85rem; color: var(--outline); margin-top: 4px;">프로젝트의 이름과 입장 암호를 수정합니다.</p>
+      <div class="modal-header-text">
+        <h2 class="display-font">프로젝트 설정 수정</h2>
+        <p>프로젝트의 이름과 입장 암호를 수정합니다.</p>
       </div>
       <input type="hidden" id="editBoardId">
       
       <div class="modal-form-grid">
       <div class="modal-form-col">
-      <label class="input-label" style="margin-top: 0;">프로젝트 이름</label>
-      <input type="text" id="editBoardNameInput" placeholder="예) 6학년 2반 디자인 전시회" required style="margin-bottom: 12px; font-size: 0.95rem; padding: 12px;">
+      <label class="input-label input-label--first">프로젝트 이름</label>
+      <input type="text" id="editBoardNameInput" placeholder="예) 6학년 2반 디자인 전시회" required>
 
       <label class="input-label" for="editBoardPasswordInput">새 입장 암호</label>
-      <input type="password" id="editBoardPasswordInput" maxlength="100" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)" style="margin-bottom: 8px; font-size: 0.95rem; padding: 12px;">
+      <input type="password" id="editBoardPasswordInput" maxlength="100" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)">
       <div id="editBoardPasswordStatus" class="password-setting-status">현재 암호 설정 여부 확인 중</div>
       <label class="password-clear-option" for="clearBoardPassword">
         <input type="checkbox" id="clearBoardPassword">
@@ -810,7 +803,7 @@
           </button>
           <button type="button" role="radio" class="board-theme-option" data-action="select-board-theme" data-theme-value="pop" aria-checked="false">
             <span class="board-theme-preview preview-pop" aria-hidden="true"><span class="board-theme-preview-dot dot-card"></span><span class="board-theme-preview-dot dot-accent"></span></span>
-            <span class="board-theme-label"><span class="board-theme-name">팝</span><span class="board-theme-desc">알록달록 통통한 모둠 색</span></span>
+            <span class="board-theme-label"><span class="board-theme-name">팝</span><span class="board-theme-desc">알록달록 통통한 주제 색</span></span>
           </button>
         </div>
       </section>
@@ -874,14 +867,16 @@
           <span>참여 링크가 있어야 글쓰기 (가입 없이 들어온 손님에게만 적용)</span>
           <input type="checkbox" id="policyRequireJoinKey" role="switch" disabled>
         </label>
-        <p style="font-size: 0.8rem; color: var(--on-surface-variant); margin: -2px 0 8px;">켜면 지금까지 나눠 준 링크는 '보기 전용'이 됩니다. 학생 계정·동결·승인 후 게시는 그대로 적용됩니다.</p>
+        <p class="policy-switch-note">켜면 지금까지 나눠 준 링크는 '보기 전용'이 됩니다. 학생 계정·동결·승인 후 게시는 그대로 적용됩니다.</p>
+        <!-- [v1.6.7] 첨부 파일 공개 범위 안내(교사용) -->
+        <p class="attach-exposure-note attach-exposure-note--teacher" id="boardAttachExposureNote"><span class="ui-icon" data-icon="info" data-size="14" data-class="attach-exposure-icon" aria-hidden="true"></span><span>학생이 첨부한 사진·파일은 링크를 아는 사람이 볼 수 있어요. 개인정보가 담긴 자료는 올리지 않게 해 주세요. 글을 지워도 이미 알려진 링크는 휴지통을 비우기 전까지 열릴 수 있어요.</span></p>
       </section>
 
       </div>
       </div>
-      <div class="modal-actions" style="margin: 0; justify-content: flex-end; gap: 8px;">
-        <button class="cancel-btn" data-action="close-modal" data-modal="editBoardModal" style="padding: 12px 24px; border-radius: 10px;">취소</button>
-        <button class="submit-btn" data-action="submit-edit-board" style="margin: 0; padding: 12px 24px; border-radius: 10px; background: var(--primary);">설정 저장</button>
+      <div class="modal-actions">
+        <button class="btn btn--secondary" data-action="close-modal" data-modal="editBoardModal">취소</button>
+        <button class="btn btn--primary" data-action="submit-edit-board">설정 저장</button>
       </div>
     </div>
   </div>
@@ -892,6 +887,7 @@
       <div class="modal-header-text">
         <h2 class="display-font">휴지통</h2>
         <p>삭제한 항목은 30일 뒤 자동으로 정리됩니다.</p>
+        <p class="trash-exposure-note">글을 지워도 이미 알려진 첨부 링크는 휴지통을 비우기 전까지 열릴 수 있어요.</p>
       </div>
       <div class="trash-toolbar">
         <label for="trashBoardFilter">프로젝트</label>
@@ -1035,14 +1031,14 @@
         placeholder="이름으로 검색" autocomplete="off">
       <p id="studentManageStatus" class="m6-status" role="status" aria-live="polite">학생 목록을 불러오는 중입니다.</p>
       <div id="studentManageList" class="student-manage-list" role="list"></div>
-      <div class="modal-actions" style="margin-top: 18px; justify-content: flex-end;">
+      <div class="modal-actions">
         <button type="button" class="cancel-btn" data-action="close-modal" data-modal="studentManageModal">닫기</button>
       </div>
     </div>
   </div>
 
   <!-- 세션/인증 만료 재로그인 안내 모달 -->
-  <div class="modal-overlay" id="reloginModal" style="display: none; z-index: 31000; background: var(--surface-overlay-relogin); backdrop-filter: blur(4px);">
+  <div class="modal-overlay" id="reloginModal" style="display: none;">
     <div class="modal-content relogin-modal-content" role="dialog" aria-modal="true" aria-labelledby="reloginModalTitle">
       <div class="relogin-modal-icon" aria-hidden="true">
         <span class="ui-icon" data-icon="alert-circle" data-size="44"></span>
@@ -1057,15 +1053,15 @@
   </div>
 
   <!-- 커스텀 알림/확인 모달 다이얼로그 (alert/confirm 대체용) -->
-  <div class="modal-overlay" id="customAlertModal" style="display: none; z-index: 30000; background: var(--surface-overlay-alert); backdrop-filter: blur(4px);">
-    <div class="modal-content" style="max-width: 400px; padding: 2.2rem; border-radius: 24px; text-align: center; box-shadow: var(--shadow-glass-modal); background: var(--surface-glass-alert); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--border-glass-soft);">
-      <div id="customAlertIcon" style="display: flex; justify-content: center; margin-bottom: 12px; color: var(--primary);">
+  <div class="modal-overlay" id="customAlertModal" style="display: none;">
+    <div class="modal-content">
+      <div id="customAlertIcon">
         <span class="ui-icon" data-icon="info" data-size="48"></span>
       </div>
-      <h2 id="customAlertTitle" class="display-font" style="margin: 0 0 10px 0; font-size: 1.5rem; font-weight: 800; color: var(--color-ink-strong);">알림</h2>
-      <p id="customAlertMessage" style="margin: 0 0 24px 0; font-size: 0.95rem; color: var(--color-ink-body); line-height: 1.6; word-break: keep-all; font-weight: 500;"></p>
-      <div style="display: flex; justify-content: center; gap: 12px; margin-top: 20px;" id="customAlertButtons">
-        <button id="customAlertBtnOk" class="submit-btn" style="margin: 0; padding: 12px 32px; border-radius: 12px; background: var(--primary); font-weight: 800; border: none; color: var(--on-primary); cursor: pointer;">확인</button>
+      <h2 id="customAlertTitle" class="display-font">알림</h2>
+      <p id="customAlertMessage"></p>
+      <div id="customAlertButtons">
+        <button id="customAlertBtnOk" class="btn btn--primary">확인</button>
       </div>
     </div>
   </div>

@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.6.4";
+const APP_VERSION = "1.6.7";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -4605,8 +4605,8 @@ const TEXT_LIMITS_BY_ACTION_ = {
     editPost: { name: ["작품 제목", 100], content: ["작품 내용", 10000] },
     addComment: { commentContent: ["댓글", 2000], commenterName: ["이름", 30] },
     editComment: { newContent: ["댓글", 2000] },
-    addTopic: { topicName: ["모둠 이름", 50] },
-    editTopic: { newTopicName: ["모둠 이름", 50] },
+    addTopic: { topicName: ["주제 이름", 50] },
+    editTopic: { newTopicName: ["주제 이름", 50] },
     addBoard: { password: ["입장 암호", 100] },
     editBoard: { newBoardPassword: ["입장 암호", 100], password: ["입장 암호", 100] }
 };
@@ -8138,7 +8138,7 @@ function purgeTrashOpsInternal_(opIds) {
         }
     }
     if (opCount === 0) {
-        return { ok: true, purgedRows: 0, trashedFiles: 0 };
+        return { ok: true, purgedRows: 0, trashedFiles: 0, failedFileIds: [] };
     }
 
     let purgedRows = 0;
@@ -8292,14 +8292,34 @@ function purgeTrashOpsInternal_(opIds) {
     }
 
     // 잠금 해제 후 Drive 첨부 파일 휴지통 이동
+    // [v1.6.7] 옮기지 못한 파일 ID를 모아 돌려준다. 시트 행은 이미 지웠으므로 영구 삭제 자체는 성공으로 둔다.
     let trashedFiles = 0;
+    const failedFileIds = [];
     for (let i = 0; i < fileIdsToTrash.length; i++) {
         if (trashDriveFileSafe_(fileIdsToTrash[i])) {
             trashedFiles++;
+        } else {
+            failedFileIds.push(fileIdsToTrash[i]);
         }
     }
+    if (failedFileIds.length > 0) {
+        console.warn("영구 삭제 뒤 첨부 파일 " + failedFileIds.length + "개를 Drive 휴지통으로 옮기지 못했습니다: " + failedFileIds.join(","));
+    }
 
-    return { ok: true, purgedRows: purgedRows, trashedFiles: trashedFiles };
+    return { ok: true, purgedRows: purgedRows, trashedFiles: trashedFiles, failedFileIds: failedFileIds };
+}
+
+/**
+ * [v1.6.7] 영구 삭제 응답에 Drive 휴지통으로 옮기지 못한 첨부 파일 수(driveWarning)와 ID(failedFileIds)를 붙인다.
+ * 실패가 없으면 예전 응답 그대로 둔다.
+ */
+function appendPurgeDriveWarning_(response, result) {
+    const failed = (result && Array.isArray(result.failedFileIds)) ? result.failedFileIds : [];
+    if (failed.length > 0) {
+        response.driveWarning = failed.length;
+        response.failedFileIds = failed.slice();
+    }
+    return response;
 }
 
 /**
@@ -8323,7 +8343,7 @@ function handlePurgeTrash_(data) {
     if (result.purgedRows === 0) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "휴지통에서 해당 항목을 찾을 수 없습니다." });
     }
-    return JSONResponse_({ success: true, purged: result.purgedRows });
+    return JSONResponse_(appendPurgeDriveWarning_({ success: true, purged: result.purgedRows }, result));
 }
 
 /**
@@ -8348,7 +8368,7 @@ function handleEmptyTrash_(data) {
     if (!result.ok) {
         return result.errorResponse;
     }
-    return JSONResponse_({ success: true, purged: result.purgedRows });
+    return JSONResponse_(appendPurgeDriveWarning_({ success: true, purged: result.purgedRows }, result));
 }
 
 /**
@@ -8409,7 +8429,8 @@ function runTrashAutoCleanupInternal_(maxOps) {
         skipped: false,
         purgedOps: batch.length,
         purged: res.purgedRows,
-        remainingOps: Math.max(0, allExpired.length - batch.length)
+        remainingOps: Math.max(0, allExpired.length - batch.length),
+        failedFiles: Array.isArray(res.failedFileIds) ? res.failedFileIds.length : 0
     };
 }
 
@@ -11202,6 +11223,7 @@ function onOpen() {
           .addSeparator()
           .addItem("휴지통 자동 정리 켜기", "enableTrashAutoCleanupMenu")
           .addItem("휴지통 자동 정리 끄기", "disableTrashAutoCleanupMenu")
+          .addItem("첨부파일 공유 상태 점검(읽기 전용)", "auditDriveSharingMenu")
           .addSeparator()
           .addItem("데이터 마이그레이션", "migrateDataFromOldSheet")
           .addSeparator()
@@ -13021,6 +13043,437 @@ function refreshAppDataMenu() {
         );
     } catch (e) {}
     return failed === 0;
+}
+
+// ============================================================
+// [v1.6.7] 첨부파일 공유 상태 점검 (읽기 전용, 시트 메뉴)
+// 공유를 바꾸거나 파일·폴더를 지우는 호출(setSharing·setTrashed·삭제)은 하지 않는다.
+// 결과는 Drive_Share_Report 탭에 실행마다 덮어쓴다. 시간이 모자라면 멈춘 곳을 남기고 다음 실행에서 이어 간다.
+// ============================================================
+const DRIVE_SHARE_REPORT_SHEET = "Drive_Share_Report";
+const DRIVE_SHARE_AUDIT_BUDGET_MS = 4 * 60 * 1000;
+const DRIVE_SHARE_AUDIT_CURSOR_KEY = "DRIVE_SHARE_AUDIT_CURSOR";
+const DRIVE_SHARE_REPORT_HEADER = ["분류", "공유 상태", "이름", "파일·폴더 ID", "프로젝트 ID", "글 ID", "메모", "Drive 주소"];
+const DRIVE_SHARE_CAT = {
+    TRASH_PUBLIC: "휴지통인데 공개",
+    REPLACED_PUBLIC: "교체된 옛 파일인데 공개",
+    ORPHAN: "고아 후보",
+    FOLDER_PUBLIC: "링크 공유가 켜진 폴더",
+    ACTIVE: "활성",
+    UNREADABLE: "확인하지 못함"
+};
+const DRIVE_SHARE_CAT_ORDER = [
+    DRIVE_SHARE_CAT.TRASH_PUBLIC,
+    DRIVE_SHARE_CAT.REPLACED_PUBLIC,
+    DRIVE_SHARE_CAT.ORPHAN,
+    DRIVE_SHARE_CAT.FOLDER_PUBLIC,
+    DRIVE_SHARE_CAT.ACTIVE,
+    DRIVE_SHARE_CAT.UNREADABLE
+];
+
+/** 공유 범위 값(DriveApp.Access)을 글자로. PRIVATE가 아니면 링크나 도메인으로 열린다. */
+function driveAccessText_(access) {
+    return access === undefined || access === null ? "" : String(access).trim().toUpperCase();
+}
+
+function isDriveAccessPublic_(accessText) {
+    return Boolean(accessText) && accessText !== "PRIVATE";
+}
+
+function describeDriveAccess_(accessText, permissionText) {
+    if (!accessText) return "알 수 없음";
+    if (accessText === "PRIVATE") return "비공개(제한됨)";
+    const perm = permissionText ? " · " + permissionText : "";
+    if (accessText === "ANYONE_WITH_LINK") return "링크가 있는 모든 사용자" + perm;
+    if (accessText === "ANYONE") return "웹에 공개" + perm;
+    if (accessText === "DOMAIN_WITH_LINK") return "링크가 있는 같은 학교·조직 사용자" + perm;
+    if (accessText === "DOMAIN") return "같은 학교·조직에 공개" + perm;
+    return accessText + perm;
+}
+
+/** Drive 파일·폴더의 공유 상태를 읽기만 한다(값을 못 읽으면 빈 값). */
+function readDriveSharing_(item) {
+    let access = "";
+    let permission = "";
+    let trashed = false;
+    try { access = driveAccessText_(item.getSharingAccess()); } catch (e) { access = ""; }
+    try { permission = driveAccessText_(item.getSharingPermission()); } catch (e) { permission = ""; }
+    try { trashed = typeof item.isTrashed === "function" && item.isTrashed() === true; } catch (e) { trashed = false; }
+    return { access: access, permission: permission, trashed: trashed };
+}
+
+/** 시트 글자 칸에 그대로 쓰도록 수식처럼 보이는 값 앞에 작은따옴표를 붙인다. */
+function sheetSafeText_(value) {
+    const text = value === undefined || value === null ? "" : String(value);
+    return /^[=+\-@]/.test(text) ? "'" + text : text;
+}
+
+/**
+ * Posts·Boards 시트에서 첨부 파일 ID가 어디에 쓰이는지 모은다.
+ * active: 활성 글의 File_ID, 활성 프로젝트의 대표 이미지(Board_Cover·Board_Cover_File_IDs)
+ * trash: 휴지통(Status=Deleted) 글·프로젝트의 같은 칸
+ * replaced: 글의 Replaced_File_IDs(교체·제거된 옛 첨부)
+ */
+function collectDriveFileRefs_() {
+    const refs = {};
+    function addRef(rawId, role, boardId, postId) {
+        const fid = normalizeSheetText_(rawId);
+        if (!fid || fid === "local_temp") return;
+        if (!Object.prototype.hasOwnProperty.call(refs, fid)) {
+            refs[fid] = { active: false, trash: false, replaced: false, boardIds: [], postIds: [] };
+        }
+        const ref = refs[fid];
+        ref[role] = true;
+        if (boardId && ref.boardIds.indexOf(boardId) === -1) ref.boardIds.push(boardId);
+        if (postId && ref.postIds.indexOf(postId) === -1) ref.postIds.push(postId);
+    }
+
+    const posts = getSheetDataAsObjects_(getSheet_("Posts"));
+    for (let i = 0; i < posts.length; i++) {
+        const row = posts[i];
+        const bid = String(row.Board_ID || "").trim();
+        const pid = String(row.Post_ID || "").trim();
+        addRef(row.File_ID, isRowDeleted_(row.Status) ? "trash" : "active", bid, pid);
+        const replaced = parseCoverUploadIdList_(row.Replaced_File_IDs);
+        for (let r = 0; r < replaced.length; r++) addRef(replaced[r], "replaced", bid, pid);
+    }
+
+    const boards = getSheetDataAsObjects_(getSheet_("Boards"));
+    for (let i = 0; i < boards.length; i++) {
+        const row = boards[i];
+        const bid = String(row.Board_ID || "").trim();
+        const role = isRowDeleted_(row.Status) ? "trash" : "active";
+        const cover = normalizeBoardCoverSetting_(row.Board_Cover);
+        if (cover !== "auto" && cover !== "none") addRef(cover, role, bid, "");
+        const uploads = parseCoverUploadIdList_(row.Board_Cover_File_IDs);
+        for (let r = 0; r < uploads.length; r++) addRef(uploads[r], role, bid, "");
+    }
+    return refs;
+}
+
+/** 첨부 폴더(MoaFolio_Files)와 하위 폴더 목록. 점검은 읽기 전용이라 폴더를 새로 만들지 않는다. */
+function listDriveAuditFolders_() {
+    const rootId = normalizeSheetText_(PropertiesService.getScriptProperties().getProperty("FOLDER_ID"));
+    if (!rootId) return { folders: [], note: "첨부 폴더(MoaFolio_Files)가 아직 없어요. 첨부를 한 번도 올리지 않았다면 정상이에요." };
+    let root;
+    try {
+        root = DriveApp.getFolderById(rootId);
+    } catch (e) {
+        return { folders: [], note: "첨부 폴더(MoaFolio_Files)를 열지 못했어요. 폴더 점검과 고아 파일 찾기는 건너뛰었어요." };
+    }
+    const folders = [{ folder: root, path: "MoaFolio_Files" }];
+    for (let i = 0; i < folders.length && folders.length < 500; i++) {
+        try {
+            const it = folders[i].folder.getFolders();
+            while (it.hasNext()) {
+                const sub = it.next();
+                let trashed = false;
+                try { trashed = sub.isTrashed() === true; } catch (e) {}
+                if (trashed) continue;
+                folders.push({ folder: sub, path: folders[i].path + "/" + sub.getName() });
+            }
+        } catch (e) {
+            console.warn("첨부 폴더 하위 목록 읽기 실패 (" + folders[i].path + "): ", e);
+        }
+    }
+    return { folders: folders, note: "" };
+}
+
+function driveFileUrl_(id) {
+    return "https://drive.google.com/file/d/" + encodeURIComponent(id) + "/view";
+}
+
+function driveFolderUrl_(id) {
+    return "https://drive.google.com/drive/folders/" + encodeURIComponent(id);
+}
+
+/**
+ * 공유 상태 점검 본체(읽기 전용). options: { cursor, budgetMs, now }
+ * 반환: { rows, partial, cursor, checkedFiles, checkedFolders, safeFiles, folderNote }
+ * cursor: { phase: "files"|"folders"|"orphans", index, skip, total } — 다음 실행에서 이어 갈 곳.
+ */
+function runDriveShareAuditInternal_(options) {
+    const opts = options || {};
+    const now = typeof opts.now === "function" ? opts.now : function () { return Date.now(); };
+    const budgetMs = typeof opts.budgetMs === "number" && opts.budgetMs > 0 ? opts.budgetMs : DRIVE_SHARE_AUDIT_BUDGET_MS;
+    const startedAt = now();
+    const phases = ["files", "folders", "orphans"];
+    const cursor = opts.cursor && typeof opts.cursor === "object" ? opts.cursor : null;
+    const startPhase = cursor ? Math.max(0, phases.indexOf(String(cursor.phase))) : 0;
+    const rows = [];
+    let stopped = null;
+    let checkedFiles = 0;
+    let checkedFolders = 0;
+    let safeFiles = 0;
+    function outOfTime() { return now() - startedAt >= budgetMs; }
+    function startIndexFor(phaseIdx) {
+        return cursor && phaseIdx === startPhase ? Math.max(0, Number(cursor.index) || 0) : 0;
+    }
+
+    const refs = collectDriveFileRefs_();
+    const fileIds = Object.keys(refs).sort();
+
+    // 1) 시트에 적힌 첨부 파일
+    if (startPhase <= 0) {
+        for (let i = startIndexFor(0); i < fileIds.length; i++) {
+            if (outOfTime()) { stopped = { phase: "files", index: i, skip: 0, total: fileIds.length }; break; }
+            const id = fileIds[i];
+            const ref = refs[id];
+            const boardText = ref.boardIds.join(", ");
+            const postText = ref.postIds.join(", ");
+            const roleText = ref.active ? "활성 글·대표 이미지" : (ref.trash ? "휴지통" : "교체된 옛 첨부");
+            let file;
+            try {
+                file = DriveApp.getFileById(id);
+            } catch (e) {
+                checkedFiles++;
+                rows.push([DRIVE_SHARE_CAT.UNREADABLE, "알 수 없음", "", id, boardText, postText,
+                    "파일을 열 수 없어요(이미 지워졌거나 권한이 없음). 시트 쪽: " + roleText, driveFileUrl_(id)]);
+                continue;
+            }
+            checkedFiles++;
+            const share = readDriveSharing_(file);
+            let name = "";
+            try { name = String(file.getName() || ""); } catch (e) {}
+            const shareText = describeDriveAccess_(share.access, share.permission);
+            const isPublic = isDriveAccessPublic_(share.access) && !share.trashed;
+            if (ref.active) {
+                const note = share.trashed ? "Drive 휴지통에 들어가 있어 화면에서 안 보일 수 있어요." : "";
+                rows.push([DRIVE_SHARE_CAT.ACTIVE, shareText, name, id, boardText, postText, note, driveFileUrl_(id)]);
+            } else if (ref.trash && isPublic) {
+                rows.push([DRIVE_SHARE_CAT.TRASH_PUBLIC, shareText, name, id, boardText, postText,
+                    "MoaFolio 휴지통에 있는 글·프로젝트의 첨부예요. 링크를 아는 사람은 아직 열 수 있어요.", driveFileUrl_(id)]);
+            } else if (ref.replaced && isPublic) {
+                rows.push([DRIVE_SHARE_CAT.REPLACED_PUBLIC, shareText, name, id, boardText, postText,
+                    "글에서 바꾸거나 뺀 옛 첨부예요. 링크를 아는 사람은 아직 열 수 있어요.", driveFileUrl_(id)]);
+            } else {
+                safeFiles++;
+            }
+        }
+    }
+
+    // 2) 첨부 폴더와 하위 폴더의 공유
+    let folderInfo = null;
+    if (!stopped && startPhase <= 2) {
+        folderInfo = listDriveAuditFolders_();
+    }
+    if (!stopped && startPhase <= 1 && folderInfo) {
+        const folders = folderInfo.folders;
+        for (let j = startIndexFor(1); j < folders.length; j++) {
+            if (outOfTime()) { stopped = { phase: "folders", index: j, skip: 0, total: folders.length }; break; }
+            const entry = folders[j];
+            checkedFolders++;
+            const share = readDriveSharing_(entry.folder);
+            if (isDriveAccessPublic_(share.access)) {
+                let fid = "";
+                try { fid = String(entry.folder.getId() || ""); } catch (e) {}
+                rows.push([DRIVE_SHARE_CAT.FOLDER_PUBLIC, describeDriveAccess_(share.access, share.permission), entry.path, fid, "", "",
+                    "폴더 주소를 아는 사람은 폴더 안 파일 목록을 볼 수 있어요.", fid ? driveFolderUrl_(fid) : ""]);
+            }
+        }
+    }
+
+    // 3) 폴더 안에 있지만 시트 어디에도 없는 파일(고아 후보)
+    if (!stopped && folderInfo) {
+        const folders = folderInfo.folders;
+        const startFolder = startIndexFor(2);
+        for (let k = startFolder; k < folders.length && !stopped; k++) {
+            const skip = (cursor && startPhase === 2 && k === startFolder) ? Math.max(0, Number(cursor.skip) || 0) : 0;
+            let it;
+            try {
+                it = folders[k].folder.getFiles();
+            } catch (e) {
+                console.warn("첨부 폴더 파일 목록 읽기 실패 (" + folders[k].path + "): ", e);
+                continue;
+            }
+            let n = 0;
+            while (it.hasNext()) {
+                const file = it.next();
+                const pos = n;
+                n++;
+                if (pos < skip) continue;
+                let id = "";
+                try { id = String(file.getId() || ""); } catch (e) {}
+                if (!id || Object.prototype.hasOwnProperty.call(refs, id)) continue;
+                if (outOfTime()) { stopped = { phase: "orphans", index: k, skip: pos, total: folders.length }; break; }
+                checkedFiles++;
+                const share = readDriveSharing_(file);
+                if (share.trashed) continue;
+                let name = "";
+                try { name = String(file.getName() || ""); } catch (e) {}
+                rows.push([DRIVE_SHARE_CAT.ORPHAN, describeDriveAccess_(share.access, share.permission), name, id, "", "",
+                    folders[k].path + " 폴더에 있지만 시트 어디에도 없어요. 영구 삭제에 실패했거나 시트를 직접 고친 경우일 수 있어요.",
+                    driveFileUrl_(id)]);
+            }
+        }
+    }
+
+    return {
+        rows: rows,
+        partial: Boolean(stopped),
+        cursor: stopped,
+        checkedFiles: checkedFiles,
+        checkedFolders: checkedFolders,
+        safeFiles: safeFiles,
+        folderNote: folderInfo ? folderInfo.note : ""
+    };
+}
+
+function describeDriveAuditCursor_(cursor) {
+    if (!cursor) return "-";
+    const index = Math.max(0, Number(cursor.index) || 0);
+    const total = Math.max(0, Number(cursor.total) || 0);
+    if (cursor.phase === "files") return "시트에 적힌 첨부 파일 " + (index + 1) + "/" + total + "번째부터";
+    if (cursor.phase === "folders") return "폴더 공유 확인 " + (index + 1) + "/" + total + "번째 폴더부터";
+    if (cursor.phase === "orphans") return "고아 파일 찾기 " + (index + 1) + "/" + total + "번째 폴더의 " + (Math.max(0, Number(cursor.skip) || 0) + 1) + "번째 파일부터";
+    return "-";
+}
+
+/** 지난 보고서 탭의 결과 줄(머리줄 아래)을 읽는다. 이어서 점검할 때 합치는 데 쓴다. */
+function readDriveShareReportRows_() {
+    const sheet = getSheet_(DRIVE_SHARE_REPORT_SHEET);
+    if (!sheet || sheet.getLastRow() < 1) return [];
+    const values = sheet.getDataRange().getValues();
+    let headerAt = -1;
+    for (let i = 0; i < values.length; i++) {
+        if (String(values[i][0]) === DRIVE_SHARE_REPORT_HEADER[0] && String(values[i][1]) === DRIVE_SHARE_REPORT_HEADER[1]) {
+            headerAt = i;
+            break;
+        }
+    }
+    if (headerAt === -1) return [];
+    const out = [];
+    for (let i = headerAt + 1; i < values.length; i++) {
+        const cat = String(values[i][0] || "");
+        if (DRIVE_SHARE_CAT_ORDER.indexOf(cat) === -1) continue;
+        const row = [];
+        for (let c = 0; c < DRIVE_SHARE_REPORT_HEADER.length; c++) {
+            row.push(values[i][c] === undefined || values[i][c] === null ? "" : String(values[i][c]));
+        }
+        out.push(row);
+    }
+    return out;
+}
+
+/** 지난 결과와 이번 결과를 합치고(같은 분류·ID는 이번 것으로) 분류 순서대로 정렬한다. */
+function mergeDriveShareRows_(previousRows, newRows) {
+    const byKey = {};
+    const order = [];
+    function put(row) {
+        const key = String(row[0]) + "|" + String(row[3]);
+        if (!Object.prototype.hasOwnProperty.call(byKey, key)) order.push(key);
+        byKey[key] = row;
+    }
+    (previousRows || []).forEach(put);
+    (newRows || []).forEach(put);
+    const merged = order.map(function (key, idx) { return { row: byKey[key], idx: idx }; });
+    merged.sort(function (a, b) {
+        const ca = DRIVE_SHARE_CAT_ORDER.indexOf(String(a.row[0]));
+        const cb = DRIVE_SHARE_CAT_ORDER.indexOf(String(b.row[0]));
+        return ca !== cb ? ca - cb : a.idx - b.idx;
+    });
+    return merged.map(function (m) { return m.row; });
+}
+
+function formatDriveAuditTime_(date) {
+    try {
+        return Utilities.formatDate(date, "Asia/Seoul", "yyyy-MM-dd HH:mm");
+    } catch (e) {
+        return date.toISOString();
+    }
+}
+
+/** 보고서 탭을 덮어쓴다(요약 → 빈 줄 → 머리줄 → 분류별 결과). */
+function writeDriveShareReport_(rows, result, resumed) {
+    const ss = getSpreadsheet_();
+    const sheet = ss.getSheetByName(DRIVE_SHARE_REPORT_SHEET) || ss.insertSheet(DRIVE_SHARE_REPORT_SHEET);
+    const width = DRIVE_SHARE_REPORT_HEADER.length;
+    const counts = {};
+    DRIVE_SHARE_CAT_ORDER.forEach(function (cat) { counts[cat] = 0; });
+    rows.forEach(function (row) { counts[row[0]] = (counts[row[0]] || 0) + 1; });
+
+    const summary = [];
+    summary.push(["첨부파일 공유 상태 점검 (읽기 전용)"]);
+    summary.push(["점검 시각", formatDriveAuditTime_(new Date()) + (resumed ? " (지난 점검에 이어서)" : "")]);
+    summary.push(["상태", result.partial
+        ? "일부만 점검 — 시간(약 4분)이 모자라 멈췄어요. 메뉴를 다시 실행하면 이어서 점검해요."
+        : "전체 점검 완료"]);
+    summary.push(["이어서 할 위치", result.partial ? describeDriveAuditCursor_(result.cursor) : "-"]);
+    summary.push(["안내", "이 점검은 공유 설정을 바꾸지 않아요. 휴지통의 글을 복구할 생각이면 그 첨부 파일 공유는 그대로 두세요."]);
+    if (result.folderNote) summary.push(["폴더", result.folderNote]);
+    DRIVE_SHARE_CAT_ORDER.forEach(function (cat) { summary.push([cat, counts[cat] + "개"]); });
+    summary.push([""]);
+    summary.push(DRIVE_SHARE_REPORT_HEADER.slice());
+
+    const matrix = summary.concat(rows).map(function (row) {
+        const out = [];
+        for (let c = 0; c < width; c++) out.push(sheetSafeText_(row[c]));
+        return out;
+    });
+    sheet.clearContents();
+    sheet.getRange(1, 1, matrix.length, width).setValues(matrix);
+    try { sheet.setFrozenRows(summary.length); } catch (e) {}
+    return { sheet: sheet, counts: counts, headerRow: summary.length };
+}
+
+/**
+ * [MoaFolio] 메뉴: 첨부파일 공유 상태 점검(읽기 전용).
+ * 시트에 적힌 첨부 파일과 MoaFolio_Files 폴더·하위 폴더의 공유 상태를 읽어 Drive_Share_Report 탭에 적는다.
+ */
+function auditDriveSharingMenu() {
+    const ui = requireSheetUi_();
+    const props = PropertiesService.getScriptProperties();
+    let cursor = null;
+    const savedRaw = props.getProperty(DRIVE_SHARE_AUDIT_CURSOR_KEY);
+    if (savedRaw) {
+        try { cursor = JSON.parse(savedRaw); } catch (e) { cursor = null; }
+    }
+    if (cursor) {
+        const answer = ui.alert(
+            "첨부파일 공유 상태 점검",
+            "지난번 점검은 시간이 모자라 일부만 했어요.\n\n[예]: 멈춘 곳(" + describeDriveAuditCursor_(cursor) + ")부터 이어서 점검\n[아니요]: 처음부터 다시 점검",
+            ui.ButtonSet.YES_NO
+        );
+        if (answer === ui.Button.NO) {
+            cursor = null;
+        } else if (answer !== ui.Button.YES) {
+            return;
+        }
+    } else {
+        const answer = ui.alert(
+            "첨부파일 공유 상태 점검 (읽기 전용)",
+            "시트에 적힌 첨부 파일과 MoaFolio_Files 폴더의 공유 상태를 읽어 '" + DRIVE_SHARE_REPORT_SHEET + "' 탭에 적어요.\n공유 설정은 바꾸지 않아요. 파일이 많으면 몇 분 걸릴 수 있어요.",
+            ui.ButtonSet.OK_CANCEL
+        );
+        if (answer !== ui.Button.OK) return;
+    }
+
+    const previousRows = cursor ? readDriveShareReportRows_() : [];
+    const result = runDriveShareAuditInternal_({ cursor: cursor });
+    const rows = mergeDriveShareRows_(previousRows, result.rows);
+    const written = writeDriveShareReport_(rows, result, Boolean(cursor));
+    if (result.partial) {
+        props.setProperty(DRIVE_SHARE_AUDIT_CURSOR_KEY, JSON.stringify(result.cursor));
+    } else {
+        props.deleteProperty(DRIVE_SHARE_AUDIT_CURSOR_KEY);
+    }
+    try { getSpreadsheet_().setActiveSheet(written.sheet); } catch (e) {}
+
+    const c = written.counts;
+    const lines = [
+        "휴지통인데 공개: " + c[DRIVE_SHARE_CAT.TRASH_PUBLIC] + "개",
+        "교체된 옛 파일인데 공개: " + c[DRIVE_SHARE_CAT.REPLACED_PUBLIC] + "개",
+        "고아 후보: " + c[DRIVE_SHARE_CAT.ORPHAN] + "개",
+        "링크 공유가 켜진 폴더: " + c[DRIVE_SHARE_CAT.FOLDER_PUBLIC] + "개",
+        "활성: " + c[DRIVE_SHARE_CAT.ACTIVE] + "개"
+    ];
+    if (result.partial) {
+        lines.push("");
+        lines.push("시간이 모자라 일부만 점검했어요. 메뉴를 다시 실행하면 이어서 점검해요.");
+    }
+    lines.push("");
+    lines.push("자세한 목록은 '" + DRIVE_SHARE_REPORT_SHEET + "' 탭에 있어요.");
+    ui.alert(result.partial ? "일부만 점검했어요" : "점검을 마쳤어요", lines.join("\n"), ui.ButtonSet.OK);
 }
 
 function showWebAppUrlMenu() {
