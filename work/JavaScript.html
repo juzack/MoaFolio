@@ -49,7 +49,14 @@
         && boardVisitSeq === visit.seq
         && authTransitionSeq === visit.authSeq;
     }
-    const expandedCommentPosts = new Set();
+    /* [v1.9.8] 카드 댓글은 펼친 채가 기본(교실 상호 피드백, 사용자 결정). 보기 설정에서 '숨기기'를 고르면 접힌 채가 기본.
+       카드 댓글 아이콘으로 기본과 다르게 바꾼 카드만 기억한다. */
+    const toggledCommentPosts = new Set();
+    function isCardCommentsExpanded(postId) {
+      const key = String(postId || '');
+      const defaultShown = !(userViewPrefs && userViewPrefs.hideComments === true);
+      return toggledCommentPosts.has(key) ? !defaultShown : defaultShown;
+    }
     const PRESENT_MODE_PREFS_KEY = 'moafolio-present-mode-preferences';
     const PRESENT_MODE_NOTICE_KEY = 'moafolio-present-mode-f11-notice';
     let presentModePostIds = [];
@@ -1057,7 +1064,10 @@
       const brightness = ALLOWED_VIEW_BRIGHTNESS.includes(src.brightness) ? src.brightness : 'auto';
       const fontSize = ALLOWED_VIEW_FONT_SIZES.includes(src.fontSize) ? src.fontSize : 'normal';
       // [v1.7.1 C-1] 교실 화면(멀리서 보기)은 켰을 때만 저장한다(예전 저장 모양과 같게).
-      return src.classroom === true ? { brightness, fontSize, classroom: true } : { brightness, fontSize };
+      const out = src.classroom === true ? { brightness, fontSize, classroom: true } : { brightness, fontSize };
+      // [v1.9.8] 카드 댓글 숨기기도 숨겼을 때만 저장한다(기본은 보이기).
+      if (src.hideComments === true) out.hideComments = true;
+      return out;
     }
 
     function loadUserViewPrefs() {
@@ -1240,6 +1250,9 @@
       document.querySelectorAll('[data-action="set-view-classroom"]').forEach((btn) => {
         btn.setAttribute('aria-checked', String((btn.dataset.classroom === 'on') === (userViewPrefs.classroom === true)));
       });
+      document.querySelectorAll('[data-action="set-view-comments"]').forEach((btn) => {
+        btn.setAttribute('aria-checked', String((btn.dataset.comments === 'hide') === (userViewPrefs.hideComments === true)));
+      });
     }
 
     function setViewPrefsOpen(open, triggerEl) {
@@ -1282,6 +1295,15 @@
       saveUserViewPrefs(userViewPrefs);
       syncViewPrefsUI();
       applyEffectiveTheme();
+    }
+
+    /* [v1.9.8] 보기 설정 '카드 댓글': 모든 카드 댓글을 보이기/숨기기(이 기기에 기억). 카드별로 바꿔 둔 것은 지운다. */
+    function setUserViewComments(value) {
+      userViewPrefs = sanitizeUserViewPrefs({ ...userViewPrefs, hideComments: value === 'hide' });
+      saveUserViewPrefs(userViewPrefs);
+      syncViewPrefsUI();
+      toggledCommentPosts.clear();
+      if (typeof renderBoard === 'function' && currentBoardId) renderBoard();
     }
 
     function setUserViewFontSize(value) {
@@ -2286,6 +2308,12 @@
               case 'set-view-classroom':
                 setUserViewClassroom(control.dataset.classroom);
                 break;
+              case 'set-view-comments':
+                setUserViewComments(control.dataset.comments);
+                break;
+              case 'edit-comment-name':
+                startCommentNameEdit(control);
+                break;
               case 'select-board-theme':
                 selectBoardThemeOption(control.dataset.themeValue);
                 break;
@@ -2359,6 +2387,7 @@
                 break;
               case 'toggle-reaction': toggleReaction(control.dataset.postId); break;
               case 'toggle-comments': handleCommentToggle(control.dataset.postId); break;
+              case 'open-comments-detail': openPostCommentsInDetail(control.dataset.postId); break;
               case 'toggle-pin': togglePostPin(control.dataset.postId); break;
               case 'set-post-color': setPostColor(control.dataset.postId, control.dataset.color || ''); break;
               case 'approve-post': moderatePost(control.dataset.postId, 'approve'); break;
@@ -2708,8 +2737,22 @@
             }
           }, true);
 
+          /* [v1.9.8] 이름 칸에서 벗어나면 저장하고 칩으로 돌아간다. */
+          document.addEventListener('focusout', (event) => {
+            const input = event.target instanceof Element ? event.target.closest('.comment-name-field .comment-name-input') : null;
+            if (input) finishCommentNameEdit(input);
+          });
+
           document.addEventListener('keydown', (event) => {
             if (event.isComposing || !(event.target instanceof Element)) return;
+            const nameEditInput = event.target.closest('.comment-name-field .comment-name-input');
+            if (nameEditInput && event.key === 'Enter') {
+              event.preventDefault();
+              const area = nameEditInput.closest('.comment-input-area');
+              finishCommentNameEdit(nameEditInput);
+              area?.querySelector('.comment-content-input')?.focus();
+              return;
+            }
             const commentInput = event.target.closest('.comment-content-input');
             if (commentInput && event.key === 'Enter') {
               event.preventDefault();
@@ -4639,6 +4682,11 @@
     }
 
     async function sendGASRequest(payload, options = {}) {
+      /* [v1.9.7] 혼잡 자동 재시도: 학생이 몰려 쓰는 동작만. 잠금을 못 잡은(LOCK_BUSY) 응답이라 서버에는 아무것도 쓰이지 않았다. */
+      const BUSY_RETRY_ACTIONS = ['addPost', 'addComment', 'toggleReaction', 'editPost', 'editComment', 'deleteComment', 'deletePost', 'movePost', 'setPostColor'];
+      const BUSY_RETRY_MAX = 4;
+      const isServerBusyResponse = (res) => !!res && res.success === false && res.code === 'LOCK_BUSY';
+      const getBusyRetryDelayMs = (attempt) => 1500 + Math.floor(Math.random() * 3500) + attempt * 1000;
       const requestPayload = { ...payload };
       delete requestPayload.authorId;
       const isWriteAction = WRITE_ACTIONS.has(requestPayload.action);
@@ -4686,6 +4734,18 @@
         });
         let result = await performGASRequest({ ...requestPayload, session: usedToken });
         saveSessionResponse(result, buildSaveOpts(usedToken, usedAuthSeq));
+
+        /* [v1.9.7] 서버 쓰기 잠금이 혼잡(LOCK_BUSY)하면 아무것도 쓰지 않은 상태라 그대로 다시 보내도 안전하다.
+           반 전체가 한꺼번에 올릴 때 다 같이 실패하지 않게 1.5~5초 무작위로 기다렸다가 몇 번 더 보낸다. */
+        for (let attempt = 0; attempt < BUSY_RETRY_MAX
+          && BUSY_RETRY_ACTIONS.includes(requestPayload.action)
+          && isServerBusyResponse(result)
+          && sessionToken === usedToken; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, getBusyRetryDelayMs(attempt)));
+          if (sessionToken !== usedToken) break;
+          result = await performGASRequest({ ...requestPayload, session: usedToken });
+          saveSessionResponse(result, buildSaveOpts(usedToken, usedAuthSeq));
+        }
 
         if (result.code === 'SESSION_EXPIRED' && requestPayload.action !== 'startSession') {
           if (!isAuthTransition && activeAuthTransitions > 0) {
@@ -8089,43 +8149,25 @@
     }
 
     function getCommentToggleLabel(count, expanded) {
-      if (isNarrowCommentLayout()) return `댓글 ${count}개 보기·쓰기`;
-      return `댓글 ${count}개 ${expanded ? '접기' : '펼치기'}`;
+      return `댓글 ${count}개 ${expanded ? '숨기기' : '보기'}`;
     }
 
     function getCommentToggleAttrs(postId, count, expanded) {
       const panelId = `post-comments-${encodeURIComponent(String(postId || ''))}`;
-      if (isNarrowCommentLayout()) {
-        return `aria-haspopup="dialog" aria-label="${escapeHtml(getCommentToggleLabel(count, false))}"`;
-      }
       return `aria-controls="${escapeHtml(panelId)}" aria-expanded="${expanded}" aria-label="${escapeHtml(getCommentToggleLabel(count, expanded))}"`;
     }
 
-    /* 화면 폭이 바뀌면 단추 이름·속성을 맞추고, 좁아질 때 카드 안에 펼쳐 둔 댓글은 닫는다(입력 중이던 글은 다시 그리기 전까지 칸 안에 남는다). */
+    /* [v1.9.8] 댓글은 화면 폭과 상관없이 카드 안에 펼친 채가 기본이다. 폭이 바뀌면 단추 이름·속성만 맞춘다.
+       좁은 화면·터치 기기에서는 카드 안 입력칸 대신 [댓글 쓰기]가 보이고(CSS), 누르면 상세 창의 댓글 쓰기 모드로 간다(v1.9.1 키보드 문제). */
     function syncCommentToggleMode() {
-      const narrow = isNarrowCommentLayout();
-      if (narrow && expandedCommentPosts.size > 0) {
-        expandedCommentPosts.forEach(key => {
-          const panel = document.getElementById(`post-comments-${encodeURIComponent(key)}`);
-          if (panel) panel.hidden = true;
-        });
-        expandedCommentPosts.clear();
-      }
       document.querySelectorAll('.comment-toggle-button').forEach(button => {
         const key = String(button.dataset.postId || '');
         const count = button.querySelector('.comment-toggle-count')?.textContent || '0';
-        if (narrow) {
-          button.removeAttribute('aria-expanded');
-          button.removeAttribute('aria-controls');
-          button.setAttribute('aria-haspopup', 'dialog');
-          button.setAttribute('aria-label', getCommentToggleLabel(count, false));
-        } else {
-          const expanded = expandedCommentPosts.has(key);
-          button.removeAttribute('aria-haspopup');
-          button.setAttribute('aria-controls', `post-comments-${encodeURIComponent(key)}`);
-          button.setAttribute('aria-expanded', String(expanded));
-          button.setAttribute('aria-label', getCommentToggleLabel(count, expanded));
-        }
+        const expanded = isCardCommentsExpanded(key);
+        button.removeAttribute('aria-haspopup');
+        button.setAttribute('aria-controls', `post-comments-${encodeURIComponent(key)}`);
+        button.setAttribute('aria-expanded', String(expanded));
+        button.setAttribute('aria-label', getCommentToggleLabel(count, expanded));
       });
     }
 
@@ -8185,10 +8227,6 @@
     }
 
     function handleCommentToggle(postId) {
-      if (isNarrowCommentLayout()) {
-        openPostCommentsInDetail(postId);
-        return;
-      }
       togglePostComments(postId);
     }
 
@@ -8199,8 +8237,13 @@
 
       const isExpanded = panel.hidden;
       panel.hidden = !isExpanded;
-      if (isExpanded) expandedCommentPosts.add(key);
-      else expandedCommentPosts.delete(key);
+      if (isExpanded === isCardCommentsExpanded(key)) {
+        /* 이미 기본과 같다 */
+      } else if (toggledCommentPosts.has(key)) {
+        toggledCommentPosts.delete(key);
+      } else {
+        toggledCommentPosts.add(key);
+      }
 
       document.querySelectorAll('.comment-toggle-button').forEach(button => {
         if (button.dataset.postId !== key) return;
@@ -8208,6 +8251,64 @@
         const count = button.querySelector('.comment-toggle-count')?.textContent || '0';
         button.setAttribute('aria-label', getCommentToggleLabel(count, isExpanded));
       });
+    }
+
+    /* [v1.9.8] 손님 댓글 이름 칩: 이름은 한 번만 적고(기기에 기억, 글쓰기 작성자 이름과 같은 칸) 모든 입력칸 앞에 칩으로 보인다.
+       칩을 누르면 그 자리에서 이름 칸이 열리고, Enter·다른 곳을 누르면 저장해 모든 칩을 바꾼다. */
+    const COMMENT_NAME_STORAGE_KEY = 'moafolio_last_author';
+    function getSavedCommentName() {
+      return String(safeStorageGet(localStorage, COMMENT_NAME_STORAGE_KEY) || '').trim().slice(0, 30);
+    }
+
+    function renderCommentNameChipInner(name) {
+      if (!name) return '<span class="comment-name-chip-add" aria-hidden="true">+</span><span class="comment-name-chip-text">이름</span>';
+      return `<span class="comment-name-avatar" aria-hidden="true">${escapeHtml(Array.from(name)[0] || '')}</span><span class="comment-name-chip-text">${escapeHtml(name)}</span>`;
+    }
+
+    function getCommentNameChipLabel(name) {
+      return name ? `댓글 이름 ${name}, 눌러서 바꾸기` : '댓글에 쓸 이름 적기';
+    }
+
+    function renderCommentNameField(inputId) {
+      const name = getSavedCommentName();
+      return `<span class="comment-name-field">
+          <button type="button" class="comment-name-chip${name ? '' : ' is-empty'}" data-action="edit-comment-name"
+            aria-label="${escapeHtml(getCommentNameChipLabel(name))}">${renderCommentNameChipInner(name)}</button>
+          <input type="text" id="${escapeHtml(inputId)}" class="comment-name-input" maxlength="30" placeholder="이름"
+            aria-label="이름" autocomplete="nickname" value="${escapeHtml(name)}">
+        </span>`;
+    }
+
+    function startCommentNameEdit(chip) {
+      const field = chip && chip.closest('.comment-name-field');
+      const input = field && field.querySelector('.comment-name-input');
+      if (!input) return;
+      field.classList.add('is-editing');
+      input.focus();
+      if (typeof input.select === 'function') input.select();
+    }
+
+    function saveCommentName(value) {
+      const name = String(value || '').trim().slice(0, 30);
+      if (name) safeStorageSet(localStorage, COMMENT_NAME_STORAGE_KEY, name);
+      document.querySelectorAll('.comment-name-field').forEach(field => {
+        const input = field.querySelector('.comment-name-input');
+        const chip = field.querySelector('.comment-name-chip');
+        const shown = name || getSavedCommentName();
+        if (input && document.activeElement !== input) input.value = shown;
+        if (chip) {
+          chip.innerHTML = renderCommentNameChipInner(shown);
+          chip.classList.toggle('is-empty', !shown);
+          chip.setAttribute('aria-label', getCommentNameChipLabel(shown));
+        }
+      });
+    }
+
+    function finishCommentNameEdit(input) {
+      const field = input && input.closest('.comment-name-field');
+      if (!field || !field.classList.contains('is-editing')) return;
+      field.classList.remove('is-editing');
+      saveCommentName(input.value);
     }
 
     function renderPostCommentItems(postComments, postId, canWrite, bubblePrefix) {
@@ -8422,7 +8523,7 @@
       const postComments = allComments.filter(c => c.Post_ID === post.Post_ID);
       const postId = String(post.Post_ID || '');
       const commentsPanelId = `post-comments-${encodeURIComponent(postId)}`;
-      const commentsExpanded = expandedCommentPosts.has(postId) && !isNarrowCommentLayout();
+      const commentsExpanded = isCardCommentsExpanded(postId);
       const commentToggleHtml = post.isOfflinePending ? '' : `
         <button type="button" class="comment-toggle-button" data-action="toggle-comments"
           data-post-id="${escapeHtml(postId)}" ${getCommentToggleAttrs(postId, postComments.length, commentsExpanded)}>
@@ -8495,8 +8596,7 @@
             && !shouldShowCommentsDisabledNotice()
             && canCommentCurrentBoard()) {
           const guestNameInput = currentIdentity.kind === 'guest'
-            ? `<input type="text" id="comment-name-${escapeHtml(post.Post_ID)}"
-                class="comment-name-input" maxlength="30" placeholder="이름" aria-label="이름" autocomplete="nickname">`
+            ? renderCommentNameField(`comment-name-${post.Post_ID}`)
             : '';
           html += `
             <div class="comment-input-area${guestNameInput ? ' has-name-input' : ''}">
@@ -8507,7 +8607,9 @@
                 title="전송" aria-label="댓글 전송">
                 ${renderIcon('send')}
               </button>
-            </div>`;
+            </div>
+            <button type="button" class="comment-write-in-detail" data-action="open-comments-detail"
+              data-post-id="${escapeHtml(postId)}">${renderIcon('edit', { size: 16 })}<span>댓글 쓰기</span></button>`;
         }
         html += '</div>';
       }
@@ -8660,8 +8762,7 @@
         ? `<div class="comment-input-area detail-comment-input-area${currentIdentity.kind === 'guest' ? ' has-name-input' : ''}"
             data-post-id="${safePostId}">
             ${currentIdentity.kind === 'guest'
-              ? `<input type="text" id="detail-comment-name-${escapeHtml(encodeURIComponent(postKey))}"
-                  class="comment-name-input" maxlength="30" placeholder="이름" aria-label="이름" autocomplete="nickname">`
+              ? renderCommentNameField(`detail-comment-name-${encodeURIComponent(postKey)}`)
               : ''}
             <input type="text" id="detail-comment-content-${escapeHtml(encodeURIComponent(postKey))}"
               class="comment-content-input" maxlength="2000" placeholder="감상평을 남겨주세요..."
@@ -10523,6 +10624,7 @@
       const commentContent = contentInput.value.trim();
       
       if (!commentContent) return;
+      if (!studentSession && !isTeacherMode && nameInput && nameInput.value.trim()) saveCommentName(nameInput.value);
       
       const newCommentId = 'pending_comment_' + new Date().getTime() + '_' + Math.random().toString(36).substr(2, 5);
       const nowIso = new Date().toISOString();

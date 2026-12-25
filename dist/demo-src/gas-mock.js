@@ -426,6 +426,9 @@ function createMockGasEnv(options) {
     remove(key) {
       cacheStore.delete(key);
     },
+    removeAll(keys) {
+      (keys || []).forEach(key => cacheStore.delete(key));
+    },
     _clearAll() {
       cacheStore.clear();
     },

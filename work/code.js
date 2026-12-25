@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.9.6";
+const APP_VERSION = "1.9.8";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -27,6 +27,8 @@ const BOARD_PERMS_BASE_HEADERS = ["Permission_ID", "Board_ID", "User_ID", "Permi
 // [2026-11-26] M1 인증·세션·시도 제한 상수
 const PBKDF2_ITERATIONS = 200;
 const SESSION_TTL_SEC = 21600;
+// [v1.9.7] 쓰기 잠금 대기(ms). 부하 시험(30명 동시 글)에서 20초로는 8명만 들어가 25초로 늘렸다. 실행 한도(6분)·동시 실행 수 안에서 정한다.
+const WRITE_LOCK_WAIT_MS = 25000;
 const SETTINGS_CACHE_KEY = "AUTH_SETTINGS_CACHE";
 const SETTINGS_CACHE_TTL_SEC = 60;
 const USERS_CACHE_KEY = "AUTH_USERS_CACHE";
@@ -3934,6 +3936,36 @@ function bumpLobbyVersion_() {
     } catch (e) {}
 }
 
+/**
+ * [v1.9.7] 글·댓글·좋아요 쓰기 뒤 캐시 무효화를 한 번의 putAll(+removeAll)로 묶는다(잠금 안 시간 줄이기).
+ * 하는 일은 예전 단계와 같다: 프로젝트 캐시 세대, 보드 버전, (글이면) 승인 대기 메타·로비 집계 에포크.
+ * 묶음이 실패하면 예전 단계를 하나씩 다시 한다.
+ */
+function invalidateContentWriteCaches_(boardId, opts) {
+    const id = String(boardId || "").trim();
+    if (!id) return;
+    const withPostsMeta = !!(opts && opts.postsMeta);
+    try {
+        const cache = CacheService.getScriptCache();
+        const values = {};
+        values[BOARD_DATA_GEN_PREFIX + id] = Utilities.getUuid();
+        values[VER_BOARD_PREFIX + id] = Utilities.getUuid();
+        if (withPostsMeta) {
+            values[POSTS_META_EPOCH_KEY] = Utilities.getUuid();
+            values[LOBBY_COUNTS_EPOCH_KEY] = Utilities.getUuid();
+        }
+        cache.putAll(values, SESSION_TTL_SEC);
+        if (withPostsMeta) cache.removeAll([POSTS_META_CACHE_KEY, LOBBY_COUNTS_CACHE_KEY]);
+    } catch (err) {
+        console.error("캐시 묶음 무효화 실패, 하나씩 다시 함 (" + id + "): ", err);
+        runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신(대체)", [
+            function () { if (withPostsMeta) invalidatePostsMetaCache_(); },
+            function () { clearCache_({ skipFlush: true, boardId: id, lobbyCounts: withPostsMeta }); },
+            function () { bumpBoardVersion_(id); }
+        ]);
+    }
+}
+
 function bumpBoardVersion_(boardId) {
     const id = String(boardId || "").trim();
     if (!id) return;
@@ -4053,8 +4085,8 @@ function rowStillMatches_(sheet, idColumnName, rowIndex, expectedId) {
  */
 function withScriptLock_(fn) {
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) {
-        return JSONResponse_({ success: false, message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
+    if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
+        return JSONResponse_({ success: false, code: "LOCK_BUSY", message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
     }
     try {
         return fn();
@@ -4696,12 +4728,8 @@ function doPost(e) {
             return JSONResponse_({ success: false, message: "올바르지 않은 JSON 형식입니다: " + parseError.toString() });
         }
 
-        // checkVersion은 시트 및 PropertiesService에 접근하지 않으므로 ensureSchema_를 건너뛴다.
-        if (requestData && requestData.action !== "checkVersion") {
-            ensureSchema_();
-        }
-
-        return dispatchAction_(requestData);
+        // [v1.9.7] google.script.run과 같은 길(processClientRequest)로 처리해 단계별 시간(_t)도 함께 돌려준다(부하 시험용, 숫자만).
+        return JSONResponse_(processClientRequest(requestData));
     } catch (error) {
         console.error("doPost 실행 중 에러 발생: ", error);
         return JSONResponse_(formatServerError_(error));
@@ -4796,8 +4824,8 @@ function handleEditBoard_(data) {
 
     // 1단계: 시트 갱신만 스크립트 잠금 안에서 수행 (syncSecretGeneration_과의 중첩 잠금 제거)
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) {
-        return JSONResponse_({ success: false, message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
+    if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
+        return JSONResponse_({ success: false, code: "LOCK_BUSY", message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
     }
     try {
         const sheet = getSheet_("Boards");
@@ -5030,9 +5058,9 @@ function handleAddPost_(data) {
 
     // 잠금 안에서 보드·주제 활성 재확인 -> Sort_Order 계산 -> 행 추가 (실패 시 업로드 파일 휴지통 이동)
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) {
+    if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
         trashDriveFileSafe_(fileId);
-        return JSONResponse_({ success: false, message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
+        return JSONResponse_({ success: false, code: "LOCK_BUSY", message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
     }
     perfLap_("lockWait");
 
@@ -5153,11 +5181,7 @@ function handleAddPost_(data) {
                         });
                     }
                     perfLap_("append");
-                    runBestEffortCacheSteps_("addPost 커밋 후 캐시·버전 무효화", [
-                        function () { invalidatePostsMetaCache_(); },
-                        function () { clearCache_({ skipFlush: true, boardId: verifiedBoardId, lobbyCounts: true }); },
-                        function () { bumpBoardVersion_(verifiedBoardId); }
-                    ]);
+                    invalidateContentWriteCaches_(verifiedBoardId, { postsMeta: true });
                 }
                 }
             }
@@ -5612,10 +5636,7 @@ function handleAddComment_(data) {
         sheet.appendRow(newRow);
         SpreadsheetApp.flush();
         // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
-        runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신", [
-            function () { clearCache_({ skipFlush: true, boardId: targetBoardId }); },
-            function () { bumpBoardVersion_(targetBoardId); }
-        ]);
+        invalidateContentWriteCaches_(targetBoardId);
         if (clientRequestId) {
             saveRequestDedupe_(targetBoardId, "addComment", clientRequestId, authorInfo.authorId, {
                 success: true,
@@ -5705,10 +5726,7 @@ function handleDeleteComment_(data) {
         });
         SpreadsheetApp.flush();
         // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
-        runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신", [
-            function () { clearCache_({ skipFlush: true, boardId: targetBoardId }); },
-            function () { bumpBoardVersion_(targetBoardId); }
-        ]);
+        invalidateContentWriteCaches_(targetBoardId);
         return null;
     });
 
@@ -5780,10 +5798,7 @@ function handleEditComment_(data) {
         sheet.getRange(rowIndex, contentIndex).setValue("'" + data.newContent);
         SpreadsheetApp.flush();
         // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
-        runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신", [
-            function () { clearCache_({ skipFlush: true, boardId: targetBoardId }); },
-            function () { bumpBoardVersion_(targetBoardId); }
-        ]);
+        invalidateContentWriteCaches_(targetBoardId);
         return null;
     });
 
@@ -6004,9 +6019,9 @@ function handleEditPost_(data) {
     }
 
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) {
+    if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
         trashDriveFileSafe_(uploadedFileId);
-        return JSONResponse_({ success: false, message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
+        return JSONResponse_({ success: false, code: "LOCK_BUSY", message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
     }
 
     let lockErrorResponse = null;
@@ -6194,8 +6209,8 @@ function handleMovePost_(data) {
     // 다시 썼다. 읽고 쓰는 사이(1~3초)에 다른 사용자가 추가/수정/삭제한 내용이
     // 통째로 사라지거나 되살아났다. 이제 Topic과 Sort_Order 두 셀만 고친다.
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) {
-        return JSONResponse_({ success: false, message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
+    if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
+        return JSONResponse_({ success: false, code: "LOCK_BUSY", message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
     }
 
     try {
@@ -6578,8 +6593,8 @@ function handleDeleteBoard_(data) {
     let shareActiveRefs = null;
 
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) {
-        return JSONResponse_({ success: false, message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
+    if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
+        return JSONResponse_({ success: false, code: "LOCK_BUSY", message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
     }
     try {
         const bSheet = getSheet_("Boards");
@@ -6947,8 +6962,8 @@ function handleUpdateSettings_(data) {
 
     // 1단계: 시트 갱신만 스크립트 잠금 안에서 수행 (syncSecretGeneration과의 중첩 잠금 제거)
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) {
-        return JSONResponse_({ success: false, message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
+    if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
+        return JSONResponse_({ success: false, code: "LOCK_BUSY", message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
     }
     try {
         const sheet = getSheet_("Settings");
@@ -7504,8 +7519,8 @@ function handleStudentRegister_(data) {
     let rotated = null;
 
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) {
-        return JSONResponse_({ success: false, message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
+    if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
+        return JSONResponse_({ success: false, code: "LOCK_BUSY", message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
     }
     try {
         const sheet = getSheet_("Users");
@@ -10001,10 +10016,7 @@ function handleToggleReaction_(data) {
         }
         SpreadsheetApp.flush();
         // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
-        runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신", [
-            function () { clearCache_({ skipFlush: true, boardId: targetBoardId }); },
-            function () { bumpBoardVersion_(targetBoardId); }
-        ]);
+        invalidateContentWriteCaches_(targetBoardId);
         return null;
     });
 
@@ -10130,10 +10142,7 @@ function handleSetPostColor_(data) {
         }
         SpreadsheetApp.flush();
         // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
-        runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신", [
-            function () { clearCache_({ skipFlush: true, boardId: targetBoardId }); },
-            function () { bumpBoardVersion_(targetBoardId); }
-        ]);
+        invalidateContentWriteCaches_(targetBoardId);
         return null;
     });
 
@@ -11494,9 +11503,9 @@ function handleCloneBoard_(data) {
 
     // 3단계(단일 잠금 안): 시트 쓰기 + 에포크·캐시·버전 무효화
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) {
+    if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
         rollbackCopiedFiles();
-        return JSONResponse_({ success: false, message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
+        return JSONResponse_({ success: false, code: "LOCK_BUSY", message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
     }
 
     const newBoardId = "board_" + Utilities.getUuid();
@@ -13317,7 +13326,7 @@ function saveGuidedDeployUrl(rawUrl) {
     }
 
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(20000)) {
+    if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
         return {
             success: false,
             code: "LOCK_BUSY",

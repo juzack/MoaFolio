@@ -1413,6 +1413,36 @@
       color: var(--on-surface);
     }
 
+    /* [v1.9.8] 카드 댓글은 펼친 채가 기본. 좁은 화면·터치 기기에서는 카드 안 입력칸 대신 [댓글 쓰기](상세 창 댓글 쓰기 모드).
+       JavaScript.html의 NARROW_COMMENT_MEDIA와 같은 조건. */
+    .comment-write-in-detail {
+      display: none;
+    }
+
+    @media (max-width: 1099px), (hover: none) and (pointer: coarse) {
+      .comments-section > .comment-input-area {
+        display: none;
+      }
+
+      .comments-section > .comment-write-in-detail {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-1);
+        width: calc(100% - 30px);
+        min-height: 44px;
+        margin: var(--space-2) 15px 12px;
+        border: 1.5px dashed var(--border-dashed-muted);
+        border-radius: var(--radius-card);
+        background: transparent;
+        color: var(--on-surface-variant);
+        font-family: var(--font-sans);
+        font-size: 0.9rem;
+        font-weight: 650;
+        cursor: pointer;
+      }
+    }
+
     /* [v1.9.6 UX-22] 칩 줄 끝 [+ 새 주제](교사): 거르기 칩과 구분되게 점선 테두리 */
     .filter-chip.filter-chip--add-topic {
       display: inline-flex;
@@ -2159,8 +2189,8 @@
       font-size: 0.8rem;
     }
 
-    .comment-toggle-button:hover,
-    .comment-toggle-button[aria-expanded="true"] {
+    /* [v1.9.8] 댓글은 펼친 채가 기본이라 '눌린' 배경은 두지 않는다(카드마다 눌린 단추처럼 보여 혼란, 사용자 결정). 마우스를 올릴 때만. */
+    .comment-toggle-button:hover {
       background: var(--surface-container-high);
       color: var(--on-surface);
     }
@@ -11516,5 +11546,96 @@
       color: var(--on-surface-variant);
       font-size: 0.72rem;
       font-weight: 700;
+    }
+
+    /* ===== [v1.9.8] 댓글 입력칸 시안 C: 흰 바탕 알약 + 이름 칩(손님) + 내용이 비면 흐린 전송 ===== */
+    .comment-input-area {
+      padding: 0 4px;
+      gap: var(--space-2);
+      background: var(--surface-container-lowest);
+      border: 1.5px solid var(--outline-variant);
+    }
+
+    .comment-input-area:not(.has-name-input) {
+      padding-left: 14px;
+    }
+
+    .comment-name-field {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      max-width: 45%;
+    }
+
+    .comment-name-field .comment-name-input {
+      display: none;
+    }
+
+    .comment-name-field.is-editing .comment-name-chip {
+      display: none;
+    }
+
+    .comment-name-field.is-editing .comment-name-input {
+      display: block;
+      width: 6.5em;
+      height: 32px;
+      padding: 0 10px !important;
+      border-radius: 9999px;
+      background: var(--surface-container-low) !important;
+      box-shadow: inset 0 0 0 1.5px var(--primary) !important;
+    }
+
+    .comment-name-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      max-width: 100%;
+      height: 32px;
+      padding: 0 10px 0 4px;
+      border: 0;
+      border-radius: 9999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-family: var(--font-sans);
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .comment-name-chip.is-empty {
+      padding-left: 10px;
+      background: var(--surface-container-low);
+      color: var(--on-surface-variant);
+      font-weight: 600;
+    }
+
+    .comment-name-chip-text {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .comment-name-avatar {
+      flex: 0 0 24px;
+      width: 24px;
+      height: 24px;
+      display: grid;
+      place-items: center;
+      border-radius: 9999px;
+      background: var(--primary);
+      color: var(--on-primary);
+      font-size: 0.72rem;
+    }
+
+    .comment-name-chip-add {
+      font-weight: 700;
+    }
+
+    .comment-input-area:has(.comment-content-input:placeholder-shown) .comment-send-btn::before {
+      background: var(--surface-container-high);
+    }
+
+    .comment-input-area:has(.comment-content-input:placeholder-shown) .comment-send-btn {
+      color: var(--on-surface-variant);
     }
   </style>
