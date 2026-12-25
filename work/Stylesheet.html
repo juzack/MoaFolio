@@ -6146,6 +6146,32 @@
       color: var(--on-primary);
     }
 
+    /* [v1.9.5 UX-23] 칸반 빈 열 안내: 목록에 카드가 하나라도 있으면 숨긴다. */
+    /* 목록 칸(끌어 놓는 자리) 바로 위에 놓인다. */
+    .column-empty-hint {
+      margin: var(--space-3) 15px 0;
+      padding: var(--space-3);
+      text-align: center;
+      color: var(--on-surface-variant);
+      pointer-events: none;
+    }
+
+    .column-empty-hint:has(+ .sortable-list:not(:empty)) {
+      display: none;
+    }
+
+    .column-empty-hint__title {
+      margin: 0;
+      font-weight: 650;
+      font-size: 0.95rem;
+    }
+
+    .column-empty-hint__desc {
+      margin: var(--space-1) 0 0;
+      font-size: 0.85rem;
+      line-height: 1.5;
+    }
+
     .add-column-btn {
       display: inline-flex;
       align-items: center;
