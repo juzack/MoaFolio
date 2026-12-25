@@ -157,6 +157,9 @@
         <span id="headerProjectTitle">로딩 중...</span>
         <span class="ui-icon" data-icon="edit" data-size="16" data-class="header-project-edit-icon"></span>
       </button>
+      <span id="boardClosedChip" class="lobby-chip lobby-chip-muted board-closed-chip" title="마감된 활동이에요. 학생은 볼 수만 있어요." hidden>
+        <span class="ui-icon" data-icon="lock" data-size="13"></span><span>마감됨</span>
+      </span>
       <span id="syncIndicator" class="sync-indicator" title="데이터 동기화 상태" aria-label="데이터 동기화 상태"></span>
     </div>
 
@@ -242,6 +245,7 @@
           <button type="button" role="menuitem" data-action="present-board" class="lobby-menu-item board-present-menu-item"><span class="ui-icon" data-icon="presentation"></span><span>발표</span></button>
           <button type="button" role="menuitem" data-action="edit-board-header" class="lobby-menu-item"><span class="ui-icon" data-icon="edit"></span><span>프로젝트 설정</span></button>
           <button type="button" role="menuitem" id="teacherPermissionControl" data-action="open-permissions" class="lobby-menu-item"><span class="ui-icon" data-icon="users"></span><span>참여자 권한</span></button>
+          <button type="button" role="menuitem" id="teacherActivityCloseControl" data-action="open-activity-close" class="lobby-menu-item"><span class="ui-icon" data-icon="lock"></span><span>활동 마감하기</span></button>
           <div class="lobby-menu-spacer" aria-hidden="true"></div>
           <button type="button" role="menuitem" data-action="open-student-manage" class="lobby-menu-item"><span class="ui-icon" data-icon="users"></span><span>학생 관리</span></button>
           <button type="button" role="menuitem" data-action="open-bulk-register" class="lobby-menu-item"><span class="ui-icon" data-icon="user-plus"></span><span>학생 일괄 등록</span></button>
@@ -330,7 +334,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.9.2</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.9.4</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -714,7 +718,7 @@
 
       <label class="input-label settings-row">
         <div>
-          <div class="settings-row-title">전체 프로젝트 동결 (Freeze)</div>
+          <div class="settings-row-title">전체 마감 (모든 프로젝트 쓰기 막기)</div>
           <div class="settings-row-desc">켜두면 모든
             프로젝트에서 학생들의 쓰기/수정/삭제가 금지됩니다. (전시 모드)</div>
         </div>
@@ -919,9 +923,10 @@
         <h3 id="boardPolicyHeading">프로젝트 운영 정책</h3>
         <p id="boardPolicyStatus" class="board-policy-status" role="status" aria-live="polite"></p>
         <label class="policy-switch" for="policyIsFrozen">
-          <span>프로젝트 동결</span>
+          <span>활동 마감(쓰기 막기)</span>
           <input type="checkbox" id="policyIsFrozen" role="switch" disabled>
         </label>
+        <p class="policy-switch-note">'활동 마감하기'의 쓰기 막기와 같은 스위치예요. 켜면 로비와 머리글에 '마감됨'이 보여요.</p>
         <label class="policy-switch" for="policyAllowComments">
           <span>댓글 허용</span>
           <input type="checkbox" id="policyAllowComments" role="switch" disabled>
@@ -938,7 +943,7 @@
           <span>학생용 참여 링크 따로 만들기 (가입 없이 들어온 손님에게만 적용)</span>
           <input type="checkbox" id="policyRequireJoinKey" role="switch" disabled>
         </label>
-        <p class="policy-switch-note">켜면 지금까지 나눠 준 링크는 '보기 전용'이 됩니다. 학생 계정·동결·승인 후 게시는 그대로 적용됩니다.</p>
+        <p class="policy-switch-note">켜면 지금까지 나눠 준 링크는 '보기 전용'이 됩니다. 학생 계정·활동 마감·승인 후 게시는 그대로 적용됩니다.</p>
         <!-- [v1.6.7] 첨부 파일 공개 범위 안내(교사용) -->
         <p class="attach-exposure-note attach-exposure-note--teacher" id="boardAttachExposureNote"><span class="ui-icon" data-icon="info" data-size="14" data-class="attach-exposure-icon" aria-hidden="true"></span><span>학생이 첨부한 사진·파일은 링크를 아는 사람이 볼 수 있어요. 개인정보가 담긴 자료는 올리지 않게 해 주세요. 글을 지우면 첨부 파일 링크도 닫히고, 휴지통에서 복구하면 다시 열려요. v1.7.0 전에 지운 글의 첨부는 시트 메뉴의 첨부파일 공유 상태 점검에서 확인하세요.</span></p>
       </section>
@@ -1085,6 +1090,47 @@
         <h3 id="portfolioResultsHeading">완료 및 실패 목록</h3>
         <div id="portfolioExportResults" class="portfolio-export-results" role="list"></div>
       </section>
+    </div>
+  </div>
+
+  <!-- [v1.9.3 UX-24] 활동 마감하기: 쓰기 막기·포트폴리오 PDF·로비에서 숨기기를 한 창에서 -->
+  <div class="modal-overlay" id="activityCloseModal">
+    <div class="modal-content dialog activity-close-modal-content" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="activityCloseModalTitle" aria-describedby="activityCloseBoardName">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="activityCloseModal"
+        aria-label="활동 마감하기 닫기">&times;</button>
+      <div class="modal-header-text">
+        <h2 id="activityCloseModalTitle" class="display-font">활동 마감하기</h2>
+        <p id="activityCloseBoardName" class="activity-close-board-name"></p>
+      </div>
+      <p class="activity-close-lead">할 일을 고른 뒤 [마감하기]를 누르세요.</p>
+      <div class="activity-close-options">
+        <label class="m6-checkbox activity-close-option" for="activityCloseFreeze">
+          <input id="activityCloseFreeze" type="checkbox" checked>
+          <span class="activity-close-option-text">
+            <span class="activity-close-option-title">쓰기 막기</span>
+            <span class="activity-close-option-desc">학생은 글과 댓글을 볼 수만 있어요. 로비와 머리글에 '마감됨'이 보여요.</span>
+          </span>
+        </label>
+        <label class="m6-checkbox activity-close-option" for="activityClosePdf">
+          <input id="activityClosePdf" type="checkbox" checked>
+          <span class="activity-close-option-text">
+            <span class="activity-close-option-title">포트폴리오 PDF 만들기</span>
+            <span class="activity-close-option-desc">마감한 뒤 포트폴리오 창이 열리고 학급 전체 PDF를 바로 만들어요. 학생마다 모든 프로젝트의 글을 한 파일로 묶어요.</span>
+          </span>
+        </label>
+        <label class="m6-checkbox activity-close-option" for="activityCloseHide">
+          <input id="activityCloseHide" type="checkbox">
+          <span class="activity-close-option-text">
+            <span class="activity-close-option-title">로비에서 숨기기</span>
+            <span id="activityCloseHideDesc" class="activity-close-option-desc">학생 로비에서 이 프로젝트가 보이지 않아요.</span>
+          </span>
+        </label>
+      </div>
+      <p id="activityCloseStatus" class="m6-status" role="status" aria-live="polite" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="cancel-btn" data-action="close-modal" data-modal="activityCloseModal">취소</button>
+        <button type="button" class="submit-btn" data-action="submit-activity-close">마감하기</button>
+      </div>
     </div>
   </div>
 

@@ -5160,6 +5160,77 @@
       max-width: 720px;
     }
 
+    /* [v1.9.3 UX-24] 활동 마감하기 창 */
+    .activity-close-modal-content {
+      max-width: 560px;
+    }
+
+    .activity-close-board-name {
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+
+    .activity-close-lead {
+      margin: var(--space-2) 0 0;
+      color: var(--on-surface-variant);
+      font-size: var(--text-sm);
+    }
+
+    .activity-close-options {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      margin-top: var(--space-3);
+    }
+
+    .m6-checkbox.activity-close-option {
+      align-items: flex-start;
+      margin-top: 0;
+      padding: var(--space-3);
+      border-radius: 0.8rem;
+      background: var(--surface-container);
+    }
+
+    .m6-checkbox.activity-close-option input {
+      flex: none;
+      margin-top: 2px;
+    }
+
+    .m6-checkbox.activity-close-option:has(input:disabled) {
+      cursor: default;
+      opacity: 0.75;
+    }
+
+    .activity-close-option-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .activity-close-option-title {
+      color: var(--on-surface);
+      font-weight: 800;
+    }
+
+    .activity-close-option-desc {
+      color: var(--on-surface-variant);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      line-height: 1.45;
+      white-space: normal;
+    }
+
+    /* 보드 머리글 '마감됨' 표시(로비 카드 칩과 같은 모양) */
+    .board-closed-chip {
+      flex: none;
+      margin-left: var(--space-1);
+    }
+
+    .board-closed-chip[hidden] {
+      display: none;
+    }
+
     .bulk-student-names {
       min-height: 220px;
       resize: vertical !important;
@@ -5401,6 +5472,7 @@
       .modal-content.modal-admin-wide,
       .modal-content.bulk-register-modal-content,
       .modal-content.clone-board-modal-content,
+      .modal-content.activity-close-modal-content,
       .modal-content.portfolio-modal-content {
         width: calc(100vw - 32px);
         max-width: calc(100vw - 32px);

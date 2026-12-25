@@ -29,6 +29,9 @@
     let portfolioExportCancelled = false;
     let portfolioCooldownTimer = null;
     let portfolioCooldownResolver = null;
+    let activityCloseBoardId = '';
+    let activityCloseInProgress = false;
+    let activityReopenInProgress = false;
     let editPolicyBoardId = '';
     const pendingReactionPosts = new Set();
     const pendingDeletePostIds = new Set();
@@ -294,6 +297,7 @@
       'external-link': '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line>',
       'heart': '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>',
       'lock': '<rect x="4" y="10" width="16" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path>',
+      'unlock': '<rect x="4" y="10" width="16" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 7.9-.9"></path>',
       'eye-off': '<path d="M9.88 5.09A10.94 10.94 0 0 1 12 5c5.5 0 9 7 9 7a15.7 15.7 0 0 1-2.95 3.82"></path><path d="M6.61 6.61C3.9 8.3 2 10.7 2 12c.5.7 4 7 10 7a10.5 10.5 0 0 0 4.16-.85"></path><path d="M10.58 10.58a2 2 0 0 0 2.83 2.83"></path><line x1="2" y1="2" x2="22" y2="22"></line>',
       'send': '<line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>',
       'play': '<path d="M8 5v14l11-7z" stroke="none"></path>',
@@ -2327,6 +2331,13 @@
               case 'export-one-portfolio': exportOnePortfolio(control.dataset.userId); break;
               case 'export-all-portfolios': exportAllPortfolios(); break;
               case 'cancel-portfolio-export': cancelPortfolioExport(); break;
+              case 'open-activity-close':
+                openActivityCloseModal(control.dataset.boardId || currentBoardId, event);
+                break;
+              case 'reopen-activity':
+                reopenActivity(control.dataset.boardId || currentBoardId, event);
+                break;
+              case 'submit-activity-close': submitActivityClose(); break;
               case 'toggle-board-search': toggleBoardSearch(); break;
               case 'clear-board-search': clearBoardSearch(); break;
               case 'clear-lobby-search': clearLobbySearch(); break;
@@ -3188,6 +3199,7 @@
     }
 
     function updateBoardWriteNotice() {
+      syncBoardClosedUI();
       const notice = document.getElementById('readOnlyNotice');
       if (!notice) return;
       const canWrite = canWriteCurrentBoard();
@@ -3210,6 +3222,12 @@
       } else if (reason === 'join_key_missing') {
         notice.classList.remove('is-login-required');
         if (textEl) textEl.textContent = '선생님이 참여 링크를 준비 중이에요.';
+        if (loginBtn) loginBtn.hidden = true;
+      } else if (reason === 'frozen') {
+        notice.classList.remove('is-login-required');
+        if (textEl) textEl.textContent = isTrueValue(appSettings.Is_Global_Frozen)
+          ? '지금은 모든 프로젝트가 마감되었어요. 글과 댓글을 볼 수만 있어요.'
+          : '활동이 마감된 프로젝트예요. 글과 댓글을 볼 수만 있어요.';
         if (loginBtn) loginBtn.hidden = true;
       } else {
         notice.classList.remove('is-login-required');
@@ -3621,7 +3639,7 @@
         case 'CONFLICT':
           return result.message || '같은 이름의 항목이 이미 있어 복구할 수 없습니다.';
         case 'FROZEN':
-          return result.message || '현재 전체 게시판이 동결 상태입니다. 교사에게 문의하세요.';
+          return result.message || '활동이 마감되어 글을 쓸 수 없어요. 선생님께 문의하세요.';
         case 'INVALID_FILE':
           return result.message || '이 파일은 업로드할 수 없습니다.';
         default:
@@ -6292,6 +6310,12 @@
       const buildTeacherMenuHtml = (board, boardIndex, isVisible) => {
         if (!isTeacherMode || board.isPending) return '';
         const menuId = `lobbyBoardMenu-${boardIndex}`;
+        /* [v1.9.3 UX-24] 마감된 프로젝트는 같은 자리에 [마감 풀기] */
+        const closeItemHtml = isBoardClosed(board)
+          ? `<button type="button" role="menuitem" class="lobby-card-menu-item has-icon"
+                data-action="reopen-activity"><span class="post-card-menu-icon">${renderIcon('unlock', { size: 16 })}</span><span>마감 풀기</span></button>`
+          : `<button type="button" role="menuitem" class="lobby-card-menu-item has-icon"
+                data-action="open-activity-close"><span class="post-card-menu-icon">${renderIcon('lock', { size: 16 })}</span><span>활동 마감하기</span></button>`;
         return `
           <div class="lobby-board-actions">
             <button type="button" class="lobby-card-menu-trigger" data-action="toggle-board-menu"
@@ -6307,6 +6331,7 @@
                 data-action="edit-board"><span class="post-card-menu-icon">${renderIcon('edit', { size: 16 })}</span><span>프로젝트 설정</span></button>
               <button type="button" role="menuitem" class="lobby-card-menu-item has-icon"
                 data-action="toggle-board-visibility"><span class="post-card-menu-icon">${renderIcon(isVisible ? 'eye-off' : 'eye', { size: 16 })}</span><span>${isVisible ? '숨기기' : '보이기'}</span></button>
+              ${closeItemHtml}
               <div class="post-card-menu-divider" aria-hidden="true"></div>
               <button type="button" role="menuitem" class="lobby-card-menu-item has-icon menu-item-danger"
                 data-action="delete-board"><span class="post-card-menu-icon">${renderIcon('trash', { size: 16 })}</span><span>삭제</span></button>
@@ -6398,7 +6423,8 @@
           : '';
         const lockChip = board.hasPassword ? `<span class="lobby-chip lobby-chip-muted">${lockIcon}<span>암호</span></span>` : '';
         const hiddenChip = isHidden ? `<span class="lobby-chip lobby-chip-muted">${eyeOffIcon}<span>숨김</span></span>` : '';
-        const statusChipsHtml = `${pendingChip}${lockChip}${hiddenChip}`;
+        const closedChip = isBoardClosed(board) ? `<span class="lobby-chip lobby-chip-muted lobby-chip-closed">${lockIcon}<span>마감됨</span></span>` : '';
+        const statusChipsHtml = `${pendingChip}${closedChip}${lockChip}${hiddenChip}`;
 
         const newBadgeHtml = newBadge.count > 0
           ? `<span class="lobby-new-badge" aria-label="${escapeHtml(newBadge.label)}">${escapeHtml(newBadge.label)}</span>`
@@ -6487,6 +6513,210 @@
       } else {
         syncState();
       }
+    }
+
+    /* ===== [v1.9.3 UX-24] 활동 마감하기 =====
+       '마감됨'은 새 상태가 아니라 프로젝트 동결(Is_Frozen)이다. 프로젝트 설정의 동결 스위치와 같은 값.
+       쓰기 막기는 updateBoardPolicy {isFrozen}, 숨기기는 toggleBoardVisibility {isVisible:false}를 그대로 쓴다. */
+    function isBoardClosed(board) {
+      if (!board) return false;
+      if (board.policy && typeof board.policy === 'object' && board.policy.isFrozen !== undefined) {
+        return isTrueValue(board.policy.isFrozen);
+      }
+      return isTrueValue(board.Is_Frozen);
+    }
+
+    function setBoardClosedLocal(board, closed, serverPolicy) {
+      if (!board) return;
+      const basePolicy = (board.policy && typeof board.policy === 'object') ? board.policy : {};
+      board.policy = serverPolicy && typeof serverPolicy === 'object'
+        ? { ...basePolicy, ...serverPolicy }
+        : { ...basePolicy, isFrozen: Boolean(closed) };
+      board.Is_Frozen = isTrueValue(board.policy.isFrozen) ? 'TRUE' : 'FALSE';
+    }
+
+    function syncBoardClosedUI() {
+      const board = getCurrentBoard();
+      const closed = Boolean(currentBoardId) && isBoardClosed(board);
+      const chip = document.getElementById('boardClosedChip');
+      if (chip) chip.hidden = !closed;
+      const control = document.getElementById('teacherActivityCloseControl');
+      if (control) {
+        const nextAction = closed ? 'reopen-activity' : 'open-activity-close';
+        if (control.dataset.action !== nextAction) {
+          control.dataset.action = nextAction;
+          control.innerHTML = `${renderIcon(closed ? 'unlock' : 'lock')}<span>${closed ? '마감 풀기' : '활동 마감하기'}</span>`;
+        }
+      }
+    }
+
+    function refreshAfterActivityCloseChange(boardId) {
+      renderLobby();
+      if (currentBoardId === boardId) {
+        renderBoard();
+        updateBoardWriteNotice();
+      }
+    }
+
+    function setActivityCloseBusy(busy) {
+      activityCloseInProgress = busy;
+      const modal = document.getElementById('activityCloseModal');
+      if (!modal) return;
+      modal.querySelectorAll('button, input').forEach(el => {
+        if (el.id === 'activityCloseHide' && el.dataset.locked === 'true') return;
+        el.disabled = busy;
+      });
+    }
+
+    function openActivityCloseModal(boardId, event) {
+      if (event) event.stopPropagation();
+      if (!isTeacherMode) {
+        alert('관리자(교사) 권한이 필요합니다.');
+        return;
+      }
+      if (activityCloseInProgress) return;
+      const board = allBoards.find(item => String(item.Board_ID) === String(boardId));
+      if (!board || board.isPending) return;
+      if (isBoardClosed(board)) {
+        reopenActivity(board.Board_ID);
+        return;
+      }
+      activityCloseBoardId = String(board.Board_ID);
+      const isVisible = String(board.Is_Visible).toUpperCase() !== 'FALSE';
+      document.getElementById('activityCloseBoardName').textContent = `프로젝트: ${getCleanBoardName(board)}`;
+      document.getElementById('activityCloseFreeze').checked = true;
+      document.getElementById('activityClosePdf').checked = true;
+      const hideInput = document.getElementById('activityCloseHide');
+      hideInput.checked = !isVisible;
+      hideInput.dataset.locked = isVisible ? 'false' : 'true';
+      hideInput.disabled = !isVisible;
+      document.getElementById('activityCloseHideDesc').textContent = isVisible
+        ? '학생 로비에서 이 프로젝트가 보이지 않아요.'
+        : '이미 로비에서 숨겨져 있어요.';
+      setM6Status('activityCloseStatus', '');
+      setActivityCloseBusy(false);
+      document.getElementById('activityCloseModal').style.display = 'flex';
+      document.getElementById('activityCloseFreeze').focus();
+    }
+
+    async function submitActivityClose() {
+      if (!isTeacherMode || activityCloseInProgress || !activityCloseBoardId) return;
+      const boardId = activityCloseBoardId;
+      const board = allBoards.find(item => String(item.Board_ID) === boardId);
+      if (!board) {
+        setM6Status('activityCloseStatus', '프로젝트를 찾을 수 없어요. 로비를 새로 고친 뒤 다시 해 주세요.', 'error');
+        return;
+      }
+      const wantFreeze = document.getElementById('activityCloseFreeze').checked;
+      const wantPdf = document.getElementById('activityClosePdf').checked;
+      const hideInput = document.getElementById('activityCloseHide');
+      const wantHide = hideInput.checked && hideInput.dataset.locked !== 'true';
+      if (!wantFreeze && !wantPdf && !wantHide) {
+        setM6Status('activityCloseStatus', '할 일을 하나 이상 골라 주세요.', 'error');
+        return;
+      }
+
+      const done = [];
+      const failed = [];
+      setActivityCloseBusy(true);
+      setM6Status('activityCloseStatus', '마감하는 중이에요. 창을 닫지 말고 기다려 주세요.');
+      try {
+        /* 다시 누를 때는 이미 된 일을 건너뛰고 안 된 일만 한다. */
+        if (wantFreeze) {
+          if (isBoardClosed(board)) {
+            done.push('쓰기 막기');
+          } else {
+            const res = await sendGASRequest({ action: 'updateBoardPolicy', boardId: boardId, isFrozen: true });
+            if (res && res.success) {
+              setBoardClosedLocal(board, true, res.policy);
+              done.push('쓰기 막기');
+            } else {
+              failed.push({ label: '쓰기 막기', message: (res && res.message) || '' });
+            }
+          }
+        }
+        if (wantHide) {
+          if (String(board.Is_Visible).toUpperCase() === 'FALSE') {
+            done.push('로비에서 숨기기');
+          } else {
+            const res = await sendGASRequest({ action: 'toggleBoardVisibility', boardId: boardId, isVisible: false });
+            if (res && res.success) {
+              board.Is_Visible = res.isVisible === true ? 'TRUE' : 'FALSE';
+              if (board.Is_Visible === 'FALSE') done.push('로비에서 숨기기');
+              else failed.push({ label: '로비에서 숨기기', message: '' });
+            } else {
+              failed.push({ label: '로비에서 숨기기', message: (res && res.message) || '' });
+            }
+          }
+        }
+      } finally {
+        setActivityCloseBusy(false);
+        if (board.Is_Visible === 'FALSE') {
+          hideInput.dataset.locked = 'true';
+          hideInput.checked = true;
+          hideInput.disabled = true;
+          document.getElementById('activityCloseHideDesc').textContent = '이미 로비에서 숨겨져 있어요.';
+        }
+      }
+
+      if (done.length || failed.length) refreshAfterActivityCloseChange(boardId);
+      if (done.length || failed.length) syncState();
+
+      if (failed.length) {
+        const failText = failed.map(item => item.message ? `${item.label}(${item.message})` : item.label).join(', ');
+        const message = done.length
+          ? `된 일: ${done.join(', ')} / 안 된 일: ${failText}. [마감하기]를 다시 누르면 안 된 일만 다시 해요.`
+          : `마감하지 못했어요: ${failText}. 잠시 뒤 다시 눌러 주세요.`;
+        setM6Status('activityCloseStatus', message, 'error');
+        showToastNotification(done.length ? `일부만 마감했어요. 안 된 일: ${failed.map(item => item.label).join(', ')}` : '마감하지 못했어요.', 'error');
+        return;
+      }
+
+      activityCloseBoardId = '';
+      closeModal('activityCloseModal');
+      if (done.length) {
+        showToastNotification(`활동을 마감했어요: ${done.join(', ')}`, 'success');
+      }
+      if (wantPdf) {
+        await openPortfolioModal();
+        const portfolioModal = document.getElementById('portfolioModal');
+        const portfolioOpen = portfolioModal && portfolioModal.style.display === 'flex';
+        if (portfolioOpen && !portfolioExportInProgress && studentRoster.length > 0) {
+          exportAllPortfolios();
+        }
+      }
+    }
+
+    function reopenActivity(boardId, event) {
+      if (event) event.stopPropagation();
+      if (!isTeacherMode) {
+        alert('관리자(교사) 권한이 필요합니다.');
+        return;
+      }
+      if (activityReopenInProgress) return;
+      const board = allBoards.find(item => String(item.Board_ID) === String(boardId));
+      if (!board || board.isPending || !isBoardClosed(board)) return;
+      const isHidden = String(board.Is_Visible).toUpperCase() === 'FALSE';
+      const message = isHidden
+        ? '학생이 다시 글과 댓글을 쓸 수 있어요.\n로비에서 숨긴 것은 그대로예요. 다시 보이려면 ··· 메뉴의 [보이기]를 눌러 주세요.'
+        : '학생이 다시 글과 댓글을 쓸 수 있어요.';
+      showConfirm(message, async function() {
+        if (activityReopenInProgress) return;
+        activityReopenInProgress = true;
+        try {
+          const res = await sendGASRequest({ action: 'updateBoardPolicy', boardId: String(board.Board_ID), isFrozen: false });
+          if (!res || !res.success) {
+            showToastNotification(`마감을 풀지 못했어요. ${(res && res.message) || '잠시 뒤 다시 해 주세요.'}`, 'error');
+            return;
+          }
+          setBoardClosedLocal(board, false, res.policy);
+          refreshAfterActivityCloseChange(String(board.Board_ID));
+          showToastNotification('마감을 풀었어요. 학생이 다시 글을 쓸 수 있어요.', 'success');
+          syncState();
+        } finally {
+          activityReopenInProgress = false;
+        }
+      }, null, '마감 풀기', 'info', { okLabel: '마감 풀기', okVariant: 'primary' });
     }
 
     /**
@@ -9866,6 +10096,7 @@
         }
       }
       if (modalId === 'cloneBoardModal' && cloneRequestInProgress) return;
+      if (modalId === 'activityCloseModal' && activityCloseInProgress) return;
       modal.style.display = 'none';
       if (modalId === 'postModal' && !(options && options.keepPostDraftId)) clearPostDraftRequestId();
       if (modalId === 'bulkRegisterModal') clearBulkRegistrationState();

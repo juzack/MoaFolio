@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.9.2";
+const APP_VERSION = "1.9.4";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -2125,7 +2125,7 @@ function checkWritePolicy_(session, boardId, kind, boardMetaOpt, options) {
             error: {
                 success: false,
                 code: "FROZEN",
-                message: "현재 전체 게시판이 동결 상태입니다. 교사에게 문의하세요."
+                message: "지금은 모든 프로젝트가 마감되어 글을 쓸 수 없어요. 선생님께 문의하세요."
             }
         };
     }
@@ -2139,7 +2139,7 @@ function checkWritePolicy_(session, boardId, kind, boardMetaOpt, options) {
             error: {
                 success: false,
                 code: "FROZEN",
-                message: "이 프로젝트는 동결 상태입니다."
+                message: "이 프로젝트는 활동이 마감되어 글을 쓸 수 없어요."
             }
         };
     }
@@ -6721,7 +6721,11 @@ function handleToggleBoardVisibility_(data) {
         }
 
         const currentVal = String(values[rowIndex - 1][visibleIndex - 1]).trim().toUpperCase();
-        const newVal = currentVal === "FALSE" ? "TRUE" : "FALSE";
+        // [v1.9.3 UX-24] 활동 마감하기는 isVisible(true/false)을 함께 보내 '숨기기'로만 정한다(오래된 화면에서 눌러도 다시 보이지 않게).
+        // 값을 보내지 않으면 예전처럼 뒤집는다.
+        const newVal = typeof data.isVisible === "boolean"
+            ? (data.isVisible ? "TRUE" : "FALSE")
+            : (currentVal === "FALSE" ? "TRUE" : "FALSE");
         sheet.getRange(rowIndex, visibleIndex).setValue(newVal);
         SpreadsheetApp.flush();
         invalidateBoardsMetaCache_();
