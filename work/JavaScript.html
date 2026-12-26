@@ -168,6 +168,18 @@
       }
     }
 
+    /* [v1.9.9] 지금 보고 있는 프로젝트를 주소(?boardId=)에 남겨, 보드에서 새로 고침하면 로비가 아니라 그 보드로 다시 열리게 한다.
+       로비로 나가면 주소에서 뺀다. 뒤로 가기 기록은 늘리지 않는다(replace). */
+    function syncBoardIdInUrl(boardId) {
+      try {
+        if (typeof google !== 'undefined' && google.script && google.script.history && typeof google.script.history.replace === 'function') {
+          google.script.history.replace(null, boardId ? { boardId: String(boardId) } : {}, '');
+        }
+      } catch (e) {
+        // 주소 정리는 최선 노력(실패해도 앱 동작에 영향 없음).
+      }
+    }
+
     function generateClientRequestId() {
       const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
       let out = 'req_';
@@ -2449,6 +2461,7 @@
               case 'student-register': submitStudentRegister(); break;
               case 'student-logout': studentLogout(); break;
               case 'open-student-auth': openStudentAuthModal(); break;
+              case 'board-write-chip': handleBoardWriteChip(); break;
               case 'submit-view-lock': submitViewLockPassword(); break;
               case 'teacher-login-from-lock': loginAsTeacherFromLock(); break;
               case 'login-teacher': loginAsTeacher(); break;
@@ -2743,7 +2756,25 @@
             if (input) finishCommentNameEdit(input);
           });
 
+          document.addEventListener('wheel', handlePresentFontWheel, { passive: false });
+
+          /* [v1.9.9] 제목줄 '보기만 가능' 말풍선: 바깥을 누르거나 Esc면 닫는다. */
+          document.addEventListener('click', (event) => {
+            const tip = document.getElementById('boardWriteChipTip');
+            if (!tip || tip.hidden) return;
+            if (event.target instanceof Element && event.target.closest('.board-write-chip-wrap')) return;
+            setBoardWriteChipTipOpen(false);
+          });
           document.addEventListener('keydown', (event) => {
+            if (event.key !== 'Escape') return;
+            const tip = document.getElementById('boardWriteChipTip');
+            if (!tip || tip.hidden) return;
+            setBoardWriteChipTipOpen(false);
+            document.getElementById('boardWriteChip')?.focus();
+          });
+
+          document.addEventListener('keydown', (event) => {
+            if (handlePresentFontResetKey(event)) return;
             if (event.isComposing || !(event.target instanceof Element)) return;
             const nameEditInput = event.target.closest('.comment-name-field .comment-name-input');
             if (nameEditInput && event.key === 'Enter') {
@@ -3243,41 +3274,73 @@
       return '';
     }
 
-    function updateBoardWriteNotice() {
-      syncBoardClosedUI();
-      const notice = document.getElementById('readOnlyNotice');
-      if (!notice) return;
-      const canWrite = canWriteCurrentBoard();
-      notice.hidden = canWrite;
-      if (canWrite) {
-        notice.classList.remove('is-login-required');
+    /* [v1.9.9] 글을 쓸 수 없는 까닭은 칸반 위 띠 대신 제목줄 칩으로 알린다. 칩을 누르면 긴 설명(말풍선),
+       '학생 로그인 필요'는 칩이 곧 로그인 단추. 처음 들어왔을 때 한 번만 같은 설명을 알림으로 띄운다. */
+    const boardWriteNoticeShown = new Set();
+    function getBoardWriteNoticeInfo(reason) {
+      if (reason === 'login_required') return { chip: '로그인하면 쓰기', icon: 'user', tone: 'login', text: '학생 로그인 후 작품을 올릴 수 있어요.' };
+      if (reason === 'view_link') return { chip: '보기만 가능', icon: 'eye', tone: 'muted', text: '보기 링크로 열렸어요. 선생님께 참여 링크(QR)를 받아 들어오면 글을 올릴 수 있어요.' };
+      if (reason === 'join_key_missing') return { chip: '보기만 가능', icon: 'eye', tone: 'muted', text: '선생님이 참여 링크를 준비 중이에요.' };
+      if (reason === 'frozen') return {
+        chip: '마감됨', icon: 'lock', tone: 'muted',
+        text: isTrueValue(appSettings.Is_Global_Frozen)
+          ? '지금은 모든 프로젝트가 마감되었어요. 글과 댓글을 볼 수만 있어요.'
+          : '활동이 마감된 프로젝트예요. 글과 댓글을 볼 수만 있어요.'
+      };
+      return { chip: '보기만 가능', icon: 'eye', tone: 'muted', text: '읽기 전용 프로젝트입니다. 내용을 볼 수 있지만 글쓰기, 수정, 삭제, 댓글 작성은 할 수 없습니다.' };
+    }
+
+    function setBoardWriteChipTipOpen(open) {
+      const chip = document.getElementById('boardWriteChip');
+      const tip = document.getElementById('boardWriteChipTip');
+      if (!chip || !tip) return;
+      const next = Boolean(open) && !chip.hidden;
+      /* 휴대폰은 말풍선을 화면 폭에 맞춰 띄우므로 칩 바로 아래 높이를 알려 준다. */
+      if (next) tip.style.setProperty('--board-write-tip-top', `${Math.round(chip.getBoundingClientRect().bottom + 8)}px`);
+      tip.hidden = !next;
+      chip.setAttribute('aria-expanded', next ? 'true' : 'false');
+    }
+
+    function handleBoardWriteChip() {
+      const chip = document.getElementById('boardWriteChip');
+      if (!chip) return;
+      if (chip.dataset.reason === 'login_required') {
+        setBoardWriteChipTipOpen(false);
+        openStudentAuthModal();
         return;
       }
-      const reason = getCurrentWriteBlockReason();
-      const textEl = document.getElementById('readOnlyNoticeText');
-      const loginBtn = document.getElementById('readOnlyLoginBtn');
-      if (reason === 'login_required') {
-        notice.classList.add('is-login-required');
-        if (textEl) textEl.textContent = '학생 로그인 후 작품을 올릴 수 있어요.';
-        if (loginBtn) loginBtn.hidden = false;
-      } else if (reason === 'view_link') {
-        notice.classList.remove('is-login-required');
-        if (textEl) textEl.textContent = '보기 링크로 열렸어요. 선생님께 참여 링크(QR)를 받아 들어오면 글을 올릴 수 있어요.';
-        if (loginBtn) loginBtn.hidden = true;
-      } else if (reason === 'join_key_missing') {
-        notice.classList.remove('is-login-required');
-        if (textEl) textEl.textContent = '선생님이 참여 링크를 준비 중이에요.';
-        if (loginBtn) loginBtn.hidden = true;
-      } else if (reason === 'frozen') {
-        notice.classList.remove('is-login-required');
-        if (textEl) textEl.textContent = isTrueValue(appSettings.Is_Global_Frozen)
-          ? '지금은 모든 프로젝트가 마감되었어요. 글과 댓글을 볼 수만 있어요.'
-          : '활동이 마감된 프로젝트예요. 글과 댓글을 볼 수만 있어요.';
-        if (loginBtn) loginBtn.hidden = true;
-      } else {
-        notice.classList.remove('is-login-required');
-        if (textEl) textEl.textContent = '읽기 전용 프로젝트입니다. 내용을 볼 수 있지만 글쓰기, 수정, 삭제, 댓글 작성은 할 수 없습니다.';
-        if (loginBtn) loginBtn.hidden = true;
+      const tip = document.getElementById('boardWriteChipTip');
+      setBoardWriteChipTipOpen(Boolean(tip && tip.hidden));
+    }
+
+    function updateBoardWriteNotice() {
+      syncBoardClosedUI();
+      const chip = document.getElementById('boardWriteChip');
+      if (!chip) return;
+      const canWrite = !currentBoardId || canWriteCurrentBoard();
+      const reason = canWrite ? '' : getCurrentWriteBlockReason();
+      const closedChip = document.getElementById('boardClosedChip');
+      /* 프로젝트 마감은 이미 [마감됨] 칩이 보이므로 겹치지 않게 숨긴다(전체 마감만 이 칩으로). */
+      const hide = canWrite || (reason === 'frozen' && closedChip && !closedChip.hidden);
+      chip.hidden = hide;
+      if (hide) {
+        chip.dataset.reason = '';
+        setBoardWriteChipTipOpen(false);
+        return;
+      }
+      const info = getBoardWriteNoticeInfo(reason);
+      chip.dataset.reason = reason;
+      chip.classList.toggle('lobby-chip-muted', info.tone !== 'login');
+      chip.classList.toggle('is-login', info.tone === 'login');
+      chip.title = info.text;
+      chip.setAttribute('aria-label', `${info.chip}: ${info.text}`);
+      chip.innerHTML = `${renderIcon(info.icon, { size: 13 })}<span class="board-write-chip-text">${escapeHtml(info.chip)}</span>${info.tone === 'login' ? '' : renderIcon('info', { size: 13, className: 'board-write-chip-info' })}`;
+      const tip = document.getElementById('boardWriteChipTip');
+      if (tip) tip.textContent = info.text;
+      const noticeKey = `${currentBoardId}|${reason}`;
+      if (!boardWriteNoticeShown.has(noticeKey) && reason !== 'frozen') {
+        boardWriteNoticeShown.add(noticeKey);
+        showToastNotification(info.text, 'info');
       }
     }
 
@@ -6831,12 +6894,12 @@
       if (board && board.isPending) return false;
       boardVisitSeq++;
       currentBoardId = boardId;
+      syncBoardIdInUrl(boardId);
       allPosts = [];
       allTopics = [];
       allComments = [];
       lastDataHash = '';
-      const readOnlyNotice = document.getElementById('readOnlyNotice');
-      if (readOnlyNotice) updateBoardWriteNotice();
+      updateBoardWriteNotice();
       applyBoardEntryUI(boardId, boardName);
 
       const boardOpenStartedAt = performance.now();
@@ -6880,6 +6943,7 @@
       }
       currentBoardId = null;
       showingBoardSnapshot = null;
+      syncBoardIdInUrl('');
       syncBoardSnapshotNotice();
       previewBoardTheme = null;
       setViewPrefsOpen(false);
@@ -6888,8 +6952,7 @@
       allTopics = [];
       allComments = [];
       lastDataHash = '';
-      const readOnlyNotice = document.getElementById('readOnlyNotice');
-      if (readOnlyNotice) readOnlyNotice.hidden = true;
+      updateBoardWriteNotice();
       applyEffectiveTheme();
       saveCacheToLocalStorage();
       currentTopicFilter = 'All';
@@ -7658,8 +7721,7 @@
       const canWrite = canWriteCurrentBoard();
       if (!isTeacherMode) showPendingOnly = false;
       renderModerationToolbar();
-      const readOnlyNotice = document.getElementById('readOnlyNotice');
-      if (readOnlyNotice) updateBoardWriteNotice();
+      updateBoardWriteNotice();
       
       // 상단 주제 필터 바 렌더링
       renderFilterBar();
@@ -9110,9 +9172,9 @@
       const keyHintTouch = isImagePost ? '좌우로 밀어 넘기기 · 두 손가락으로 확대' : '좌우로 밀어 넘기기';
       const commentsButton = `<button type="button" class="present-toolbar-button present-comments-toggle"
         data-action="present-toggle-comments" aria-expanded="${presentModeCommentsVisible}">
-        ${renderIcon('comment', { size: 16 })}<span>${presentModeCommentsVisible ? '댓글 숨기기' : '댓글 보기'} · ${comments.length}</span></button>`;
+        ${renderIcon('comment', { size: 16 })}<span><span class="present-btn-long">${presentModeCommentsVisible ? '댓글 숨기기' : '댓글 보기'} · </span>${comments.length}</span></button>`;
       const originalLink = hasFile
-        ? `<a class="present-toolbar-button" href="${escapeHtml(previewUrl)}" target="_blank" rel="noopener noreferrer">${renderIcon('external-link', { size: 16 })}<span>${mime.startsWith('video/') || mime.startsWith('audio/') || mime === 'application/pdf' ? '새 탭에서 원본 열기' : '원본 파일 열기'}</span></a>`
+        ? `<a class="present-toolbar-button" href="${escapeHtml(previewUrl)}" target="_blank" rel="noopener noreferrer">${renderIcon('external-link', { size: 16 })}<span><span class="present-btn-long">${mime.startsWith('video/') || mime.startsWith('audio/') || mime === 'application/pdf' ? '새 탭에서 원본 열기' : '원본 파일 열기'}</span><span class="present-btn-short">원본</span></span></a>`
         : '';
       let contentHtml = '';
       let controlsHtml = '';
@@ -9144,10 +9206,10 @@
       } else {
         controlsHtml = `
           <div class="present-font-controls" role="group" aria-label="글자 크기">
-            <button type="button" class="present-toolbar-button" data-action="present-font-smaller" aria-label="글자 작게">가−</button>
-            <button type="button" class="present-toolbar-button" data-action="present-font-larger" aria-label="글자 크게">가+</button>
+            <button type="button" class="present-toolbar-button" data-action="present-font-smaller" aria-label="글자 작게" title="글자 작게 (Ctrl + 마우스 휠 아래로, Ctrl + 0은 기본 크기)">가−</button>
+            <button type="button" class="present-toolbar-button" data-action="present-font-larger" aria-label="글자 크게" title="글자 크게 (Ctrl + 마우스 휠 위로)">가+</button>
           </div>
-          <button type="button" class="present-toolbar-button" data-action="present-toggle-mode">${presentModePrefs.dark ? '밝게 보기' : '어둡게 보기'}</button>`;
+          <button type="button" class="present-toolbar-button" data-action="present-toggle-mode">${presentModePrefs.dark ? '밝게' : '어둡게'}<span class="present-btn-long">&nbsp;보기</span></button>`;
         contentHtml = `<div class="present-text-layout" style="--present-text-scale:${textScale}">
           <article class="present-text-article">
             <div class="present-text-meta">${authorName} · ${escapeHtml(timeDisplay.label)}</div>
@@ -9172,7 +9234,7 @@
               ${controlsHtml}
               ${originalLink}
               ${commentsButton}
-              <button type="button" class="present-close-button" data-action="present-close" aria-label="발표 모드 닫기">닫기 (Esc)</button>
+              <button type="button" class="present-close-button" data-action="present-close" aria-label="발표 모드 닫기">닫기<span class="present-btn-long">&nbsp;(Esc)</span></button>
             </div>
           </header>
           <div class="present-main${presentModeCommentsVisible ? ' has-comments' : ''}">
@@ -9401,14 +9463,67 @@
       document.querySelector('[data-action="present-toggle-mode"]')?.focus();
     }
 
-    function changePresentFontSize(direction) {
+    function changePresentFontSize(direction, options = {}) {
       if (!isPresentModeOpen()) return;
-      presentModePrefs.fontStep = Math.max(0, Math.min(4, presentModePrefs.fontStep + direction));
+      const next = Math.max(0, Math.min(4, presentModePrefs.fontStep + direction));
+      if (next === presentModePrefs.fontStep) return;
+      presentModePrefs.fontStep = next;
       savePresentModePreferences();
       renderPresentMode();
+      showPresentFontToast();
+      if (options.keepFocus) return;
       document.querySelector(direction > 0
         ? '[data-action="present-font-larger"]'
         : '[data-action="present-font-smaller"]')?.focus();
+    }
+
+    /* [v1.9.9] 글자 크기를 바꾸면 화면 가운데에 "글자 크기 3 / 5"를 잠깐 띄운다(브라우저 화면 배율이 아니라 발표 글자가 바뀐 것임을 알림). */
+    const PRESENT_FONT_DEFAULT_STEP = 2;
+    let presentFontToastTimer = null;
+    function showPresentFontToast() {
+      let toast = document.getElementById('presentFontToast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'presentFontToast';
+        toast.className = 'present-font-toast';
+        toast.setAttribute('role', 'status');
+        toast.setAttribute('aria-live', 'polite');
+      }
+      /* 발표 화면은 전체 화면(top layer)이라 body에 붙이면 가려진다. 발표 화면 안에 붙이고, 다시 그려 빠졌으면 다시 붙인다. */
+      const host = document.getElementById('presentModeOverlay') || document.body;
+      if (toast.parentNode !== host) host.appendChild(toast);
+      toast.textContent = `발표 글자 크기 ${presentModePrefs.fontStep + 1} / 5`;
+      toast.classList.add('is-visible');
+      clearTimeout(presentFontToastTimer);
+      presentFontToastTimer = setTimeout(() => toast.classList.remove('is-visible'), 1000);
+    }
+
+    /* [v1.9.9] 발표 화면에서 Ctrl(⌘)+0: 글자 크기를 기본(3 / 5)으로. 발표 화면 밖에서는 브라우저 기본 동작 그대로. */
+    function handlePresentFontResetKey(event) {
+      if (!isPresentModeOpen() || !(event.ctrlKey || event.metaKey) || event.altKey) return false;
+      if (event.key !== '0' && event.code !== 'Digit0' && event.code !== 'Numpad0') return false;
+      event.preventDefault();
+      const diff = PRESENT_FONT_DEFAULT_STEP - presentModePrefs.fontStep;
+      if (diff === 0) showPresentFontToast();
+      else changePresentFontSize(diff, { keepFocus: true });
+      return true;
+    }
+
+    /* [v1.9.9] 발표 화면에서 Ctrl(⌘)+마우스 휠(노트북 터치패드 두 손가락 확대·축소 포함)로 글자 크기를 바꾼다.
+       그냥 휠은 긴 글·댓글 스크롤과 사진 확대에 그대로 쓴다. 한 번 굴림에 한 단계씩만(연속 굴림은 0.18초 간격). */
+    let presentWheelFontAt = 0;
+    let presentWheelFontAcc = 0;
+    function handlePresentFontWheel(event) {
+      if (!isPresentModeOpen() || !(event.ctrlKey || event.metaKey)) return;
+      if (event.target instanceof Element && event.target.closest('.present-image-stage')) return;
+      event.preventDefault();
+      presentWheelFontAcc += event.deltaY;
+      const now = Date.now();
+      if (Math.abs(presentWheelFontAcc) < 40 || now - presentWheelFontAt < 180) return;
+      const direction = presentWheelFontAcc < 0 ? 1 : -1;
+      presentWheelFontAcc = 0;
+      presentWheelFontAt = now;
+      changePresentFontSize(direction, { keepFocus: true });
     }
 
     function togglePresentComments() {

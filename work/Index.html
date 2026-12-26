@@ -160,6 +160,12 @@
       <span id="boardClosedChip" class="lobby-chip lobby-chip-muted board-closed-chip" title="마감된 활동이에요. 학생은 볼 수만 있어요." hidden>
         <span class="ui-icon" data-icon="lock" data-size="13"></span><span>마감됨</span>
       </span>
+      <span class="board-write-chip-wrap">
+        <button type="button" id="boardWriteChip" class="lobby-chip lobby-chip-muted board-write-chip" data-action="board-write-chip" aria-expanded="false" aria-controls="boardWriteChipTip" hidden>
+          <span class="board-write-chip-text">보기만 가능</span>
+        </button>
+        <span id="boardWriteChipTip" class="board-write-chip-tip" role="tooltip" hidden></span>
+      </span>
       <span id="syncIndicator" class="sync-indicator" title="데이터 동기화 상태" aria-label="데이터 동기화 상태"></span>
     </div>
 
@@ -334,7 +340,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.9.8</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.9.9</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -356,10 +362,6 @@
         </select>
       </label>
       <span id="boardSearchCount" class="board-search-count" role="status" aria-live="polite">0개 찾음</span>
-    </div>
-    <div id="readOnlyNotice" class="read-only-notice" role="status" hidden>
-      <span id="readOnlyNoticeText">읽기 전용 프로젝트입니다. 내용을 볼 수 있지만 글쓰기, 수정, 삭제, 댓글 작성은 할 수 없습니다.</span>
-      <button type="button" id="readOnlyLoginBtn" class="read-only-login-btn" data-action="open-student-auth" hidden>학생 로그인</button>
     </div>
     <div id="filterContainer" class="filter-container" style="display: none;"></div>
     <div id="board" class="board kanban"></div>
@@ -400,7 +402,8 @@
     </div>
     <div class="view-prefs-group">
       <span class="view-prefs-group-label" id="viewPrefsClassroomLabel">교실 화면(멀리서 보기)</span>
-      <div class="view-prefs-options" role="radiogroup" aria-labelledby="viewPrefsClassroomLabel">
+      <p class="view-prefs-group-desc" id="viewPrefsClassroomDesc">칠판·TV에 띄울 때 켜세요. 글자를 '아주 크게'보다 더 키우고, 칸반 열을 넓히고, 발표 도구를 손 닿는 아래쪽에 둡니다.</p>
+      <div class="view-prefs-options" role="radiogroup" aria-labelledby="viewPrefsClassroomLabel" aria-describedby="viewPrefsClassroomDesc">
         <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-classroom" data-classroom="off" aria-checked="true">끄기</button>
         <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-classroom" data-classroom="on" aria-checked="false">켜기</button>
       </div>

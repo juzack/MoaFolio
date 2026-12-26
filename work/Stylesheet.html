@@ -109,6 +109,7 @@
       --surface-overlay-modal: rgba(17, 19, 24, 0.5);
       --surface-overlay-upload: rgba(17, 19, 24, 0.85);
       --surface-overlay-alert: rgba(17, 19, 24, 0.45);
+      --surface-present-font-toast: rgba(0, 0, 0, 0.62);
       --surface-overlay-relogin: rgba(17, 19, 24, 0.48);
       --surface-topbar-dark: rgba(17, 19, 24, 0.92);
       --surface-track-light: rgba(255, 255, 255, 0.2);
@@ -2577,48 +2578,6 @@
     .board-policy-save {
       justify-self: end;
       margin: 4px 0 0;
-    }
-
-    .read-only-notice {
-      max-width: 1100px;
-      margin: 12px auto;
-      padding: 12px 18px;
-      border-radius: 9999px;
-      background: var(--surface-container-high);
-      color: var(--on-surface-variant);
-      font-size: 0.9rem;
-      font-weight: 700;
-      text-align: center;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: var(--space-3);
-    }
-
-    .read-only-notice[hidden] {
-      display: none;
-    }
-
-    .read-only-notice.is-login-required {
-      background: var(--card-blue-bg);
-      color: var(--card-blue-text);
-      border: 1px solid var(--border-primary-soft);
-    }
-
-    .read-only-login-btn {
-      padding: 6px 14px;
-      border: none;
-      border-radius: 9999px;
-      background: var(--primary);
-      color: var(--on-primary);
-      font-size: 0.85rem;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .read-only-login-btn:hover {
-      background: var(--primary-container);
     }
 
     .board-pending-label {
@@ -6565,7 +6524,6 @@
 
     .board-search-clear,
     .link-preview-clear,
-    .read-only-login-btn,
     .student-reset-copy-btn,
     .portfolio-student-export {
       min-height: 44px;
@@ -7562,6 +7520,14 @@
     .view-prefs-group-label {
       font-size: 0.8rem;
       font-weight: 700;
+      color: var(--on-surface-variant);
+    }
+
+    /* [v1.9.9] 보기 설정 항목 설명(교실 화면과 글자 크기의 차이) */
+    .view-prefs-group-desc {
+      margin: 2px 0 6px;
+      font-size: 0.75rem;
+      line-height: 1.45;
       color: var(--on-surface-variant);
     }
 
@@ -8671,10 +8637,6 @@
     }
 
     /* [Q1-13] 동결·읽기 전용 안내: 두 줄이 되어도 자연스러운 둥근 사각형 */
-    .read-only-notice {
-      border-radius: 12px;
-    }
-
     /* [Q1-13] 업로드 알림: 진행률이 줄 아래로 떨어지지 않게, 휴대폰 폭에 맞춤 */
     .mini-upload-card {
       width: min(320px, calc(100vw - 32px));
@@ -9359,6 +9321,10 @@
       color: var(--inverse-on-surface);
     }
 
+    .present-btn-short {
+      display: none;
+    }
+
     .present-toolbar {
       min-width: 0;
       justify-content: flex-end;
@@ -9972,34 +9938,64 @@
         font-size: var(--text-2xs);
       }
 
+      /* [v1.9.9] 제목줄 '보기만 가능' 칩: 휴대폰은 ⓘ 생략, 말풍선은 화면 폭에 맞춤(기본 규칙보다 뒤에 와도 이기도록 감싼 선택자) */
+      .board-write-chip-wrap .board-write-chip-info {
+        display: none;
+      }
+
+      .board-write-chip-wrap .board-write-chip-tip {
+        position: fixed;
+        top: var(--board-write-tip-top, 64px);
+        left: var(--space-3);
+        right: var(--space-3);
+        width: auto;
+        max-width: none;
+      }
+
+      /* [v1.9.9] 휴대폰: 주제·위치와 단추를 한 줄에. 단추 글자는 줄이고(…보기, (Esc) 숨김), 그래도 넘치면 단추 줄만 옆으로 밀어 본다. */
       .present-topbar {
-        min-height: 112px;
-        align-items: stretch;
-        flex-direction: column;
+        min-height: 60px;
         gap: 8px;
-        padding: 10px 12px;
+        padding: 8px 10px;
       }
 
       .present-position {
-        font-size: 14px;
+        flex: 0 1 auto;
+        min-width: 0;
+        gap: 6px;
+        font-size: 13px;
+        white-space: nowrap;
       }
 
       .present-topic-chip {
-        max-width: min(58vw, 230px);
+        min-width: 0;
+        max-width: 28vw;
+        padding: 6px 10px;
       }
 
       .present-toolbar {
-        width: 100%;
-        justify-content: flex-start;
-        flex-wrap: wrap;
-        overflow-x: visible;
-        padding-bottom: 2px;
+        flex: 1 1 auto;
+        gap: 6px;
+        flex-wrap: nowrap;
+      }
+
+      .present-font-controls {
+        gap: 4px;
       }
 
       .present-toolbar-button,
       .present-close-button {
-        padding: 0 11px;
+        gap: 4px;
+        padding: 0 9px;
         font-size: 13px;
+      }
+
+      .present-btn-long {
+        display: none;
+      }
+
+      .present-btn-short {
+        display: inline;
       }
 
       .present-file-stage {
@@ -11638,4 +11634,83 @@
     .comment-input-area:has(.comment-content-input:placeholder-shown) .comment-send-btn {
       color: var(--on-surface-variant);
     }
+
+    /* [v1.9.9] 발표 글자 크기 알림(가운데, 1초) */
+    .present-font-toast {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      z-index: var(--z-toast);
+      transform: translate(-50%, -50%);
+      padding: 0.8em 1.4em;
+      border-radius: var(--radius-card);
+      background: var(--surface-present-font-toast);
+      color: var(--present-dark-fg);
+      font-family: var(--font-sans);
+      font-size: clamp(1.1rem, 5vw, 2rem);
+      font-weight: 700;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+
+    .present-font-toast.is-visible {
+      opacity: 1;
+    }
+
+    /* [v1.9.9] 글을 쓸 수 없을 때 제목줄 칩(보기만 가능·로그인하면 쓰기·전체 마감)과 누르면 나오는 말풍선 */
+    .board-write-chip-wrap {
+      position: relative;
+      display: inline-flex;
+      flex: none;
+      margin-left: var(--space-1);
+    }
+
+    .board-write-chip {
+      border: 0;
+      font-family: var(--font-sans);
+      cursor: pointer;
+    }
+
+    .board-write-chip[hidden] {
+      display: none;
+    }
+
+    .board-write-chip:hover {
+      filter: brightness(0.96);
+    }
+
+    .board-write-chip.is-login {
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+
+    .board-write-chip-info {
+      opacity: 0.7;
+    }
+
+    .board-write-chip-tip {
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      z-index: var(--z-popover);
+      width: max-content;
+      max-width: min(300px, 80vw);
+      padding: var(--space-2) var(--space-3);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius-card);
+      background: var(--surface-container-lowest);
+      color: var(--on-surface);
+      box-shadow: var(--shadow-modal);
+      font-size: 0.85rem;
+      font-weight: 600;
+      line-height: 1.5;
+      white-space: normal;
+    }
+
+    .board-write-chip-tip[hidden] {
+      display: none;
+    }
+
   </style>
