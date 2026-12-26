@@ -340,7 +340,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.10.2</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.11.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -516,11 +516,12 @@
       <h2 id="topicModalTitle" class="display-font">새 주제 추가</h2>
       <label class="input-label input-label--first topic-names-label" for="newTopicName">주제 이름</label>
       <textarea id="newTopicName" class="topic-names-input" rows="4" placeholder="예) 1단원: 색채의 이해&#10;2단원: 형태와 공간" aria-describedby="topicNamesHint" required></textarea>
-      <p id="topicNamesHint" class="topic-names-hint">한 줄에 하나씩 쓰면 여러 주제를 한 번에 만들어요. (줄마다 50자, 한 번에 30개까지)</p>
+      <p id="topicNamesHint" class="topic-names-hint">한 줄에 하나씩 쓰면 여러 주제를 한 번에 만들어요. (줄마다 50자, 한 번에 30개까지) 넣은 이름은 고친 뒤 [주제 만들기]로 만들어요.</p>
       <div class="topic-fill-row">
-        <label class="topic-fill-label" for="topicFillCount">모둠 수</label>
-        <input type="number" id="topicFillCount" class="topic-fill-count" min="1" max="30" step="1" value="6" inputmode="numeric">
-        <button type="button" class="btn btn--secondary topic-fill-btn" id="topicFillBtn" data-action="fill-topic-groups">1모둠~6모둠 채우기</button>
+        <label class="topic-fill-label" for="topicFillCount">모둠별로 나누기:</label>
+        <input type="number" id="topicFillCount" class="topic-fill-count" min="1" max="30" step="1" value="6" inputmode="numeric" aria-describedby="topicFillUnit">
+        <span id="topicFillUnit" class="topic-fill-label">개</span>
+        <button type="button" class="btn btn--secondary topic-fill-btn" id="topicFillBtn" data-action="fill-topic-groups">1모둠~6모둠 이름 넣기</button>
       </div>
       <button class="submit-btn" data-action="submit-topic">주제 만들기</button>
     </div>
@@ -849,9 +850,9 @@
       <label class="input-label" for="editBoardPasswordInput">새 입장 암호</label>
       <input type="password" id="editBoardPasswordInput" maxlength="100" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)">
       <div id="editBoardPasswordStatus" class="password-setting-status">현재 암호 설정 여부 확인 중</div>
-      <label class="password-clear-option" for="clearBoardPassword">
+      <label class="password-clear-option" id="clearBoardPasswordRow" for="clearBoardPassword" hidden>
         <input type="checkbox" id="clearBoardPassword">
-        입장 암호 해제
+        입장 암호 해제 (누구나 들어올 수 있게)
       </label>
 
       <section id="boardThemeSection" class="board-theme-section" aria-labelledby="boardThemeHeading">
@@ -864,7 +865,7 @@
           </button>
           <button type="button" role="radio" class="board-theme-option" data-action="select-board-theme" data-theme-value="classic" aria-checked="false">
             <span class="board-theme-preview preview-classic" aria-hidden="true"><span class="board-theme-preview-dot dot-card"></span><span class="board-theme-preview-dot dot-accent"></span></span>
-            <span class="board-theme-label"><span class="board-theme-name">이전 모습</span><span class="board-theme-desc">부드러운 파란 기존 화면</span></span>
+            <span class="board-theme-label"><span class="board-theme-name">스카이</span><span class="board-theme-desc">부드러운 하늘빛 화면</span></span>
           </button>
           <button type="button" role="radio" class="board-theme-option" data-action="select-board-theme" data-theme-value="midnight" aria-checked="false">
             <span class="board-theme-preview preview-midnight" aria-hidden="true"><span class="board-theme-preview-dot dot-card"></span><span class="board-theme-preview-dot dot-accent"></span></span>
@@ -891,6 +892,12 @@
           <button type="button" role="radio" class="board-cover-option" data-action="select-board-default-sort" data-default-sort="asc" aria-checked="true">등록순</button>
           <button type="button" role="radio" class="board-cover-option" data-action="select-board-default-sort" data-default-sort="desc" aria-checked="false">최신순</button>
         </div>
+        <p id="boardDefaultCardCommentsHeading" class="board-default-sort-heading">카드 댓글</p>
+        <div id="boardDefaultCardCommentsPicker" class="board-default-options" role="radiogroup" aria-labelledby="boardDefaultCardCommentsHeading" aria-describedby="boardDefaultCardCommentsHint">
+          <button type="button" role="radio" class="board-cover-option" data-action="select-board-card-comments" data-card-comments="show" aria-checked="true">펼쳐 보이기</button>
+          <button type="button" role="radio" class="board-cover-option" data-action="select-board-card-comments" data-card-comments="hide" aria-checked="false">접어 두기</button>
+        </div>
+        <p id="boardDefaultCardCommentsHint" class="board-theme-hint">접어 두면 카드에는 댓글 수만 보이고, 댓글 아이콘을 눌러 펼칩니다.</p>
       </section>
 
       </div>
@@ -955,7 +962,7 @@
         </label>
         <p class="policy-switch-note">켜면 지금까지 나눠 준 링크는 '보기 전용'이 됩니다. 학생 계정·활동 마감·승인 후 게시는 그대로 적용됩니다.</p>
         <!-- [v1.6.7] 첨부 파일 공개 범위 안내(교사용) -->
-        <p class="attach-exposure-note attach-exposure-note--teacher" id="boardAttachExposureNote"><span class="ui-icon" data-icon="info" data-size="14" data-class="attach-exposure-icon" aria-hidden="true"></span><span>학생이 첨부한 사진·파일은 링크를 아는 사람이 볼 수 있어요. 개인정보가 담긴 자료는 올리지 않게 해 주세요. 글을 지우면 첨부 파일 링크도 닫히고, 휴지통에서 복구하면 다시 열려요. v1.7.0 전에 지운 글의 첨부는 시트 메뉴의 첨부파일 공유 상태 점검에서 확인하세요.</span></p>
+        <p class="attach-exposure-note attach-exposure-note--teacher" id="boardAttachExposureNote"><span class="ui-icon" data-icon="info" data-size="14" data-class="attach-exposure-icon" aria-hidden="true"></span><span>학생이 첨부한 사진·파일은 링크를 아는 사람이 볼 수 있어요. 개인정보가 담긴 자료는 올리지 않게 해 주세요. 글을 지우면 첨부 파일 링크도 닫히고, 휴지통에서 복구하면 다시 열려요.</span></p>
       </section>
 
       </div>
@@ -973,7 +980,7 @@
       <div class="modal-header-text">
         <h2 id="trashModalTitle" class="display-font">휴지통</h2>
         <p>삭제한 항목은 30일 뒤 자동으로 정리됩니다.</p>
-        <p class="trash-exposure-note">글을 지우면 첨부 링크도 닫히고, 복구하면 다시 열려요. v1.7.0 전에 지운 글의 첨부는 시트 메뉴의 점검에서 확인하세요.</p>
+        <p class="trash-exposure-note">글을 지우면 첨부 링크도 닫히고, 복구하면 다시 열려요.</p>
       </div>
       <div class="trash-toolbar">
         <label for="trashBoardFilter">프로젝트</label>

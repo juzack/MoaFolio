@@ -34,6 +34,7 @@
     let activityReopenInProgress = false;
     let editPolicyBoardId = '';
     const pendingReactionPosts = new Set();
+    const pendingCommentReactions = new Set();
     const pendingDeletePostIds = new Set();
     // 화면 방문 번호: 프로젝트에 들어가거나 로비로 나올 때마다 1씩 늘린다.
     // 같은 프로젝트에 다시 들어와도(A -> B -> A) 이전 방문의 늦은 응답이 새 화면을 건드리지 않게 한다.
@@ -54,7 +55,9 @@
     const toggledCommentPosts = new Set();
     function isCardCommentsExpanded(postId) {
       const key = String(postId || '');
-      const defaultShown = !(userViewPrefs && userViewPrefs.hideComments === true);
+      /* [v1.10.3] 선생님이 프로젝트 설정에서 '접어 두기'를 골랐거나, 내가 보기 설정에서 숨기기를 켰으면 접힌 채가 기본. */
+      const boardHides = (typeof getCurrentBoard === 'function') && (getCurrentBoard() || {}).cardComments === 'hide';
+      const defaultShown = !(userViewPrefs && userViewPrefs.hideComments === true) && !boardHides;
       return toggledCommentPosts.has(key) ? !defaultShown : defaultShown;
     }
     const PRESENT_MODE_PREFS_KEY = 'moafolio-present-mode-preferences';
@@ -1338,6 +1341,26 @@
     /* [v1.9.0 UX-10] 프로젝트 설정 창의 처음 보이는 방식·처음 정렬 고르기(저장은 [설정 저장]에서 함께). */
     let editBoardDefaultView = 'kanban';
     let editBoardDefaultSort = 'asc';
+    let editBoardCardComments = 'show';
+
+    function normalizeClientCardComments(raw) {
+      return String(raw || '').trim().toLowerCase() === 'hide' ? 'hide' : 'show';
+    }
+
+    function syncClearBoardPasswordState() {
+      const box = document.getElementById('clearBoardPassword');
+      const input = document.getElementById('editBoardPasswordInput');
+      if (!box || !input) return;
+      if (box.checked) input.value = '';
+      input.disabled = box.checked;
+    }
+
+    function setBoardCardCommentsPickerValue(value) {
+      editBoardCardComments = normalizeClientCardComments(value);
+      document.querySelectorAll('#boardDefaultCardCommentsPicker [data-action="select-board-card-comments"]').forEach((btn) => {
+        btn.setAttribute('aria-checked', String(btn.dataset.cardComments === editBoardCardComments));
+      });
+    }
 
     function setBoardDefaultViewPickerValue(view, sort) {
       editBoardDefaultView = normalizeClientDefaultView(view);
@@ -2160,6 +2183,10 @@
           }
         });
       }
+      const clearBoardPasswordBox = document.getElementById('clearBoardPassword');
+      if (clearBoardPasswordBox) {
+        clearBoardPasswordBox.addEventListener('change', syncClearBoardPasswordState);
+      }
       const topicFillCount = document.getElementById('topicFillCount');
       if (topicFillCount) {
         topicFillCount.addEventListener('input', updateTopicFillButtonLabel);
@@ -2335,6 +2362,9 @@
               case 'select-board-default-sort':
                 setBoardDefaultViewPickerValue(editBoardDefaultView, control.dataset.defaultSort);
                 break;
+              case 'select-board-card-comments':
+                setBoardCardCommentsPickerValue(control.dataset.cardComments);
+                break;
               case 'select-board-cover-mode':
                 selectBoardCoverMode(control.dataset.coverMode);
                 break;
@@ -2398,6 +2428,7 @@
                 playYoutubePreview(control);
                 break;
               case 'toggle-reaction': toggleReaction(control.dataset.postId); break;
+              case 'toggle-comment-reaction': toggleCommentReaction(control.dataset.commentId); break;
               case 'toggle-comments': handleCommentToggle(control.dataset.postId); break;
               case 'open-comments-detail': openPostCommentsInDetail(control.dataset.postId); break;
               case 'toggle-pin': togglePostPin(control.dataset.postId); break;
@@ -4377,6 +4408,85 @@
       </button>`;
     }
 
+    /* [v1.11.0] 댓글 하트. 글 좋아요와 같은 규칙(1인 1하트, 누른 사람은 보이지 않음, '좋아요 허용'·마감을 따름).
+       누를 수 없고 아무도 누르지 않았으면 그리지 않는다(보기 전용 화면을 깔끔하게). */
+    function canReactToComment(comment) {
+      if (!comment || comment.isPending || !comment.Comment_ID) return false;
+      const post = allPosts.find(item => String(item.Post_ID) === String(comment.Post_ID));
+      return Boolean(post && !post.isOfflinePending && post.approval !== 'Pending' && canReactCurrentBoard());
+    }
+
+    function getCommentReactionLabel(comment, liked, likeCount) {
+      const name = String(comment.Commenter_Name || '').trim();
+      const target = name ? name + ' 댓글' : '댓글';
+      return (liked ? target + ' 하트 취소' : target + '에 하트') + (likeCount > 0 ? ', 하트 ' + likeCount + '개' : '');
+    }
+
+    function renderCommentReactionButton(comment) {
+      const likeCount = Math.max(0, Number(comment.likeCount) || 0);
+      const canReact = canReactToComment(comment);
+      if (!canReact && likeCount === 0) return '';
+      if (!canReact) {
+        return `<span class="comment-reaction-static" data-comment-id="${escapeHtml(String(comment.Comment_ID))}" aria-label="하트 ${likeCount}개">${renderIcon('heart', { focusable: false })}<span class="comment-reaction-count">${likeCount}</span></span>`;
+      }
+      const liked = comment.likedByMe === true;
+      const disabled = pendingCommentReactions.has(String(comment.Comment_ID));
+      const label = getCommentReactionLabel(comment, liked, likeCount);
+      return `<button type="button" class="comment-reaction-button" data-action="toggle-comment-reaction"
+          data-comment-id="${escapeHtml(String(comment.Comment_ID))}" aria-label="${escapeHtml(label)}" aria-pressed="${liked}" ${disabled ? 'disabled' : ''}>
+        ${renderIcon('heart', { focusable: false })}
+        <span class="comment-reaction-count"${likeCount === 0 ? ' hidden' : ''}>${likeCount}</span>
+      </button>`;
+    }
+
+    function updateCommentReactionControls(comment) {
+      const liked = comment.likedByMe === true;
+      const likeCount = Math.max(0, Number(comment.likeCount) || 0);
+      const disabled = !canReactToComment(comment) || pendingCommentReactions.has(String(comment.Comment_ID));
+      document.querySelectorAll('.comment-reaction-button').forEach(button => {
+        if (button.dataset.commentId !== String(comment.Comment_ID)) return;
+        button.setAttribute('aria-pressed', String(liked));
+        button.setAttribute('aria-label', getCommentReactionLabel(comment, liked, likeCount));
+        button.disabled = disabled;
+        const count = button.querySelector('.comment-reaction-count');
+        if (count) {
+          count.textContent = String(likeCount);
+          count.hidden = likeCount === 0;
+        }
+      });
+    }
+
+    async function toggleCommentReaction(commentId) {
+      const key = String(commentId || '');
+      const comment = allComments.find(item => String(item.Comment_ID) === key);
+      if (!comment || !canReactToComment(comment) || pendingCommentReactions.has(key)) return;
+
+      const actionVisit = captureBoardVisit();
+      const previousLiked = comment.likedByMe === true;
+      const previousCount = Math.max(0, Number(comment.likeCount) || 0);
+      pendingCommentReactions.add(key);
+      comment.likedByMe = !previousLiked;
+      comment.likeCount = Math.max(0, previousCount + (comment.likedByMe ? 1 : -1));
+      updateCommentReactionControls(comment);
+
+      const result = await sendGASRequest({ action: 'toggleCommentReaction', commentId: key, liked: comment.likedByMe });
+      pendingCommentReactions.delete(key);
+      if (!result.success) {
+        if (isSameBoardVisit(actionVisit)) {
+          comment.likedByMe = previousLiked;
+          comment.likeCount = previousCount;
+          updateCommentReactionControls(comment);
+          showToastNotification(result.message || '하트를 반영하지 못했습니다.', 'error');
+        }
+        return;
+      }
+      if (!isSameBoardVisit(actionVisit)) return;
+      comment.likedByMe = result.liked === true;
+      comment.likeCount = Math.max(0, Number(result.likeCount) || 0);
+      updateCommentReactionControls(comment);
+      syncState();
+    }
+
     function animateReactionControls(post) {
       if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       document.querySelectorAll('.reaction-button').forEach(button => {
@@ -4678,7 +4788,7 @@
       'addBoard', 'editBoard', 'deleteBoard', 'toggleBoardVisibility',
       'updateBoardPermissions', 'updateSettings', 'resetStudentPassword',
       'touchBoard', 'restoreTrash', 'restoreTrashBatch', 'purgeTrash', 'emptyTrash',
-      'toggleReaction', 'pinPost', 'setPostColor', 'approvePost',
+      'toggleReaction', 'toggleCommentReaction', 'pinPost', 'setPostColor', 'approvePost',
       'setTopicHidden', 'updateBoardPolicy',
       'bulkRegisterStudents', 'cloneBoard', 'exportStudentPortfolio'
     ]);
@@ -8399,7 +8509,7 @@
               <span class="comment-name">${escapeHtml(comment.Commenter_Name)}</span>
               <span class="comment-time">${escapeHtml(timeStr)}</span>
             </div>
-            ${commentButtons}
+            <div class="comment-header-side">${commentButtons}${renderCommentReactionButton(comment)}</div>
           </div>
           <div class="comment-bubble" id="${escapeHtml(bubblePrefix + encodeURIComponent(commentId))}">${escapeHtml(comment.Comment_Content)}</div>
         </div>`;
@@ -9250,7 +9360,9 @@
               <div class="present-comment-list">${comments.length
                 ? comments.map(comment => {
                   const commentTime = comment.Timestamp ? new Date(comment.Timestamp).toLocaleString() : '';
-                  return `<article class="present-comment${comment.byTeacher === true ? ' is-teacher' : ''}"><div class="present-comment-meta"><strong>${escapeHtml(comment.Commenter_Name || '익명')}</strong><time>${escapeHtml(commentTime)}</time></div><p>${escapeHtml(comment.Comment_Content)}</p></article>`;
+                  const commentLikes = Math.max(0, Number(comment.likeCount) || 0);
+                  const commentLikesHtml = commentLikes > 0 ? `<span class="present-comment-likes" aria-label="하트 ${commentLikes}개">${renderIcon('heart', { focusable: false })}${commentLikes}</span>` : '';
+                  return `<article class="present-comment${comment.byTeacher === true ? ' is-teacher' : ''}"><div class="present-comment-meta"><strong>${escapeHtml(comment.Commenter_Name || '익명')}</strong><time>${escapeHtml(commentTime)}</time>${commentLikesHtml}</div><p>${escapeHtml(comment.Comment_Content)}</p></article>`;
                 }).join('')
                 : '<p class="present-empty-comments">아직 댓글이 없습니다.</p>'}</div>
               <footer class="present-comments-note">발표 화면에서는 댓글을 볼 수만 있어요. 쓰기는 상세 창에서.</footer>
@@ -9597,7 +9709,7 @@
 
     function getTopicFillButtonLabel(count) {
       const n = clampTopicFillCount(count);
-      return n === 1 ? '1모둠 채우기' : '1모둠~' + n + '모둠 채우기';
+      return n === 1 ? '1모둠 이름 넣기' : '1모둠~' + n + '모둠 이름 넣기';
     }
 
     function updateTopicFillButtonLabel() {
@@ -11279,9 +11391,13 @@
       document.getElementById('editBoardPasswordStatus').textContent =
         board.hasPassword ? '현재 암호가 설정되어 있습니다.' : '현재 암호가 설정되어 있지 않습니다.';
       document.getElementById('clearBoardPassword').checked = false;
+      /* [v1.10.3] 암호가 있을 때만 '해제'를 보여 주고, 해제를 고르면 새 암호 칸은 비우고 잠근다. */
+      document.getElementById('clearBoardPasswordRow').hidden = !board.hasPassword;
+      document.getElementById('editBoardPasswordInput').disabled = false;
       previewBoardTheme = null;
       setBoardThemePickerValue(board.theme || 'clean');
       setBoardDefaultViewPickerValue(board.defaultView, board.defaultSort);
+      setBoardCardCommentsPickerValue(board.cardComments);
       initBoardCoverSection(board);
       document.getElementById('editBoardModal').style.display = 'flex';
 
@@ -11312,6 +11428,11 @@
         board.defaultView = normalizeClientDefaultView(result.board.defaultView);
         board.defaultSort = normalizeClientDefaultSort(result.board.defaultSort);
         if (viewPickerUntouched) setBoardDefaultViewPickerValue(board.defaultView, board.defaultSort);
+      }
+      if (result.board.cardComments) {
+        const ccUntouched = editBoardCardComments === normalizeClientCardComments(board.cardComments);
+        board.cardComments = normalizeClientCardComments(result.board.cardComments);
+        if (ccUntouched) setBoardCardCommentsPickerValue(board.cardComments);
       }
       if (result.board.pendingCount !== undefined) board.pendingCount = result.board.pendingCount;
       setBoardPolicyForm(boardId, board.policy);
@@ -11379,7 +11500,9 @@
       const nextDefaultSort = normalizeClientDefaultSort(editBoardDefaultSort);
       const defaultViewChanged = nextDefaultView !== oldDefaults.view;
       const defaultSortChanged = nextDefaultSort !== oldDefaults.sort;
-      const viewDefaultsChanged = defaultViewChanged || defaultSortChanged;
+      const nextCardComments = normalizeClientCardComments(editBoardCardComments);
+      const cardCommentsChanged = nextCardComments !== normalizeClientCardComments(board.cardComments);
+      const viewDefaultsChanged = defaultViewChanged || defaultSortChanged || cardCommentsChanged;
       const settingsChanged = (
         newName !== String(oldName || '').replace(/^'/, '')
         || Boolean(newPassword)
@@ -11454,6 +11577,7 @@
           }
           if (defaultViewChanged) policyPayload.defaultView = nextDefaultView;
           if (defaultSortChanged) policyPayload.defaultSort = nextDefaultSort;
+          if (cardCommentsChanged) policyPayload.cardComments = nextCardComments;
           const polRes = await sendGASRequest(policyPayload);
           if (!polRes || !polRes.success) {
             const msg = settingsSaved
@@ -11478,6 +11602,7 @@
           if (polRes.theme && policyChanged) board.theme = normalizeClientBoardTheme(polRes.theme);
           board.defaultView = normalizeClientDefaultView(polRes.defaultView || nextDefaultView);
           board.defaultSort = normalizeClientDefaultSort(polRes.defaultSort || nextDefaultSort);
+          board.cardComments = normalizeClientCardComments(polRes.cardComments || nextCardComments);
         }
 
         previewBoardTheme = null;

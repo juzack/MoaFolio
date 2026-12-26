@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.10.2";
+const APP_VERSION = "1.11.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -63,9 +63,10 @@ const ALLOWED_BOARD_THEMES = ["clean", "classic", "midnight", "pop"];
 const BOARD_COVER_COLUMNS = ["Board_Cover", "Board_Cover_File_IDs"];
 const BOARD_JOIN_COLUMNS = ["Join_Key_Required", "Join_Key"];
 // [v1.9.0 UX-10] 프로젝트별 처음 보이는 방식·정렬. 기존 사본에는 칸이 없으므로 처음 저장할 때 끝에 만든다(빈 칸 = 칸반·등록순).
-const BOARD_VIEW_COLUMNS = ["Default_View", "Default_Sort"];
+const BOARD_VIEW_COLUMNS = ["Default_View", "Default_Sort", "Default_Card_Comments"];
 const ALLOWED_DEFAULT_VIEWS = ["kanban", "masonry", "timeline"];
 const ALLOWED_DEFAULT_SORTS = ["asc", "desc"];
+const ALLOWED_DEFAULT_CARD_COMMENTS = ["show", "hide"];
 const JOIN_GEN_CACHE_PREFIX = "AUTH_JOIN_GEN_";
 const JOIN_GEN_EPOCH_PREFIX = "AUTH_EPOCH_JOIN_GEN_";
 const JOIN_KEY_MIN_LEN = 22;
@@ -905,6 +906,12 @@ function validateBoardThemeInput_(raw) {
 function normalizeBoardDefaultView_(raw) {
     const value = normalizeSheetText_(raw).toLowerCase();
     return ALLOWED_DEFAULT_VIEWS.indexOf(value) !== -1 ? value : "kanban";
+}
+
+// [v1.10.3] 프로젝트별 카드 댓글 처음 상태(show=펼침, hide=접힘). 빈 칸은 펼침.
+function normalizeBoardDefaultCardComments_(raw) {
+    const value = normalizeSheetText_(raw).toLowerCase();
+    return ALLOWED_DEFAULT_CARD_COMMENTS.indexOf(value) !== -1 ? value : "show";
 }
 
 function normalizeBoardDefaultSort_(raw) {
@@ -2429,6 +2436,7 @@ function maskBoard_(boardRow) {
     masked.theme = normalizeBoardTheme_(src.Board_Theme);
     masked.defaultView = normalizeBoardDefaultView_(src.Default_View);
     masked.defaultSort = normalizeBoardDefaultSort_(src.Default_Sort);
+    masked.cardComments = normalizeBoardDefaultCardComments_(src.Default_Card_Comments);
     masked.requireJoinKey = normalizeSheetText_(src.Join_Key_Required).toUpperCase() === "TRUE";
     return masked;
 }
@@ -2556,7 +2564,12 @@ function buildBoardResponse_(raw, session) {
         const c = rawComments[i];
         const cPostId = String(c.Post_ID || "").trim();
         if (!cPostId || !visiblePostIdSet[cPostId]) continue;
-        visibleComments.push(maskOwnedItem_(c, viewerUserId));
+        const maskedComment = maskOwnedItem_(c, viewerUserId);
+        const cid = String(c.Comment_ID || "").trim();
+        const commentLikers = (cid && Array.isArray(reactionsByPost[cid])) ? reactionsByPost[cid] : [];
+        maskedComment.likeCount = commentLikers.length;
+        maskedComment.likedByMe = Boolean(viewerUserId && commentLikers.indexOf(viewerUserId) !== -1);
+        visibleComments.push(maskedComment);
     }
 
     return {
@@ -2768,6 +2781,14 @@ function splitBoardContentBySheets_(allTopics, allPosts, allComments, allReactio
         }
     }
 
+    // [v1.11.0] 댓글 하트도 reactionsByPost에 댓글 ID로 담는다(댓글 ID는 c_로 시작해 글 ID와 겹치지 않음).
+    const commentBoard = {};
+    const markCommentBoard = function (c, bid) {
+        const cid = String(c.Comment_ID || "").trim();
+        if (!cid) return;
+        if (!commentBoard[cid]) commentBoard[cid] = {};
+        commentBoard[cid][bid] = true;
+    };
     for (let i = 0; i < allComments.length; i++) {
         const c = allComments[i];
         if (!isRowActive_(c.Status)) continue;
@@ -2775,21 +2796,22 @@ function splitBoardContentBySheets_(allTopics, allPosts, allComments, allReactio
         if (cPostId) {
             const owners = postBoard[cPostId];
             if (!owners) continue;
-            Object.keys(owners).forEach(function (bid) { ensure(bid).comments.push(c); });
+            Object.keys(owners).forEach(function (bid) { ensure(bid).comments.push(c); markCommentBoard(c, bid); });
             continue;
         }
         const cBoardId = String(c.Board_ID || "").trim();
-        if (cBoardId) ensure(cBoardId).comments.push(c);
+        if (cBoardId) { ensure(cBoardId).comments.push(c); markCommentBoard(c, cBoardId); }
     }
 
     // 원본 캐시에는 글별 좋아요 누른 사용자 ID 목록만 보관하고, 응답 단계(buildBoardResponse_)에서 likeCount/likedByMe로 축약한다.
     for (let i = 0; i < allReactions.length; i++) {
         const r = allReactions[i];
         const pid = String(r.Post_ID || "").trim();
-        if (!pid || !postBoard[pid]) continue;
+        const owners = pid ? (postBoard[pid] || commentBoard[pid]) : null;
+        if (!owners) continue;
         const uid = normalizeAuthorIdForCompare_(r.User_ID);
         if (!uid) continue;
-        Object.keys(postBoard[pid]).forEach(function (bid) {
+        Object.keys(owners).forEach(function (bid) {
             const byPost = ensure(bid).reactionsByPost;
             if (!byPost[pid]) byPost[pid] = [];
             if (byPost[pid].indexOf(uid) === -1) byPost[pid].push(uid);
@@ -4738,6 +4760,7 @@ const ACTION_HANDLERS_ = {
     // [2026-11-27] M4 반응·고정·카드색·승인·주제숨김·보드정책
     updateBoardPolicy: handleUpdateBoardPolicy_,
     toggleReaction: handleToggleReaction_,
+    toggleCommentReaction: handleToggleCommentReaction_,
     pinPost: handlePinPost_,
     setPostColor: handleSetPostColor_,
     approvePost: handleApprovePost_,
@@ -8756,6 +8779,8 @@ function purgeTrashOpsInternal_(opIds) {
             const opIdx = headers.indexOf("Delete_Op_ID");
             const bIdx = headers.indexOf("Board_ID");
             const pIdIdx = cfg.isPost ? headers.indexOf("Post_ID") : -1;
+            // [v1.11.0] 댓글 하트는 Reactions의 Post_ID 칸에 댓글 ID로 저장되므로 영구 삭제한 댓글 ID도 함께 모은다.
+            const cIdIdx = cfg.name === "Comments" ? headers.indexOf("Comment_ID") : -1;
             const fIdx = cfg.isPost ? headers.indexOf("File_ID") : -1;
             const repIdx = cfg.isPost ? headers.indexOf("Replaced_File_IDs") : -1;
             const coverUploadsIdx = cfg.isBoard ? headers.indexOf("Board_Cover_File_IDs") : -1;
@@ -8777,6 +8802,10 @@ function purgeTrashOpsInternal_(opIds) {
                 if (pIdIdx !== -1) {
                     const pid = String(values[i][pIdIdx]).trim();
                     if (pid) purgedPostIds.push(pid);
+                }
+                if (cIdIdx !== -1) {
+                    const cid = String(values[i][cIdIdx]).trim();
+                    if (cid) purgedPostIds.push(cid);
                 }
                 if (fIdx !== -1) {
                     const fid = normalizeSheetText_(values[i][fIdx]);
@@ -8809,7 +8838,7 @@ function purgeTrashOpsInternal_(opIds) {
             }
         }
 
-        // 영구 삭제된 글/보드의 Reactions 행 정리
+        // 영구 삭제된 글·댓글·보드의 Reactions 행 정리(글 좋아요와 댓글 하트)
         if (purgedPostIds.length > 0 || purgedBoardIds.length > 0) {
             const rSheet = getSheet_("Reactions");
             if (rSheet && rSheet.getLastRow() > 1) {
@@ -9699,12 +9728,21 @@ function handleUpdateBoardPolicy_(data) {
         }
         validatedDefaultSort = sortCheck.value;
     }
-    const wantsViewColumns = validatedDefaultView !== null || validatedDefaultSort !== null;
+    let validatedCardComments = null;
+    if (data && data.cardComments !== undefined) {
+        const ccCheck = validateBoardDefaultInput_(data.cardComments, ALLOWED_DEFAULT_CARD_COMMENTS, "카드 댓글");
+        if (!ccCheck.ok) {
+            return JSONResponse_({ success: false, code: ccCheck.code, message: ccCheck.message });
+        }
+        validatedCardComments = ccCheck.value;
+    }
+    const wantsViewColumns = validatedDefaultView !== null || validatedDefaultSort !== null || validatedCardComments !== null;
 
     let finalPolicy = null;
     let finalTheme = "clean";
     let finalDefaultView = "kanban";
     let finalDefaultSort = "asc";
+    let finalCardComments = "show";
     let finalCover = null;
     let updatedRowObj = null;
     const lockRes = withScriptLock_(function () {
@@ -9762,6 +9800,7 @@ function handleUpdateBoardPolicy_(data) {
                 if (validatedCover !== null) restoreCol("Board_Cover", beforeObj.Board_Cover);
                 if (validatedDefaultView !== null) restoreCol("Default_View", beforeObj.Default_View);
                 if (validatedDefaultSort !== null) restoreCol("Default_Sort", beforeObj.Default_Sort);
+                if (validatedCardComments !== null) restoreCol("Default_Card_Comments", beforeObj.Default_Card_Comments);
                 SpreadsheetApp.flush();
             } catch (restoreErr) {
                 restoreOk = false;
@@ -9820,6 +9859,10 @@ function handleUpdateBoardPolicy_(data) {
                 const sortIdx = headers.indexOf("Default_Sort");
                 if (sortIdx !== -1) sheet.getRange(rowIndex, sortIdx + 1).setValue(validatedDefaultSort);
             }
+            if (validatedCardComments !== null) {
+                const ccIdx = headers.indexOf("Default_Card_Comments");
+                if (ccIdx !== -1) sheet.getRange(rowIndex, ccIdx + 1).setValue(validatedCardComments);
+            }
             if (enableJoin && reqIdx !== -1) {
                 sheet.getRange(rowIndex, reqIdx + 1).setValue("TRUE");
             } else if (disableJoin) {
@@ -9844,6 +9887,7 @@ function handleUpdateBoardPolicy_(data) {
         finalTheme = normalizeBoardTheme_(rowObj.Board_Theme);
         finalDefaultView = normalizeBoardDefaultView_(rowObj.Default_View);
         finalDefaultSort = normalizeBoardDefaultSort_(rowObj.Default_Sort);
+        finalCardComments = normalizeBoardDefaultCardComments_(rowObj.Default_Card_Comments);
         updatedRowObj = rowObj;
         runBestEffortCacheSteps_("updateBoardPolicy 커밋 후 캐시·버전 무효화", [
             function () { invalidateBoardsMetaCache_(); },
@@ -9871,6 +9915,7 @@ function handleUpdateBoardPolicy_(data) {
         theme: finalTheme,
         defaultView: finalDefaultView,
         defaultSort: finalDefaultSort,
+        cardComments: finalCardComments,
         coverSetting: finalCover ? finalCover.setting : "auto",
         coverSource: finalCover ? finalCover.source : "auto",
         coverFileId: finalCover ? finalCover.fileId : null,
@@ -10050,22 +10095,30 @@ function handleToggleReaction_(data) {
         return JSONResponse_({ success: false, code: "FORBIDDEN", message: "사용자 세션을 확인할 수 없습니다." });
     }
 
+    const after = appendReactionAndCount_(targetBoardId, targetPostId, actorId, data && data.liked);
+    return JSONResponse_({ success: true, liked: after.liked, likeCount: after.likeCount });
+}
+
+/**
+ * [v1.10.1] 좋아요 기록 한 줄을 잠금 없이 덧붙이고 그 대상(글 또는 댓글)의 상태를 돌려준다.
+ * [v1.11.0] 댓글 하트도 같이 쓴다. 대상 ID는 Post_ID 칸에 넣는다(댓글 ID는 c_로 시작해 글 ID와 겹치지 않음).
+ * 새 앱은 원하는 상태(liked: true/false)를 보낸다. 같은 요청이 두 번 와도 결과가 같다. 값이 없으면 지금 상태를 뒤집는다.
+ */
+function appendReactionAndCount_(boardId, targetId, actorId, likedInput) {
     const rSheet = ensureReactionsSheet_();
-    // 새 앱은 원하는 상태(liked: true/false)를 보낸다. 같은 요청이 두 번 와도 결과가 같다.
-    // 옛 앱(값 없음)은 지금 상태를 읽어 뒤집는다.
     let wantLiked;
-    if (data && typeof data.liked === "boolean") {
-        wantLiked = data.liked;
+    if (typeof likedInput === "boolean") {
+        wantLiked = likedInput;
     } else {
-        const before = readReactionStateForPost_(rSheet, targetPostId, actorId);
+        const before = readReactionStateForPost_(rSheet, targetId, actorId);
         wantLiked = !before.liked;
     }
 
     const rHeaders = readReactionHeaders_(rSheet);
     const rowDataObj = {
         "Reaction_ID": "react_" + Utilities.getUuid(),
-        "Board_ID": targetBoardId,
-        "Post_ID": targetPostId,
+        "Board_ID": boardId,
+        "Post_ID": targetId,
         "User_ID": actorId,
         "Type": wantLiked ? REACTION_ON_TYPE : REACTION_OFF_TYPE,
         "Created_At": new Date().toISOString()
@@ -10075,16 +10128,61 @@ function handleToggleReaction_(data) {
 
     // 덧붙인 뒤에 다시 읽어 개수를 센다(그 사이 다른 학생의 기록도 반영). 캐시 세대는 덧붙인 뒤에 바꾸므로
     // 그 전에 시트를 읽던 getBoardData는 세대가 달라져 옛 내용을 캐시에 넣지 않는다.
-    const after = readReactionStateForPost_(rSheet, targetPostId, actorId);
+    const after = readReactionStateForPost_(rSheet, targetId, actorId);
     try {
-        invalidateContentWriteCaches_(targetBoardId);
+        invalidateContentWriteCaches_(boardId);
     } catch (err) {
         console.error("좋아요 캐시 무효화 실패 (응답 성공 유지): ", err);
     }
     if (after.staleRows >= REACTION_COMPACT_THRESHOLD) {
         try { compactReactionsIfIdle_(); } catch (err) { console.error("좋아요 기록 정리 실패: ", err); }
     }
+    return after;
+}
 
+/**
+ * [v1.11.0] 댓글 하트(toggleCommentReaction). 글 좋아요와 같은 규칙: 1인 1하트, 누른 사람은 보이지 않음,
+ * 프로젝트의 '좋아요 허용'·마감·권한을 따르고, 승인 대기 글의 댓글에는 누를 수 없다.
+ */
+function handleToggleCommentReaction_(data) {
+    const writeAuth = resolveWriteSession_(data && data.session);
+    if (!writeAuth.ok) {
+        return JSONResponse_(writeAuth.error);
+    }
+    const targetCommentId = String((data && data.commentId) || "").trim();
+    const commentMeta = findActiveCommentMetaById_(targetCommentId);
+    if (!commentMeta || !commentMeta.postMeta) {
+        return JSONResponse_({ success: false, code: "NOT_FOUND", message: "댓글을 찾을 수 없습니다." });
+    }
+    const targetBoardId = commentMeta.Board_ID;
+    const accessCheck = checkBoardAccessForWrite_(writeAuth, targetBoardId);
+    if (!accessCheck.ok) {
+        return JSONResponse_(accessCheck.error);
+    }
+    const visCheck = checkPostVisibilityForViewer_(commentMeta.postMeta, writeAuth);
+    if (!visCheck.ok) {
+        return JSONResponse_({ success: false, code: "NOT_FOUND", message: "댓글을 찾을 수 없습니다." });
+    }
+    const reqBoardId = String((data && data.boardId) || "").trim();
+    if (reqBoardId && reqBoardId !== targetBoardId) {
+        return JSONResponse_({ success: false, code: "FORBIDDEN", message: "요청한 프로젝트와 댓글의 프로젝트가 일치하지 않습니다." });
+    }
+    const liveBoardEntry = findActiveRowObject_(getSheet_("Boards"), "Board_ID", targetBoardId);
+    if (!liveBoardEntry) {
+        return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
+    }
+    const policyCheck = checkWritePolicy_(writeAuth.session, targetBoardId, "react", liveBoardEntry.obj, { insideLock: true });
+    if (!policyCheck.ok) {
+        return JSONResponse_(policyCheck.error);
+    }
+    if (!writeAuth.isAdmin && visCheck.isPending) {
+        return JSONResponse_({ success: false, code: "FORBIDDEN", message: "승인 대기 중인 글의 댓글에는 하트를 누를 수 없습니다." });
+    }
+    const actorId = resolveAuthorFromSession_(writeAuth).authorId;
+    if (!actorId) {
+        return JSONResponse_({ success: false, code: "FORBIDDEN", message: "사용자 세션을 확인할 수 없습니다." });
+    }
+    const after = appendReactionAndCount_(targetBoardId, targetCommentId, actorId, data && data.liked);
     return JSONResponse_({ success: true, liked: after.liked, likeCount: after.likeCount });
 }
 
@@ -11813,6 +11911,7 @@ function handleCloneBoard_(data) {
                 // [v1.9.0 UX-10] 처음 보기 설정도 복사한다. 원본 시트에 칸이 없으면(기존 사본) 칸을 새로 만들지 않고 비워 둔다(= 칸반·등록순).
                 const srcDefaultView = normalizeSheetText_(srcBoard.Default_View) ? normalizeBoardDefaultView_(srcBoard.Default_View) : "";
                 const srcDefaultSort = normalizeSheetText_(srcBoard.Default_Sort) ? normalizeBoardDefaultSort_(srcBoard.Default_Sort) : "";
+                const srcCardComments = normalizeSheetText_(srcBoard.Default_Card_Comments) ? normalizeBoardDefaultCardComments_(srcBoard.Default_Card_Comments) : "";
 
                 const newBoardObj = {
                     "Board_ID": newBoardId,
@@ -11833,6 +11932,7 @@ function handleCloneBoard_(data) {
                     "Board_Theme": srcTheme,
                     "Default_View": srcDefaultView,
                     "Default_Sort": srcDefaultSort,
+                    "Default_Card_Comments": srcCardComments,
                     "Join_Key_Required": srcPolicy.requireJoinKey ? "TRUE" : "FALSE",
                     "Join_Key": srcPolicy.requireJoinKey ? ("'" + generateJoinKey_()) : ""
                 };
