@@ -436,6 +436,11 @@ function renderIndex() {
   html = html.replace(/"https:\\\/\\\/drive\.google\.com\/thumbnail\?id=" \+ (\w+) \+ "&sz=w(\d+)"/g, (_, v, w) => { counts.thumb++; return `__moaThumb(${v}, ${w})`; });
   html = html.replace(/"https:\\\/\\\/drive\.google\.com\/file\/d\/" \+ (\w+) \+ "\/preview"/g, (_, v) => { counts.preview++; return `__moaPreview(${v})`; });
 
+  // [v1.12.1] 카드 미리보기 주소 검사: 체험판은 Drive 대신 빈 주소·업로드 blob 을 쓰므로 그것도 받는다.
+  const cardPreviewPattern = "const CARD_PREVIEW_URL_PATTERN = /^https:\\/\\/drive\\.google\\.com\\/file\\/d\\/[^/]+\\/preview$/;";
+  if (!html.includes(cardPreviewPattern)) throw new Error("카드 미리보기 주소 검사를 찾지 못했습니다.");
+  html = html.replace(cardPreviewPattern, "const CARD_PREVIEW_URL_PATTERN = /^(about:blank|blob:\\S+)$/;");
+
   html = html.replace(/<head([^>]*)>/i, (m) => m + '\n  <link rel="icon" href="data:,">\n  <script src="trial-runtime.js"></script>');
   html = html.replace(/<title>[^<]*<\/title>/i, "<title>MoaFolio 체험판</title>");
   html = html.replace(/<body([^>]*)>/i, (m) => m + TRIAL_BAR);

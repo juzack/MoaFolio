@@ -7007,6 +7007,7 @@
       const board = allBoards.find(item => item.Board_ID === boardId);
       if (board && board.isPending) return false;
       boardVisitSeq++;
+      openedCardPreviews.clear();
       currentBoardId = boardId;
       syncBoardIdInUrl(boardId);
       allPosts = [];
@@ -7048,6 +7049,7 @@
      */
     function goToLobby() {
       boardVisitSeq++;
+      openedCardPreviews.clear();
       closeOpenPostCardMenus();
       closeOpenTopicMenus();
       setBoardSortMenuOpen(false);
@@ -7145,6 +7147,9 @@
     const timelineExpandedDates = new Set();
     /* [v1.12.0] 칸반으로 갔다가 담벼락·타임라인으로 돌아오면 고르던 주제를 되살린다. */
     let lastWallTopicFilter = 'All';
+    /* [v1.12.1] 카드에서 연 PDF·소리 미리보기(글 ID|파일 ID). 보드를 다시 그려도 연 채로 그린다. 보드를 옮기거나 보기 방식을 바꾸면 비운다. */
+    const openedCardPreviews = new Set();
+    const CARD_PREVIEW_URL_PATTERN = /^https:\/\/drive\.google\.com\/file\/d\/[^/]+\/preview$/;
     let wallReorderHintShown = false;
     let boundTimelineTrackEl = null;
 
@@ -7188,7 +7193,8 @@
       const holder = control && control.closest('.card-media-deferred');
       if (!holder) return;
       const url = String(holder.dataset.previewUrl || '');
-      if (!/^https:\/\/drive\.google\.com\/file\/d\/[^/]+\/preview$/.test(url)) return;
+      if (!CARD_PREVIEW_URL_PATTERN.test(url)) return;
+      if (holder.dataset.previewKey) openedCardPreviews.add(holder.dataset.previewKey);
       const frame = document.createElement('iframe');
       frame.src = url;
       frame.title = holder.dataset.previewTitle || '첨부 미리보기';
@@ -7286,6 +7292,7 @@
       if (viewType === 'timeline') timelineResetScroll = true;
       const fromWall = currentView === 'masonry' || currentView === 'timeline';
       if (fromWall) lastWallTopicFilter = currentTopicFilter;
+      openedCardPreviews.clear();
       currentView = viewType;
       /* [v1.12.0] 담벼락·타임라인끼리 바꿀 때는 고른 주제를 유지. 칸반은 주제 거르기를 쓰지 않으므로 전체로(끌기 유지). */
       currentTopicFilter = viewType === 'kanban' ? 'All' : (fromWall ? currentTopicFilter : lastWallTopicFilter);
@@ -8722,7 +8729,11 @@
             /* [v1.12.0] 카드마다 미리보기 창을 바로 열지 않고 [미리보기]를 누를 때 연다(담벼락에서 PDF·소리가 많을 때 가볍게). */
             const isAudio = mime.startsWith('audio/');
             const kindLabel = isAudio ? '소리 파일' : 'PDF 문서';
-            mediaHtml = `<div class="card-media card-media-deferred" data-preview-url="${escapeHtml(previewUrl)}" data-preview-title="${escapeHtml(String(post.Name || '게시글'))} 첨부 미리보기">
+            const previewKey = String(post.Post_ID || '') + '|' + String(fileId);
+            const previewTitle = String(post.Name || '게시글') + ' 첨부 미리보기';
+            if (openedCardPreviews.has(previewKey) && CARD_PREVIEW_URL_PATTERN.test(previewUrl)) {
+              mediaHtml = `<div class="card-media" data-preview-key="${escapeHtml(previewKey)}"><iframe class="card-media-frame" src="${escapeHtml(previewUrl)}" title="${escapeHtml(previewTitle)}" allowfullscreen></iframe></div>`;
+            } else mediaHtml = `<div class="card-media card-media-deferred" data-preview-key="${escapeHtml(previewKey)}" data-preview-url="${escapeHtml(previewUrl)}" data-preview-title="${escapeHtml(previewTitle)}">
                 <span class="card-media-deferred-icon" aria-hidden="true">${renderIcon(isAudio ? 'music' : 'file-text', { size: 26 })}</span>
                 <span class="card-media-deferred-label">${kindLabel}</span>
                 <button type="button" class="card-media-preview-btn" data-action="open-card-preview">${renderIcon(isAudio ? 'play' : 'eye', { size: 16 })}<span>${isAudio ? '들어 보기' : '미리보기'}</span></button>
