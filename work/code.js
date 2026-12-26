@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.13.2";
+const APP_VERSION = "1.14.1";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -2968,6 +2968,19 @@ function findActivePostMetaByIdFast_(postId) {
     return null;
 }
 
+/**
+ * [v1.14.0] 행 번호 힌트로 글 메타를 읽는다(머리글 1번 + 그 행 1번). 그 행이 그 글(활성)이 아니면 null → 호출한 쪽이 원래 방식으로 다시 찾는다.
+ */
+function readActivePostMetaAtRow_(sheet, rowIndex, postId) {
+    const targetId = String(postId || "").trim();
+    const r = Number(rowIndex);
+    if (!sheet || typeof sheet.getRange !== "function" || !targetId || !(r >= 2)) return null;
+    const headers = readHeaderRow_(sheet);
+    if (!headers.length) return null;
+    const row = sheet.getRange(r, 1, 1, headers.length).getValues()[0] || [];
+    return buildActivePostMeta_(headers, row, r, targetId);
+}
+
 function buildActivePostMeta_(headers, row, rowIndex, targetId) {
     const idIdx = headers.indexOf("Post_ID");
     const boardIdx = headers.indexOf("Board_ID");
@@ -3806,8 +3819,126 @@ function handleResetStudentPassword_(data) {
 /**
  * 지정된 시트 객체를 빠르게 조회합니다.
  */
+/**
+ * [v1.14.1] 쓰기 잠금 안의 시트 왕복을 줄이려고 Sheets 고급 서비스(Sheets API)로 읽기를 한 번에 묶고 한 줄 붙이기도 한 번에 한다.
+ * - 서비스가 꺼져 있으면(편집기 "서비스"에서 지우면) 원래 방식(SpreadsheetApp)으로만 동작한다. 되돌리는 스위치 역할.
+ * - 읽기가 실패하면 원래 방식으로 읽고, 쓰기가 분당 한도(429)에 걸리면(아무것도 안 쓴 상태) 원래 방식으로 쓴다.
+ * - 그 밖의 쓰기 오류는 던진다(썼는지 모르는 상태에서 다시 쓰면 중복될 수 있음).
+ * - 머리글은 캐시하지 않고 매번 새로 읽는다.
+ */
+// [v1.14.1] 글·댓글 저장에 Sheets API를 쓸지 정하는 스위치. false로 바꾸면 다른 기능은 그대로 두고 원래 방식(SpreadsheetApp)으로만 저장한다.
+// (appsscript.json의 Sheets 서비스 줄은 남아 있어도 해가 없다. 완전히 빼려면 그 줄도 지운다.)
+const USE_SHEETS_API_FOR_WRITES = true;
+const SHEETS_API_OFF_CACHE_KEY_ = "SHEETS_API_OFF";
+const SHEETS_API_OFF_TTL_SEC_ = 600;
+
+function sheetsApiAvailable_() {
+    if (!USE_SHEETS_API_FOR_WRITES) return false;
+    if (!(typeof Sheets !== "undefined" && Sheets && Sheets.Spreadsheets && Sheets.Spreadsheets.Values)) return false;
+    // [v1.14.1] 이 사본에서 API가 안 켜져 있는 등으로 실패했으면 10분 동안은 바로 원래 방식으로 간다(실패 시도 시간 아끼기).
+    try {
+        if (CacheService.getScriptCache().get(SHEETS_API_OFF_CACHE_KEY_)) {
+            perfNote_("apiOff", 1);
+            return false;
+        }
+    } catch (e) {}
+    return true;
+}
+
+// 분당 한도 초과는 잠깐이라 기억하지 않는다. 그 밖의 실패만 10분 기억한다.
+function rememberSheetsApiOff_(err) {
+    if (isSheetsQuotaError_(err)) return;
+    try { CacheService.getScriptCache().put(SHEETS_API_OFF_CACHE_KEY_, "1", SHEETS_API_OFF_TTL_SEC_); } catch (e) {}
+}
+
+function isSheetsQuotaError_(err) {
+    const m = String(err && err.message || err || "");
+    return /429|quota|rate limit|RESOURCE_EXHAUSTED|Too many requests/i.test(m);
+}
+
+function sheetsApiBatchGet_(ssId, ranges) {
+    try {
+        const res = Sheets.Spreadsheets.Values.batchGet(ssId, {
+            ranges: ranges,
+            valueRenderOption: "UNFORMATTED_VALUE",
+            dateTimeRenderOption: "FORMATTED_STRING"
+        });
+        perfNote_("apiRead", 1);
+        return (res.valueRanges || []).map(vr => vr.values || []);
+    } catch (err) {
+        perfNote_(isSheetsQuotaError_(err) ? "apiReadQuota" : "apiReadError", 1);
+        rememberSheetsApiOff_(err);
+        console.error("Sheets API 읽기 실패(원래 방식으로): ", err);
+        return null;
+    }
+}
+
+function rowsToActiveRowObject_(values, idColumnName, targetIdValue) {
+    if (!values || values.length <= 1) return null;
+    const headers = values[0] || [];
+    const idIndex = headers.indexOf(idColumnName);
+    if (idIndex === -1) return null;
+    const statusIdx = headers.indexOf("Status");
+    const targetStr = String(targetIdValue || "").trim();
+    for (let i = 1; i < values.length; i++) {
+        const row = values[i] || [];
+        if (statusIdx !== -1 && isRowDeleted_(row[statusIdx] === undefined ? "" : row[statusIdx])) continue;
+        if (String(row[idIndex] === undefined ? "" : row[idIndex]).trim() === targetStr) {
+            const obj = {};
+            for (let c = 0; c < headers.length; c++) obj[headers[c]] = row[c] === undefined ? "" : row[c];
+            return { rowIndex: i + 1, obj: obj };
+        }
+    }
+    return null;
+}
+
+function trimHeaderRow_(row) {
+    const r = (row || []).slice();
+    while (r.length && (r[r.length - 1] === "" || r[r.length - 1] === null || r[r.length - 1] === undefined)) r.pop();
+    return r;
+}
+
+/** A열 값 목록(Sheets API 결과)으로 마지막 내용 행 번호를 구한다(끝의 빈 행은 API가 이미 빼고 준다). */
+function lastRowFromColumnValues_(colValues) {
+    return Math.max(1, (colValues || []).length);
+}
+
+/**
+ * [v1.14.1] 한 줄 붙이기. 붙일 자리는 마지막 내용 행 바로 아래로 직접 정한다(중간 빈 행 앞에 끼어들지 않게).
+ * 성공 true, 분당 한도 초과(아무것도 안 씀)면 false, 그 밖의 오류는 던진다(중복 저장 방지).
+ */
+function sheetsApiAppendRow_(ssId, sheetName, row, lastRow) {
+    const anchor = Math.max(1, Number(lastRow) || 1);
+    try {
+        Sheets.Spreadsheets.Values.append({ values: [row] }, ssId, sheetName + "!A" + anchor + ":A" + anchor, {
+            valueInputOption: "USER_ENTERED",
+            insertDataOption: "INSERT_ROWS"
+        });
+        perfNote_("apiWrite", 1);
+        return true;
+    } catch (err) {
+        if (isSheetsQuotaError_(err)) {
+            perfNote_("apiWriteQuota", 1);
+            return false;
+        }
+        rememberSheetsApiOff_(err);
+        throw err;
+    }
+}
+
 function getSheet_(name) {
     return getSpreadsheet_().getSheetByName(name);
+}
+
+/**
+ * [v1.14.0] 머리글(1행)을 한 번의 시트 호출로 읽는다(마지막 열 찾기 호출을 줄임). 끝의 빈 칸만 잘라 낸다(중간 빈 칸은 그대로).
+ * 머리글은 캐시하지 않는다: 교사가 시트에서 열을 옮겨도 다음 쓰기부터 바로 맞는 열에 들어가야 한다.
+ */
+function readHeaderRow_(sheet) {
+    const row = sheet.getRange("1:1").getValues()[0] || [];
+    let end = row.length;
+    while (end > 0 && (row[end - 1] === "" || row[end - 1] === null || row[end - 1] === undefined)) end--;
+    return row.slice(0, end);
 }
 
 /**
@@ -5176,6 +5307,12 @@ function handleAddPost_(data) {
         }
     }
 
+    // [v1.14.0] 시트 열기(첫 호출 비용)는 줄에 서기 전에 해 둔다. 값은 잠금 안에서 새로 읽는다.
+    const prewarmedBoards = getSheet_("Boards");
+    const prewarmedPosts = getSheet_("Posts");
+    const apiSsId = sheetsApiAvailable_() ? getSpreadsheet_().getId() : "";
+    perfLap_("openSheets");
+
     // 잠금 안에서 보드·주제 활성 재확인 -> Sort_Order 계산 -> 행 추가 (실패 시 업로드 파일 휴지통 이동)
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
@@ -5190,8 +5327,11 @@ function handleAddPost_(data) {
     let committed = false;
     let dedupeResponse = null;
     try {
-        const bSheet = getSheet_("Boards");
-        const liveBoardEntry = findActiveRowObject_(bSheet, "Board_ID", verifiedBoardId);
+        const bSheet = prewarmedBoards || getSheet_("Boards");
+        const apiVals = apiSsId ? sheetsApiBatchGet_(apiSsId, ["Boards", "Posts!1:1", "Posts!A:A"]) : null;
+        const liveBoardEntry = apiVals ? rowsToActiveRowObject_(apiVals[0], "Board_ID", verifiedBoardId) : findActiveRowObject_(bSheet, "Board_ID", verifiedBoardId);
+        const apiPostsHdr = apiVals ? trimHeaderRow_((apiVals[1] || [])[0]) : null;
+        const apiPostsLastRow = apiVals ? lastRowFromColumnValues_(apiVals[2]) : 0;
         if (!liveBoardEntry) {
             trashDriveFileSafe_(fileId);
             lockErrorResponse = JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
@@ -5218,7 +5358,7 @@ function handleAddPost_(data) {
                 const requireApprovalNow = extractBoardPolicy_(liveBoardObj).requireApproval;
                 finalApproval = (!writeAuth.isAdmin && requireApprovalNow) ? "Pending" : "Approved";
 
-                const sheet = getSheet_("Posts");
+                const sheet = prewarmedPosts || getSheet_("Posts");
                 // [v1.10.0] 잠금 안에서 Posts 전체를 읽지 않는다(주제는 메타 캐시, 순서는 시각으로).
                 const topicOk = isAllowedTopicForBoardFast_(verifiedBoardId, cleanTopic, writeAuth.isAdmin);
                 perfLap_("topicCheck");
@@ -5232,9 +5372,10 @@ function handleAddPost_(data) {
                     postId = Utilities.getUuid();
                     const timestamp = new Date().toISOString();
                     // [v1.5.4] 열 매핑 직전에 실제 머리글을 한 번 읽어(앞서 읽은 hdr는 쓰지 않음) 세 번의 열 확인에 함께 쓴다.
-                    // 교사가 시트에서 열을 옮겨도 값이 엉뚱한 열에 들어가지 않게 한다.
-                    const liveLastCol = sheet.getLastColumn();
-                    const liveHdr = liveLastCol > 0 ? sheet.getRange(1, 1, 1, liveLastCol).getValues()[0] : [];
+                    // 교사가 시트에서 열을 옮겨도 값이 엉뚱한 열에 들어가지 않게 한다. [v1.14.0] 시트 호출 한 번으로.
+                    perfLap_("sortOrder");
+                    const liveHdr = (apiPostsHdr && apiPostsHdr.length) ? apiPostsHdr : readHeaderRow_(sheet);
+                    perfLap_("headers");
                     let headers = ensureSoftDeleteColumns_(sheet, liveHdr);
                     headers = ensureColumns_(sheet, POST_M4_COLUMNS, headers);
                     headers = ensureColumns_(sheet, POST_M5_COLUMNS, headers);
@@ -5270,9 +5411,17 @@ function handleAddPost_(data) {
                     };
 
                     const newRow = headers.map(h => rowDataObj[h] !== undefined ? rowDataObj[h] : "");
-                    sheet.appendRow(newRow);
-                    SpreadsheetApp.flush();
+                    // [v1.14.1] 열을 새로 만들었으면(머리글이 바뀜) 원래 방식으로 쓴다.
+                    const headersUnchanged = apiPostsHdr && headers.length === liveHdr.length;
+                    if (apiSsId && headersUnchanged && sheetsApiAppendRow_(apiSsId, "Posts", newRow, apiPostsLastRow)) {
+                        perfLap_("appendRow");
+                    } else {
+                        sheet.appendRow(newRow);
+                        perfLap_("appendRow");
+                        SpreadsheetApp.flush();
+                    }
                     committed = true;
+                    perfLap_("flush");
                     if (clientRequestId) {
                         saveRequestDedupe_(verifiedBoardId, "addPost", clientRequestId, authorId, {
                             success: true,
@@ -5284,7 +5433,7 @@ function handleAddPost_(data) {
                             message: "게시글이 등록되었습니다."
                         });
                     }
-                    perfLap_("append");
+                    perfLap_("dedupeSave");
                 }
                 }
             }
@@ -5635,14 +5784,15 @@ function handleDeleteTopic_(data) {
 }
 
 function handleAddComment_(data) {
+    perfLap_("before");
     const writeAuth = resolveWriteSession_(data.session);
     if (!writeAuth.ok) {
         return JSONResponse_(writeAuth.error);
     }
 
-    // 댓글의 대상 보드는 소속 글(Post_ID)의 활성 시트 행에서 찾는다.
+    // 댓글의 대상 보드는 소속 글(Post_ID)의 활성 시트 행에서 찾는다. [v1.14.0] Posts 전체 대신 그 글의 행만(결과는 같음).
     const targetPostId = String((data && data.postId) || "").trim();
-    const postMeta = findActivePostMetaById_(targetPostId);
+    const postMeta = findActivePostMetaByIdFast_(targetPostId);
     if (!postMeta) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
     }
@@ -5695,15 +5845,39 @@ function handleAddComment_(data) {
     let dedupeResponse = null;
     let commentCommitted = false;
 
+    // [v1.14.0] 시트 열기는 줄에 서기 전에. 값은 잠금 안에서 새로 읽는다.
+    const prewarmedBoards = getSheet_("Boards");
+    const prewarmedPosts = getSheet_("Posts");
+    const prewarmedComments = getSheet_("Comments");
+    const apiSsId = sheetsApiAvailable_() ? getSpreadsheet_().getId() : "";
+    perfLap_("checks");
+
     // 잠금 안에서 부모 글과 보드가 여전히 Active 및 공개 상태인지 재확인 후 추가
     // [v1.10.2] 부모 글은 Posts 전체 대신 그 행만 읽고(TextFinder), 캐시 무효화는 잠금을 푼 뒤에 한다.
     const lockRes = withScriptLock_(function () {
-        const bSheet = getSheet_("Boards");
-        const liveBoardEntry = findActiveRowObject_(bSheet, "Board_ID", targetBoardId);
+        perfLap_("lockWait");
+        const bSheet = prewarmedBoards || getSheet_("Boards");
+        const hintRow = Number(postMeta.rowIndex) >= 2 ? Number(postMeta.rowIndex) : 0;
+        const apiVals = (apiSsId && hintRow) ? sheetsApiBatchGet_(apiSsId, ["Boards", "Posts!1:1", "Posts!" + hintRow + ":" + hintRow, "Comments!1:1", "Comments!A:A"]) : null;
+        const liveBoardEntry = apiVals ? rowsToActiveRowObject_(apiVals[0], "Board_ID", targetBoardId) : findActiveRowObject_(bSheet, "Board_ID", targetBoardId);
         if (!liveBoardEntry) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
-        const latestPostMeta = findActivePostMetaByIdFast_(targetPostId);
+        perfLap_("boardRecheck");
+        let apiPostMeta = null;
+        if (apiVals) {
+            const pHdr = trimHeaderRow_((apiVals[1] || [])[0]);
+            const pRow = ((apiVals[2] || [])[0] || []).slice();
+            while (pRow.length < pHdr.length) pRow.push("");
+            apiPostMeta = pHdr.length ? buildActivePostMeta_(pHdr, pRow, hintRow, targetPostId) : null;
+        }
+        const apiCommentsHdr = apiVals ? trimHeaderRow_((apiVals[3] || [])[0]) : null;
+        const apiCommentsLastRow = apiVals ? lastRowFromColumnValues_(apiVals[4]) : 0;
+        // [v1.14.0] 잠금 밖에서 찾은 행 번호를 먼저 확인한다(머리글+그 행, 시트 호출 2번). 행이 밀렸거나 다르면 원래 방식으로 다시 찾는다.
+        const latestPostMeta = apiPostMeta
+            || (apiVals ? null : readActivePostMetaAtRow_(prewarmedPosts, postMeta.rowIndex, targetPostId))
+            || findActivePostMetaByIdFast_(targetPostId);
+        perfLap_("postRecheck");
         if (!latestPostMeta) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
         }
@@ -5728,8 +5902,11 @@ function handleAddComment_(data) {
             return null;
         }
 
-        const sheet = getSheet_("Comments");
-        const headers = ensureSoftDeleteColumns_(sheet);
+        perfLap_("policy");
+        const sheet = prewarmedComments || getSheet_("Comments");
+        const cLiveHdr = (apiCommentsHdr && apiCommentsHdr.length) ? apiCommentsHdr : readHeaderRow_(sheet);
+        const headers = ensureSoftDeleteColumns_(sheet, cLiveHdr);
+        perfLap_("headers");
         const rowDataObj = {
             "Board_ID": targetBoardId,
             "Post_ID": targetPostId,
@@ -5746,9 +5923,15 @@ function handleAddComment_(data) {
         };
 
         const newRow = headers.map(h => rowDataObj[h] !== undefined ? rowDataObj[h] : "");
-        sheet.appendRow(newRow);
-        SpreadsheetApp.flush();
+        if (apiSsId && apiCommentsHdr && headers.length === cLiveHdr.length && sheetsApiAppendRow_(apiSsId, "Comments", newRow, apiCommentsLastRow)) {
+            perfLap_("appendRow");
+        } else {
+            sheet.appendRow(newRow);
+            perfLap_("appendRow");
+            SpreadsheetApp.flush();
+        }
         commentCommitted = true;
+        perfLap_("flush");
         // 중복 기록은 잠금 안에서 남긴다(같은 요청이 줄 서 있다가 들어와도 두 번 저장되지 않게).
         if (clientRequestId) {
             saveRequestDedupe_(targetBoardId, "addComment", clientRequestId, authorInfo.authorId, {

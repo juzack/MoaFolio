@@ -240,6 +240,14 @@ class MockSheet {
   }
 
   getRange(row, col, numRows, numCols) {
+    // 'N:M' 행 전체 표기(예: "1:1")도 받는다. 실제 시트처럼 열 끝까지(여기서는 마지막 열까지).
+    if (typeof row === "string") {
+      const m = /^(\d+):(\d+)$/.exec(row.trim());
+      if (!m) throw new Error("mock getRange: 지원하지 않는 범위 " + row);
+      const r1 = Number(m[1]);
+      const r2 = Number(m[2]);
+      return new MockRange(this, r1, 1, r2 - r1 + 1, Math.max(1, this.getLastColumn()));
+    }
     return new MockRange(this, row, col, numRows || 1, numCols || 1);
   }
 
