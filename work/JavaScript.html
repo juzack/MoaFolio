@@ -1104,6 +1104,8 @@
       const out = src.classroom === true ? { brightness, fontSize, classroom: true } : { brightness, fontSize };
       // [v1.9.8] 카드 댓글 숨기기도 숨겼을 때만 저장한다(기본은 보이기).
       if (src.hideComments === true) out.hideComments = true;
+      /* [v1.16.0] 담벼락 카드 크기도 '보통'이 아닐 때만 저장한다. */
+      if (src.wallCardSize === 'large' || src.wallCardSize === 'small') out.wallCardSize = src.wallCardSize;
       return out;
     }
 
@@ -1303,6 +1305,25 @@
       document.querySelectorAll('[data-action="set-view-comments"]').forEach((btn) => {
         btn.setAttribute('aria-checked', String((btn.dataset.comments === 'hide') === (userViewPrefs.hideComments === true)));
       });
+      const wallSize = getUserWallCardSize();
+      document.querySelectorAll('[data-action="set-view-wall-size"]').forEach((btn) => {
+        btn.setAttribute('aria-checked', String(btn.dataset.wallSize === wallSize));
+      });
+      const wallSizeGroup = document.getElementById('viewPrefsWallSizeGroup');
+      if (wallSizeGroup) wallSizeGroup.hidden = !(currentBoardId && currentView === 'masonry');
+    }
+
+    /* [v1.16.0] 담벼락 카드 크기(크게·보통·작게). 카드 폭 기준으로 화면에 들어가는 만큼 열을 만든다. */
+    function getUserWallCardSize() {
+      const value = userViewPrefs && userViewPrefs.wallCardSize;
+      return value === 'large' || value === 'small' ? value : 'medium';
+    }
+
+    function setUserViewWallCardSize(value) {
+      userViewPrefs = sanitizeUserViewPrefs({ ...userViewPrefs, wallCardSize: value });
+      saveUserViewPrefs(userViewPrefs);
+      syncViewPrefsUI();
+      if (typeof renderBoard === 'function' && currentBoardId) renderBoard();
     }
 
     function setViewPrefsOpen(open, triggerEl) {
@@ -1377,9 +1398,33 @@
     let editBoardDefaultView = 'kanban';
     let editBoardDefaultSort = 'asc';
     let editBoardCardComments = 'show';
+    let editBoardMasonryLayout = '';
 
     function normalizeClientCardComments(raw) {
       return String(raw || '').trim().toLowerCase() === 'hide' ? 'hide' : 'show';
+    }
+
+    /* [v1.16.0] 프로젝트별 담벼락 배치: '' = 환경 설정의 기본값 따르기, grid = 줄맞춤, masonry = 빈틈없이. */
+    function normalizeClientMasonryLayout(raw) {
+      const value = String(raw || '').trim().toLowerCase();
+      return value === 'grid' || value === 'masonry' ? value : '';
+    }
+
+    function getAppMasonryLayoutDefault() {
+      return String((appSettings && appSettings.Masonry_Layout_Mode) || 'MASONRY').trim().toLowerCase() === 'grid' ? 'grid' : 'masonry';
+    }
+
+    function getEffectiveMasonryLayout(board) {
+      return normalizeClientMasonryLayout(board && board.masonryLayout) || getAppMasonryLayoutDefault();
+    }
+
+    function setBoardMasonryLayoutPickerValue(value) {
+      editBoardMasonryLayout = normalizeClientMasonryLayout(value);
+      document.querySelectorAll('#boardMasonryLayoutPicker [data-action="select-board-masonry-layout"]').forEach((btn) => {
+        btn.setAttribute('aria-checked', String(normalizeClientMasonryLayout(btn.dataset.masonryLayout) === editBoardMasonryLayout));
+      });
+      const defaultLabel = document.getElementById('boardMasonryLayoutDefaultLabel');
+      if (defaultLabel) defaultLabel.textContent = '기본값 따르기 (지금: ' + (getAppMasonryLayoutDefault() === 'grid' ? '줄맞춤' : '빈틈없이') + ')';
     }
 
     function syncClearBoardPasswordState() {
@@ -2384,6 +2429,12 @@
                 break;
               case 'set-view-comments':
                 setUserViewComments(control.dataset.comments);
+                break;
+              case 'set-view-wall-size':
+                setUserViewWallCardSize(control.dataset.wallSize);
+                break;
+              case 'select-board-masonry-layout':
+                setBoardMasonryLayoutPickerValue(control.dataset.masonryLayout);
                 break;
               case 'edit-comment-name':
                 startCommentNameEdit(control);
@@ -8546,6 +8597,50 @@
       window.print();
     }
 
+    /* ===== [v1.16.0] 담벼락 '빈틈없이'를 가로 순서로 =====
+       예전에는 CSS 단(column)으로 쌓아 1번 아래에 2번이 놓였다(세로 순서). 이제 격자에서 왼쪽 → 오른쪽으로 놓고,
+       카드마다 높이만큼 작은 줄(WALL_PACK_ROW_PX)을 차지하게 해 빈칸을 메운다. 사진이 늦게 떠 높이가 바뀌면 다시 잰다.
+       휴대폰(한 줄)·줄맞춤에서는 하지 않는다. */
+    const WALL_PACK_ROW_PX = 4;
+    let wallPackObserver = null;
+    let wallPackFrame = 0;
+    const wallPackObserved = new WeakSet();
+
+    function scheduleWallMasonryPack() {
+      if (wallPackFrame) return;
+      wallPackFrame = requestAnimationFrame(() => {
+        wallPackFrame = 0;
+        packWallMasonry();
+      });
+    }
+
+    function packWallMasonry() {
+      const board = document.getElementById('board');
+      if (!board) return;
+      const items = Array.from(board.children);
+      const packed = currentView === 'masonry'
+        && board.classList.contains('layout-masonry')
+        && !(window.matchMedia && window.matchMedia('(max-width: 680px)').matches);
+      if (!packed) {
+        board.classList.remove('is-packed');
+        items.forEach(el => { if (el.style && el.style.gridRowEnd) el.style.gridRowEnd = ''; });
+        return;
+      }
+      const gap = parseFloat(getComputedStyle(board).columnGap) || 0;
+      const heights = items.map(el => el.getBoundingClientRect().height);
+      items.forEach((el, index) => {
+        el.style.gridRowEnd = 'span ' + Math.max(1, Math.ceil((heights[index] + gap) / WALL_PACK_ROW_PX));
+      });
+      board.classList.add('is-packed');
+      if (typeof ResizeObserver === 'undefined') return;
+      if (!wallPackObserver) wallPackObserver = new ResizeObserver(scheduleWallMasonryPack);
+      items.forEach(el => {
+        if (wallPackObserved.has(el)) return;
+        wallPackObserved.add(el);
+        wallPackObserver.observe(el);
+      });
+    }
+
     /* ===== [v1.15.0] 학생별 보기(교사만) =====
        학생 한 명씩: 왼쪽 명단(아직 안 낸 학생·글 낸 학생·명단에 없는 이름) + 오른쪽 그 학생의 글·쓴 댓글·받은 하트.
        제출 현황표: 학생 × 주제 표. 명단은 [학생 관리]에 등록된 학생 계정(listStudents). 학생 계정은 글쓴이 구분값(authorKey, 교사 응답에만 옴)으로,
@@ -9271,9 +9366,8 @@
       
       let viewClasses = 'board ' + currentView;
       if (currentView === 'masonry') {
-        // "grid" or "masonry"
-        const layoutMode = (appSettings.Masonry_Layout_Mode || "MASONRY").toLowerCase();
-        viewClasses += ' layout-' + layoutMode;
+        /* [v1.16.0] 배치는 프로젝트 값(없으면 환경 설정 기본값), 카드 크기는 이 기기의 보기 설정. */
+        viewClasses += ' layout-' + getEffectiveMasonryLayout(getCurrentBoard()) + ' wall-size-' + getUserWallCardSize();
       } else if (currentView === 'timeline') {
         viewClasses += ' timeline-' + timelineDirection;
       }
@@ -9297,6 +9391,8 @@
         board.className = viewClasses;
         while (newBoard.firstChild) board.appendChild(newBoard.firstChild);
       }
+
+      packWallMasonry();
 
       if (currentView === 'kanban' && typeof Sortable !== 'undefined') {
         window.boardSortable = Sortable.create(board, {
@@ -12594,6 +12690,7 @@
       setBoardThemePickerValue(board.theme || 'clean');
       setBoardDefaultViewPickerValue(board.defaultView, board.defaultSort);
       setBoardCardCommentsPickerValue(board.cardComments);
+      setBoardMasonryLayoutPickerValue(board.masonryLayout);
       initBoardCoverSection(board);
       document.getElementById('editBoardModal').style.display = 'flex';
 
@@ -12629,6 +12726,11 @@
         const ccUntouched = editBoardCardComments === normalizeClientCardComments(board.cardComments);
         board.cardComments = normalizeClientCardComments(result.board.cardComments);
         if (ccUntouched) setBoardCardCommentsPickerValue(board.cardComments);
+      }
+      if (result.board.masonryLayout !== undefined) {
+        const mlUntouched = editBoardMasonryLayout === normalizeClientMasonryLayout(board.masonryLayout);
+        board.masonryLayout = normalizeClientMasonryLayout(result.board.masonryLayout);
+        if (mlUntouched) setBoardMasonryLayoutPickerValue(board.masonryLayout);
       }
       if (result.board.pendingCount !== undefined) board.pendingCount = result.board.pendingCount;
       setBoardPolicyForm(boardId, board.policy);
@@ -12698,7 +12800,9 @@
       const defaultSortChanged = nextDefaultSort !== oldDefaults.sort;
       const nextCardComments = normalizeClientCardComments(editBoardCardComments);
       const cardCommentsChanged = nextCardComments !== normalizeClientCardComments(board.cardComments);
-      const viewDefaultsChanged = defaultViewChanged || defaultSortChanged || cardCommentsChanged;
+      const nextMasonryLayout = normalizeClientMasonryLayout(editBoardMasonryLayout);
+      const masonryLayoutChanged = nextMasonryLayout !== normalizeClientMasonryLayout(board.masonryLayout);
+      const viewDefaultsChanged = defaultViewChanged || defaultSortChanged || cardCommentsChanged || masonryLayoutChanged;
       const settingsChanged = (
         newName !== String(oldName || '').replace(/^'/, '')
         || Boolean(newPassword)
@@ -12774,6 +12878,7 @@
           if (defaultViewChanged) policyPayload.defaultView = nextDefaultView;
           if (defaultSortChanged) policyPayload.defaultSort = nextDefaultSort;
           if (cardCommentsChanged) policyPayload.cardComments = nextCardComments;
+          if (masonryLayoutChanged) policyPayload.masonryLayout = nextMasonryLayout || 'default';
           const polRes = await sendGASRequest(policyPayload);
           if (!polRes || !polRes.success) {
             const msg = settingsSaved
@@ -12799,6 +12904,7 @@
           board.defaultView = normalizeClientDefaultView(polRes.defaultView || nextDefaultView);
           board.defaultSort = normalizeClientDefaultSort(polRes.defaultSort || nextDefaultSort);
           board.cardComments = normalizeClientCardComments(polRes.cardComments || nextCardComments);
+          board.masonryLayout = normalizeClientMasonryLayout(polRes.masonryLayout !== undefined ? polRes.masonryLayout : nextMasonryLayout);
         }
 
         previewBoardTheme = null;

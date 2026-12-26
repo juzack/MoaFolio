@@ -1297,11 +1297,40 @@
       color: var(--post-card-muted);
     }
 
-    /* A안: 행 높이 맞춤 Grid 모드 */
-    .board.masonry.layout-grid {
+    /* [v1.16.0] 담벼락: 카드 폭 기준(크게·보통·작게)으로 화면에 들어가는 만큼 열을 만든다.
+       줄맞춤(layout-grid)은 한 줄의 윗선을 맞추고, 빈틈없이(layout-masonry)는 화면 쪽 packWallMasonry가
+       카드마다 높이만큼 작은 줄을 차지하게 해(is-packed) 왼쪽 → 오른쪽 순서를 지키며 빈칸을 메운다. */
+    .board.masonry {
+      --wall-card-min: 280px;
+      --wall-gap: 2rem;
+    }
+
+    .board.masonry.wall-size-large {
+      --wall-card-min: 400px;
+    }
+
+    .board.masonry.wall-size-small {
+      --wall-card-min: 200px;
+    }
+
+    html[data-classroom="on"] .board.masonry.wall-size-small {
+      --wall-card-min: 280px;
+    }
+
+    html[data-classroom="on"] .board.masonry.wall-size-medium {
+      --wall-card-min: 400px;
+    }
+
+    html[data-classroom="on"] .board.masonry.wall-size-large {
+      --wall-card-min: 520px;
+    }
+
+    .board.masonry.layout-grid,
+    .board.masonry.layout-masonry {
       display: grid;
-      grid-template-columns: repeat(4, minmax(300px, 1fr));
-      gap: 2rem;
+      grid-template-columns: repeat(auto-fill, minmax(min(var(--wall-card-min), 100%), 1fr));
+      column-gap: var(--wall-gap);
+      row-gap: var(--wall-gap);
       width: 100%;
       height: auto !important;
       overflow: visible !important;
@@ -1309,48 +1338,24 @@
       align-items: start;
     }
 
-    /* B안: 상하 여백 줄이는 CSS Columns 기반 Masonry 모드 */
-    .board.masonry.layout-masonry {
-      display: block;
-      column-count: 4;
-      column-gap: 2rem;
-      width: 100%;
-      height: auto !important;
-      overflow: visible !important;
-      padding-bottom: 2rem;
+    .board.masonry.layout-masonry.is-packed {
+      row-gap: 0;
+      grid-auto-rows: 4px;
     }
 
-    @media (max-width: 1360px) {
-      .board.masonry.layout-grid {
-        grid-template-columns: repeat(3, minmax(300px, 1fr));
-      }
-      .board.masonry.layout-masonry {
-        column-count: 3;
-      }
-    }
-
-    @media (max-width: 1099px) {
-      .board.masonry.layout-grid {
-        grid-template-columns: repeat(2, minmax(300px, 1fr));
-      }
-      .board.masonry.layout-masonry {
-        column-count: 2;
-      }
-    }
-
-    /* Masonry 레이아웃 모드에서 카드 잘림 및 배치 분열 방지 */
+    .board.masonry.layout-grid .card,
     .board.masonry.layout-masonry .card {
-      display: inline-block;
       width: 100%;
       box-sizing: border-box;
-      margin-bottom: 2rem; /* 카드 간 세로 여백 */
-      break-inside: avoid;
-      -webkit-column-break-inside: avoid;
+      align-self: start;
     }
 
-    .board.masonry.layout-grid .card {
-      width: 100%;
-      box-sizing: border-box;
+    /* 작게: 본문은 3줄까지(누르면 상세 창에서 전부). */
+    .board.masonry.wall-size-small .card-content {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
     }
 
     .board.timeline {
@@ -4679,11 +4684,14 @@
     }
 
     @media (max-width: 680px) {
-      .board.masonry.layout-grid {
+      .board.masonry.layout-grid,
+      .board.masonry.layout-masonry {
         grid-template-columns: minmax(0, 1fr);
       }
-      .board.masonry.layout-masonry {
-        column-count: 1;
+
+      /* [v1.16.0] 휴대폰은 늘 한 줄이라 카드 크기 고르기를 숨긴다. */
+      .view-prefs-group--wall-size {
+        display: none !important;
       }
 
       /* 모바일 헤더 및 칸반 스와이프 대응 (휴대폰 .top-header 규칙은 아래 '모바일 390px 넘침 방지' 한 곳에 모음) */

@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.15.1";
+const APP_VERSION = "1.16.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -65,10 +65,12 @@ const ALLOWED_BOARD_THEMES = ["clean", "classic", "midnight", "pop"];
 const BOARD_COVER_COLUMNS = ["Board_Cover", "Board_Cover_File_IDs"];
 const BOARD_JOIN_COLUMNS = ["Join_Key_Required", "Join_Key"];
 // [v1.9.0 UX-10] 프로젝트별 처음 보이는 방식·정렬. 기존 사본에는 칸이 없으므로 처음 저장할 때 끝에 만든다(빈 칸 = 칸반·등록순).
-const BOARD_VIEW_COLUMNS = ["Default_View", "Default_Sort", "Default_Card_Comments"];
+// [v1.16.0] Masonry_Layout: 프로젝트별 담벼락 배치(grid=줄맞춤, masonry=빈틈없이, 빈 칸=환경 설정의 기본값 따르기).
+const BOARD_VIEW_COLUMNS = ["Default_View", "Default_Sort", "Default_Card_Comments", "Masonry_Layout"];
 const ALLOWED_DEFAULT_VIEWS = ["kanban", "masonry", "timeline", "table"];
 const ALLOWED_DEFAULT_SORTS = ["asc", "desc"];
 const ALLOWED_DEFAULT_CARD_COMMENTS = ["show", "hide"];
+const ALLOWED_BOARD_MASONRY_LAYOUTS = ["default", "grid", "masonry"];
 const JOIN_GEN_CACHE_PREFIX = "AUTH_JOIN_GEN_";
 const JOIN_GEN_EPOCH_PREFIX = "AUTH_EPOCH_JOIN_GEN_";
 const JOIN_KEY_MIN_LEN = 22;
@@ -914,6 +916,12 @@ function normalizeBoardDefaultView_(raw) {
 function normalizeBoardDefaultCardComments_(raw) {
     const value = normalizeSheetText_(raw).toLowerCase();
     return ALLOWED_DEFAULT_CARD_COMMENTS.indexOf(value) !== -1 ? value : "show";
+}
+
+// [v1.16.0] 프로젝트별 담벼락 배치. 빈 칸·미허용 값은 ""(환경 설정의 기본값 따르기).
+function normalizeBoardMasonryLayout_(raw) {
+    const value = normalizeSheetText_(raw).toLowerCase();
+    return value === "grid" || value === "masonry" ? value : "";
 }
 
 function normalizeBoardDefaultSort_(raw) {
@@ -2439,6 +2447,7 @@ function maskBoard_(boardRow) {
     masked.defaultView = normalizeBoardDefaultView_(src.Default_View);
     masked.defaultSort = normalizeBoardDefaultSort_(src.Default_Sort);
     masked.cardComments = normalizeBoardDefaultCardComments_(src.Default_Card_Comments);
+    masked.masonryLayout = normalizeBoardMasonryLayout_(src.Masonry_Layout);
     masked.requireJoinKey = normalizeSheetText_(src.Join_Key_Required).toUpperCase() === "TRUE";
     return masked;
 }
@@ -9929,13 +9938,23 @@ function handleUpdateBoardPolicy_(data) {
         }
         validatedCardComments = ccCheck.value;
     }
-    const wantsViewColumns = validatedDefaultView !== null || validatedDefaultSort !== null || validatedCardComments !== null;
+    // [v1.16.0] 담벼락 배치: default는 빈 칸으로 저장(환경 설정 기본값 따르기).
+    let validatedMasonryLayout = null;
+    if (data && data.masonryLayout !== undefined) {
+        const mlCheck = validateBoardDefaultInput_(data.masonryLayout, ALLOWED_BOARD_MASONRY_LAYOUTS, "담벼락 배치");
+        if (!mlCheck.ok) {
+            return JSONResponse_({ success: false, code: mlCheck.code, message: mlCheck.message });
+        }
+        validatedMasonryLayout = mlCheck.value === "default" ? "" : mlCheck.value;
+    }
+    const wantsViewColumns = validatedDefaultView !== null || validatedDefaultSort !== null || validatedCardComments !== null || validatedMasonryLayout !== null;
 
     let finalPolicy = null;
     let finalTheme = "clean";
     let finalDefaultView = "kanban";
     let finalDefaultSort = "asc";
     let finalCardComments = "show";
+    let finalMasonryLayout = "";
     let finalCover = null;
     let updatedRowObj = null;
     const lockRes = withScriptLock_(function () {
@@ -9994,6 +10013,7 @@ function handleUpdateBoardPolicy_(data) {
                 if (validatedDefaultView !== null) restoreCol("Default_View", beforeObj.Default_View);
                 if (validatedDefaultSort !== null) restoreCol("Default_Sort", beforeObj.Default_Sort);
                 if (validatedCardComments !== null) restoreCol("Default_Card_Comments", beforeObj.Default_Card_Comments);
+                if (validatedMasonryLayout !== null) restoreCol("Masonry_Layout", beforeObj.Masonry_Layout);
                 SpreadsheetApp.flush();
             } catch (restoreErr) {
                 restoreOk = false;
@@ -10056,6 +10076,10 @@ function handleUpdateBoardPolicy_(data) {
                 const ccIdx = headers.indexOf("Default_Card_Comments");
                 if (ccIdx !== -1) sheet.getRange(rowIndex, ccIdx + 1).setValue(validatedCardComments);
             }
+            if (validatedMasonryLayout !== null) {
+                const mlIdx = headers.indexOf("Masonry_Layout");
+                if (mlIdx !== -1) sheet.getRange(rowIndex, mlIdx + 1).setValue(validatedMasonryLayout);
+            }
             if (enableJoin && reqIdx !== -1) {
                 sheet.getRange(rowIndex, reqIdx + 1).setValue("TRUE");
             } else if (disableJoin) {
@@ -10081,6 +10105,7 @@ function handleUpdateBoardPolicy_(data) {
         finalDefaultView = normalizeBoardDefaultView_(rowObj.Default_View);
         finalDefaultSort = normalizeBoardDefaultSort_(rowObj.Default_Sort);
         finalCardComments = normalizeBoardDefaultCardComments_(rowObj.Default_Card_Comments);
+        finalMasonryLayout = normalizeBoardMasonryLayout_(rowObj.Masonry_Layout);
         updatedRowObj = rowObj;
         runBestEffortCacheSteps_("updateBoardPolicy 커밋 후 캐시·버전 무효화", [
             function () { invalidateBoardsMetaCache_(); },
@@ -10109,6 +10134,7 @@ function handleUpdateBoardPolicy_(data) {
         defaultView: finalDefaultView,
         defaultSort: finalDefaultSort,
         cardComments: finalCardComments,
+        masonryLayout: finalMasonryLayout,
         coverSetting: finalCover ? finalCover.setting : "auto",
         coverSource: finalCover ? finalCover.source : "auto",
         coverFileId: finalCover ? finalCover.fileId : null,
@@ -12345,6 +12371,7 @@ function handleCloneBoard_(data) {
                 const srcDefaultView = normalizeSheetText_(srcBoard.Default_View) ? normalizeBoardDefaultView_(srcBoard.Default_View) : "";
                 const srcDefaultSort = normalizeSheetText_(srcBoard.Default_Sort) ? normalizeBoardDefaultSort_(srcBoard.Default_Sort) : "";
                 const srcCardComments = normalizeSheetText_(srcBoard.Default_Card_Comments) ? normalizeBoardDefaultCardComments_(srcBoard.Default_Card_Comments) : "";
+                const srcMasonryLayout = normalizeBoardMasonryLayout_(srcBoard.Masonry_Layout);
 
                 const newBoardObj = {
                     "Board_ID": newBoardId,
@@ -12366,6 +12393,7 @@ function handleCloneBoard_(data) {
                     "Default_View": srcDefaultView,
                     "Default_Sort": srcDefaultSort,
                     "Default_Card_Comments": srcCardComments,
+                    "Masonry_Layout": srcMasonryLayout,
                     "Join_Key_Required": srcPolicy.requireJoinKey ? "TRUE" : "FALSE",
                     "Join_Key": srcPolicy.requireJoinKey ? ("'" + generateJoinKey_()) : ""
                 };

@@ -359,7 +359,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.15.1</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.16.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -410,6 +410,16 @@
         <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-font-size" data-font-size="normal" aria-checked="true">보통</button>
         <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-font-size" data-font-size="large" aria-checked="false">크게</button>
         <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-font-size" data-font-size="xlarge" aria-checked="false">아주 크게</button>
+      </div>
+    </div>
+    <!-- [v1.16.0] 담벼락 카드 크기: 담벼락일 때만, 이 기기에만 기억. 휴대폰(한 줄)에서는 숨김. -->
+    <div class="view-prefs-group view-prefs-group--wall-size" id="viewPrefsWallSizeGroup" hidden>
+      <span class="view-prefs-group-label" id="viewPrefsWallSizeLabel">담벼락 카드 크기</span>
+      <p class="view-prefs-group-desc" id="viewPrefsWallSizeDesc">넓은 화면일수록 한 줄에 카드가 더 들어갑니다.</p>
+      <div class="view-prefs-options" role="radiogroup" aria-labelledby="viewPrefsWallSizeLabel" aria-describedby="viewPrefsWallSizeDesc">
+        <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-wall-size" data-wall-size="large" aria-checked="false">크게</button>
+        <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-wall-size" data-wall-size="medium" aria-checked="true">보통</button>
+        <button type="button" role="radio" class="view-prefs-option choice" data-action="set-view-wall-size" data-wall-size="small" aria-checked="false">작게</button>
       </div>
     </div>
     <div class="view-prefs-group">
@@ -726,23 +736,23 @@
       
       <label class="input-label settings-row">
         <div>
-          <div class="settings-row-title">업로드 진행 화면 표시 방식 (A/B 테스트)</div>
-          <div class="settings-row-desc">게시물 작성 시 업로드 과정을 어떻게 표시할지 선택합니다. (전체 화면 불투명 로딩 vs. 우측 하단 미니 토스트)</div>
+          <div class="settings-row-title">사진·파일 올리는 동안 보이는 표시</div>
+          <div class="settings-row-desc">학생이 사진이나 파일을 올리는 동안 무엇을 보여 줄지 고릅니다.</div>
         </div>
         <select id="settingUploadProgressMode">
-          <option value="FULL_OVERLAY">전체 화면 차단 (Full Overlay)</option>
-          <option value="BOTTOM_RIGHT">우측 하단 미니 토스트 (Bottom-Right)</option>
+          <option value="FULL_OVERLAY">화면 전체에 크게</option>
+          <option value="BOTTOM_RIGHT">오른쪽 아래 작게</option>
         </select>
       </label>
 
       <label class="input-label settings-row">
         <div>
-          <div class="settings-row-title">담벼락(Masonry) 뷰 배치 방식</div>
-          <div class="settings-row-desc">담벼락 뷰에서 카드를 행별로 높이를 맞춰 고르게 시작할지(Grid), 상하 여백을 줄여 엇갈려 차곡차곡 쌓을지(Masonry) 선택합니다.</div>
+          <div class="settings-row-title">담벼락 배치 기본값</div>
+          <div class="settings-row-desc">프로젝트마다 [프로젝트 설정]에서 따로 정할 수 있습니다. 따로 정하지 않은 프로젝트는 이 값을 따릅니다. 줄맞춤은 한 줄의 카드 윗선을 맞추고, 빈틈없이는 카드 사이 빈칸을 메워 쌓습니다. 둘 다 왼쪽에서 오른쪽 순서로 놓입니다.</div>
         </div>
         <select id="settingMasonryLayoutMode">
-          <option value="GRID">행 높이 정렬 (Grid)</option>
-          <option value="MASONRY">빈틈없는 배치 (Masonry)</option>
+          <option value="GRID">줄맞춤</option>
+          <option value="MASONRY">빈틈없이</option>
         </select>
       </label>
 
@@ -918,6 +928,14 @@
           <button type="button" role="radio" class="board-cover-option" data-action="select-board-card-comments" data-card-comments="hide" aria-checked="false">접어 두기</button>
         </div>
         <p id="boardDefaultCardCommentsHint" class="board-theme-hint">접어 두면 카드에는 댓글 수만 보이고, 댓글 아이콘을 눌러 펼칩니다.</p>
+        <!-- [v1.16.0] 프로젝트별 담벼락 배치. 기본값 따르기 = [환경 설정]의 '담벼락 배치 기본값'. -->
+        <p id="boardMasonryLayoutHeading" class="board-default-sort-heading">담벼락 배치</p>
+        <div id="boardMasonryLayoutPicker" class="board-default-options" role="radiogroup" aria-labelledby="boardMasonryLayoutHeading" aria-describedby="boardMasonryLayoutHint">
+          <button type="button" role="radio" class="board-cover-option" data-action="select-board-masonry-layout" data-masonry-layout="" aria-checked="true"><span id="boardMasonryLayoutDefaultLabel">기본값 따르기</span></button>
+          <button type="button" role="radio" class="board-cover-option" data-action="select-board-masonry-layout" data-masonry-layout="grid" aria-checked="false">줄맞춤</button>
+          <button type="button" role="radio" class="board-cover-option" data-action="select-board-masonry-layout" data-masonry-layout="masonry" aria-checked="false">빈틈없이</button>
+        </div>
+        <p id="boardMasonryLayoutHint" class="board-theme-hint">줄맞춤은 짧은 글·감상문, 빈틈없이는 사진·미술 전시에 어울립니다. 학생과 손님도 이 프로젝트의 담벼락을 같은 배치로 봅니다.</p>
       </section>
 
       </div>
