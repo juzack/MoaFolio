@@ -1576,6 +1576,60 @@
       aspect-ratio: 16/9;
     }
 
+    /* [v1.12.0] PDF·소리 카드: 미리보기 창은 [미리보기]를 누를 때 연다 */
+    .card-media-deferred {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 72px;
+      padding: 14px 16px;
+      color: var(--on-surface-variant);
+    }
+
+    .card-media-deferred-icon {
+      display: inline-flex;
+      flex: 0 0 auto;
+    }
+
+    .card-media-deferred-label {
+      flex: 1 1 auto;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--on-surface);
+    }
+
+    .card-media-preview-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 44px;
+      padding: 0 14px;
+      border: 1px solid var(--outline-variant);
+      border-radius: 999px;
+      background: var(--surface-container-lowest);
+      color: var(--on-surface);
+      font: inherit;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .card-media-preview-btn:hover {
+      background: var(--surface-container-high);
+    }
+
+    .card-media .card-media-frame {
+      height: 180px;
+      aspect-ratio: auto;
+    }
+
+    .filter-chip-count {
+      margin-left: 6px;
+      font-size: 0.75em;
+      font-weight: 700;
+      opacity: 0.7;
+    }
+
     .post-file-card {
       display: flex;
       flex-wrap: nowrap;
@@ -6973,6 +7027,73 @@
       height: 41px;
     }
 
+    /* [v1.12.0] 가로 타임라인: 같은 날 카드가 여럿이면 여러 줄 격자(최대 3열). 둘째 줄부터는 축으로 가는 선을 그리지 않는다. */
+    .timeline-date-cards.is-grid {
+      display: grid;
+      grid-template-columns: repeat(var(--timeline-cols, 3), 320px);
+      align-items: start;
+      gap: var(--space-4) var(--space-5);
+    }
+
+    .timeline-card-slot.is-stacked::before {
+      display: none;
+    }
+
+    .timeline-more-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      align-self: flex-start;
+      min-height: 44px;
+      margin-top: var(--space-3);
+      padding: 0 16px;
+      border: 1px dashed var(--outline-variant);
+      border-radius: 999px;
+      background: var(--surface-container-low);
+      color: var(--on-surface);
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .timeline-more-btn:hover {
+      background: var(--surface-container-high);
+    }
+
+    /* [v1.12.0] 교사 고정 글 띠: 날짜 흐름 위에 따로 */
+    .timeline-pinned-band {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      margin: 0 0 var(--space-4);
+      padding: var(--space-3) var(--space-4) var(--space-4);
+      border-radius: 16px;
+      background: var(--surface-container-low);
+    }
+
+    .timeline-pinned-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--on-surface-variant);
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+
+    .timeline-pinned-cards {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-4);
+    }
+
+    .timeline-pinned-slot {
+      flex: 0 1 320px;
+      width: 320px;
+      max-width: 100%;
+    }
+
     /* 세로 타임라인 모드 (D-B7) */
     .timeline-shell.is-vertical .timeline-track {
       overflow-x: visible;
@@ -7032,6 +7153,35 @@
 
     .timeline-shell.is-vertical .timeline-card-slot::before {
       display: none;
+    }
+
+    .timeline-shell.is-vertical .timeline-pinned-band {
+      width: 100%;
+      max-width: 680px;
+      margin: 0 auto var(--space-4);
+      box-sizing: border-box;
+    }
+
+    /* [v1.12.0] 세로 타임라인: 넓은 화면에서는 두 칸으로 넓게(전자칠판 양옆 여백 줄이기) */
+    @media (min-width: 1100px) {
+      /* 화면 폭에 따라 2~4칸: 카드 최소 400px, 전체 1720px 상한이라 4칸을 넘지 않는다. 남는 칸은 비워 둔다(auto-fill) */
+      .timeline-shell.is-vertical .timeline-groups-row {
+        max-width: 1720px;
+      }
+
+      .timeline-shell.is-vertical .timeline-pinned-band {
+        max-width: 1720px;
+      }
+
+      .timeline-shell.is-vertical .timeline-date-cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+        align-items: start;
+      }
+
+      .timeline-shell.is-vertical .timeline-card-slot {
+        max-width: none;
+      }
     }
 
     .gdocs-link-icon svg,
@@ -8502,6 +8652,10 @@
         flex: 0 0 82vw;
         width: 82vw;
         max-width: 340px;
+      }
+
+      .timeline-date-cards {
+        flex-direction: column;
       }
 
       .timeline-dir-btn {

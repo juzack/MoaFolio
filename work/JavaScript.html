@@ -300,6 +300,8 @@
       'timeline': '<circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline>',
       'sort': '<path d="M11 6h10"></path><path d="M11 12h7"></path><path d="M11 18h4"></path><path d="M3 16l3 3 3-3"></path><path d="M6 19V5"></path>',
       'chevron-down': '<path d="m6 9 6 6 6-6"></path>',
+      'chevron-up': '<path d="m18 15-6-6-6 6"></path>',
+      'music': '<path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle>',
       'search': '<circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path>',
       'share': '<circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>',
       'user': '<circle cx="12" cy="8" r="3"></circle><path d="M5 20v-1a7 7 0 0 1 14 0v1"></path>',
@@ -2380,6 +2382,8 @@
               case 'timeline-next':
                 scrollTimelineByStep(1);
                 break;
+              case 'toggle-timeline-date': toggleTimelineDate(control.dataset.dateKey); break;
+              case 'open-card-preview': openCardPreview(control); break;
               case 'set-timeline-dir':
                 setTimelineDirection(control.dataset.dir);
                 break;
@@ -7135,6 +7139,13 @@
     }
 
     let timelineResetScroll = false;
+    /* [v1.12.0] 가로 타임라인: 같은 날 카드는 여러 줄 격자로 쌓고, 많으면 4줄까지만 보이고 '나머지 펼치기'. 펼친 날짜는 보드·날짜별로 기억. */
+    const TIMELINE_GRID_MAX_COLS = 3;
+    const TIMELINE_GRID_VISIBLE_ROWS = 4;
+    const timelineExpandedDates = new Set();
+    /* [v1.12.0] 칸반으로 갔다가 담벼락·타임라인으로 돌아오면 고르던 주제를 되살린다. */
+    let lastWallTopicFilter = 'All';
+    let wallReorderHintShown = false;
     let boundTimelineTrackEl = null;
 
     function handleTimelineTrackScroll(event) {
@@ -7171,6 +7182,40 @@
         dateKey: `${y}-${pad(m)}-${pad(day)}`,
         label: `${y}년 ${m}월 ${day}일`
       };
+    }
+
+    function openCardPreview(control) {
+      const holder = control && control.closest('.card-media-deferred');
+      if (!holder) return;
+      const url = String(holder.dataset.previewUrl || '');
+      if (!/^https:\/\/drive\.google\.com\/file\/d\/[^/]+\/preview$/.test(url)) return;
+      const frame = document.createElement('iframe');
+      frame.src = url;
+      frame.title = holder.dataset.previewTitle || '첨부 미리보기';
+      frame.setAttribute('allowfullscreen', '');
+      frame.className = 'card-media-frame';
+      holder.classList.remove('card-media-deferred');
+      holder.replaceChildren(frame);
+    }
+
+    /* [v1.12.0] 가로 타임라인 한 날짜 칸의 배치: 열 수(넓은 화면 최대 3, 좁은 화면 1), 처음 보일 장수(4줄), 접기 가능 여부.
+       한 장만 더 남는 경우는 펼치기 대신 그냥 다 보인다. 세로 타임라인은 늘 다 보인다. */
+    function getTimelineDateLayout(count, isHorizontal, narrow, expanded) {
+      const total = Math.max(0, Number(count) || 0);
+      if (!isHorizontal) return { cols: 1, visible: total, hiddenCount: 0, collapsible: false };
+      const cols = narrow ? 1 : Math.max(1, Math.min(TIMELINE_GRID_MAX_COLS, total));
+      const limit = cols * TIMELINE_GRID_VISIBLE_ROWS;
+      const overflow = total > limit + 1;
+      if (!overflow) return { cols, visible: total, hiddenCount: 0, collapsible: false };
+      if (expanded) return { cols, visible: total, hiddenCount: 0, collapsible: true };
+      return { cols, visible: limit, hiddenCount: total - limit, collapsible: false };
+    }
+
+    function toggleTimelineDate(dateKey) {
+      const key = currentBoardId + '|' + String(dateKey || '');
+      if (timelineExpandedDates.has(key)) timelineExpandedDates.delete(key);
+      else timelineExpandedDates.add(key);
+      renderBoard();
     }
 
     function groupPostsByTimelineDate(posts, sortOrder) {
@@ -7239,8 +7284,11 @@
 
     function changeView(viewType) {
       if (viewType === 'timeline') timelineResetScroll = true;
+      const fromWall = currentView === 'masonry' || currentView === 'timeline';
+      if (fromWall) lastWallTopicFilter = currentTopicFilter;
       currentView = viewType;
-      currentTopicFilter = 'All';
+      /* [v1.12.0] 담벼락·타임라인끼리 바꿀 때는 고른 주제를 유지. 칸반은 주제 거르기를 쓰지 않으므로 전체로(끌기 유지). */
+      currentTopicFilter = viewType === 'kanban' ? 'All' : (fromWall ? currentTopicFilter : lastWallTopicFilter);
       const map = {
         kanban: document.getElementById('btnViewKanban'),
         masonry: document.getElementById('btnViewMasonry'),
@@ -7503,14 +7551,25 @@
         allBtn.addEventListener('click', () => filterTopic('All'));
         filterContainer.appendChild(allBtn);
         
-        // 각 주제 버튼 생성
+        // 각 주제 버튼 생성 ([v1.12.0] 칩에 그 주제 글 수)
+        const topicPostCounts = {};
+        allPosts.forEach(post => {
+          if (String(post.Board_ID) !== String(currentBoardId) || String(post.Status) === 'Deleted') return;
+          const key = String(post.Topic || '').trim();
+          topicPostCounts[key] = (topicPostCounts[key] || 0) + 1;
+        });
         currentTopics.forEach(topic => {
           const isActive = currentTopicFilter === topic.Topic_Name;
           const isHidden = isTeacherMode && isTrueValue(topic.isHidden);
           const btn = document.createElement('button');
           btn.className = `filter-chip ${isActive ? 'active' : ''}${isHidden ? ' hidden-topic-filter' : ''}`;
           btn.textContent = isHidden ? `${topic.Topic_Name} · 숨김` : topic.Topic_Name;
-          if (isHidden) btn.setAttribute('aria-label', `${topic.Topic_Name}, 숨김`);
+          const topicCount = topicPostCounts[String(topic.Topic_Name).trim()] || 0;
+          const countEl = document.createElement('span');
+          countEl.className = 'filter-chip-count';
+          countEl.textContent = String(topicCount);
+          btn.appendChild(countEl);
+          btn.setAttribute('aria-label', `${topic.Topic_Name}${isHidden ? ', 숨김' : ''}, 글 ${topicCount}개`);
           btn.addEventListener('click', () => filterTopic(topic.Topic_Name));
           filterContainer.appendChild(btn);
         });
@@ -7681,6 +7740,41 @@
         hint.appendChild(desc);
       }
       return hint;
+    }
+
+    function isWallReorderAllowed(canWrite) {
+      return Boolean(canWrite
+        && currentTopicFilter !== 'All'
+        && !normalizeSearchText(boardSearchTerm)
+        && !boardSearchMineOnly
+        && !boardSearchAuthor
+        && !showPendingOnly);
+    }
+
+    function bindWallReorderHint(board) {
+      if (!board || board.dataset.wallHintBound === 'true') return;
+      board.dataset.wallHintBound = 'true';
+      let timer = null;
+      let startX = 0;
+      let startY = 0;
+      const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
+      board.addEventListener('pointerdown', event => {
+        if (currentView !== 'masonry' || currentTopicFilter !== 'All' || wallReorderHintShown) return;
+        if (!event.target.closest('.post-card') || event.target.closest('button, a, input, textarea, .comments-section')) return;
+        startX = event.clientX;
+        startY = event.clientY;
+        cancel();
+        timer = setTimeout(() => {
+          timer = null;
+          wallReorderHintShown = true;
+          showToastNotification('순서를 바꾸려면 위에서 주제를 하나 고르세요.', 'info');
+        }, 500);
+      });
+      board.addEventListener('pointermove', event => {
+        if (timer && (Math.abs(event.clientX - startX) > 8 || Math.abs(event.clientY - startY) > 8)) cancel();
+      });
+      board.addEventListener('pointerup', cancel);
+      board.addEventListener('pointercancel', cancel);
     }
 
     function isBoardFilteringActive() {
@@ -8087,7 +8181,29 @@
               const groupsRow = document.createElement('div');
               groupsRow.className = 'timeline-groups-row';
 
-              const dateGroups = groupPostsByTimelineDate(displayPosts, currentSortOrder);
+              /* [v1.12.0] 교사 고정 글은 날짜 흐름에서 빼서 위쪽 띠에 모은다(칸반·담벼락처럼 맨 앞). */
+              const pinnedPosts = displayPosts.filter(post => isPostPinned(post));
+              if (pinnedPosts.length > 0) {
+                const band = document.createElement('section');
+                band.className = 'timeline-pinned-band';
+                band.setAttribute('aria-label', '교사 고정 글');
+                const bandTitle = document.createElement('div');
+                bandTitle.className = 'timeline-pinned-title';
+                bandTitle.innerHTML = renderIcon('pin', { size: 15, strokeWidth: 2.2 }) + '<span>교사 고정</span>';
+                const bandCards = document.createElement('div');
+                bandCards.className = 'timeline-pinned-cards';
+                pinnedPosts.forEach(post => {
+                  const slot = document.createElement('div');
+                  slot.className = 'timeline-pinned-slot';
+                  slot.appendChild(createPostCard(post));
+                  bandCards.appendChild(slot);
+                });
+                band.append(bandTitle, bandCards);
+                shell.insertBefore(band, nav.nextSibling);
+              }
+              const timelinePosts = displayPosts.filter(post => !isPostPinned(post));
+              const narrowTimeline = Boolean(window.matchMedia && window.matchMedia('(max-width: 680px)').matches);
+              const dateGroups = groupPostsByTimelineDate(timelinePosts, currentSortOrder);
               dateGroups.forEach(group => {
                 const section = document.createElement('section');
                 section.className = 'timeline-date-group';
@@ -8108,14 +8224,32 @@
 
                 const cardsRow = document.createElement('div');
                 cardsRow.className = 'timeline-date-cards';
-                group.posts.forEach(post => {
+                const layout = getTimelineDateLayout(group.posts.length, isHorizontal, narrowTimeline,
+                  timelineExpandedDates.has(currentBoardId + '|' + group.dateKey));
+                if (layout.cols > 1) {
+                  cardsRow.classList.add('is-grid');
+                  cardsRow.style.setProperty('--timeline-cols', String(layout.cols));
+                }
+                group.posts.slice(0, layout.visible).forEach((post, index) => {
                   const slot = document.createElement('div');
-                  slot.className = 'timeline-card-slot';
+                  slot.className = 'timeline-card-slot' + (isHorizontal && index >= layout.cols ? ' is-stacked' : '');
                   slot.appendChild(createPostCard(post));
                   cardsRow.appendChild(slot);
                 });
 
                 section.append(header, cardsRow);
+                if (layout.hiddenCount > 0 || layout.collapsible) {
+                  const moreBtn = document.createElement('button');
+                  moreBtn.type = 'button';
+                  moreBtn.className = 'timeline-more-btn';
+                  moreBtn.dataset.action = 'toggle-timeline-date';
+                  moreBtn.dataset.dateKey = group.dateKey;
+                  moreBtn.setAttribute('aria-expanded', String(layout.hiddenCount === 0));
+                  moreBtn.innerHTML = layout.hiddenCount > 0
+                    ? renderIcon('chevron-down', { size: 16 }) + `<span>나머지 ${layout.hiddenCount}장 펼치기</span>`
+                    : renderIcon('chevron-up', { size: 16 }) + '<span>접기</span>';
+                  section.appendChild(moreBtn);
+                }
                 groupsRow.appendChild(section);
               });
 
@@ -8185,9 +8319,12 @@
           }
         });
       } else if (currentView === 'masonry' && typeof Sortable !== 'undefined') {
+        /* [v1.12.0] 담벼락 순서 바꾸기는 주제를 하나 골랐을 때만(그 주제 안에서). '전체'는 주제가 섞여 있어 끄고, 누르고 있으면 안내. */
+        const wallReorderOn = isWallReorderAllowed(canWrite);
+        if (canWrite && !wallReorderOn && currentTopicFilter === 'All') bindWallReorderHint(board);
         window.boardSortable = Sortable.create(board, {
           animation: 200,
-          disabled: !canWrite || isBoardFilteringActive(),
+          disabled: !wallReorderOn,
           draggable: '.draggable-card',
           ghostClass: 'sortable-ghost',
           delay: 150,
@@ -8576,12 +8713,20 @@
           const previewUrl = "https:\/\/drive.google.com/file/d/" + safeFileId + "/preview";
           
           if (mime.startsWith('image/') || mime.startsWith('video/')) {
-            const imgUrl = "https:\/\/drive.google.com/thumbnail?id=" + safeFileId + "&sz=w1000";
+            /* [v1.12.0] 카드에는 작은 그림(w640, 카드 폭 320px의 2배). 큰 그림은 상세 창·발표에서. */
+            const imgUrl = "https:\/\/drive.google.com/thumbnail?id=" + safeFileId + "&sz=w640";
             const playBadge = mime.startsWith('video/') ? '<div class="card-play-badge"><div class="card-play-icon">▶</div></div>' : '';
             // [성능] 화면에 보일 때만 받는다(학교 와이파이에서 첫 화면이 화면 밖 사진까지 기다리지 않게).
             mediaHtml = `<div class="card-media card-media--badge"><img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(String(post.Name || '게시글'))} 첨부 사진" loading="lazy" decoding="async" class="card-media-img">${playBadge}</div>`;
           } else if (mime.startsWith('audio/') || mime === 'application/pdf') {
-            mediaHtml = `<div class="card-media"><iframe src="${escapeHtml(previewUrl)}" title="${escapeHtml(String(post.Name || '게시글'))} 첨부 미리보기" loading="lazy" allowfullscreen style="width:100%; height:180px; border:none; border-radius:0;"></iframe></div>`;
+            /* [v1.12.0] 카드마다 미리보기 창을 바로 열지 않고 [미리보기]를 누를 때 연다(담벼락에서 PDF·소리가 많을 때 가볍게). */
+            const isAudio = mime.startsWith('audio/');
+            const kindLabel = isAudio ? '소리 파일' : 'PDF 문서';
+            mediaHtml = `<div class="card-media card-media-deferred" data-preview-url="${escapeHtml(previewUrl)}" data-preview-title="${escapeHtml(String(post.Name || '게시글'))} 첨부 미리보기">
+                <span class="card-media-deferred-icon" aria-hidden="true">${renderIcon(isAudio ? 'music' : 'file-text', { size: 26 })}</span>
+                <span class="card-media-deferred-label">${kindLabel}</span>
+                <button type="button" class="card-media-preview-btn" data-action="open-card-preview">${renderIcon(isAudio ? 'play' : 'eye', { size: 16 })}<span>${isAudio ? '들어 보기' : '미리보기'}</span></button>
+              </div>`;
           } else {
             const realFileName = post.FileName || post.File_Name || post.fileName || (post.Name + " 첨부문서");
             let fileExt = "일반 문서";
