@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.10.1";
+const APP_VERSION = "1.10.2";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -2918,6 +2918,58 @@ function readBoardContentRaw_(boardId) {
 /**
  * 시트의 Posts 행에서 활성(Active) Post_ID의 핵심 메타(소속 보드·주제·작성자·승인 상태)를 직접 읽는다.
  */
+/**
+ * [v1.10.2] 잠금 안에서 쓰는 빠른 글 찾기: Posts 전체를 읽지 않고 Post_ID 열에서 TextFinder로 행을 찾아 그 행만 읽는다.
+ * 결과는 findActivePostMetaById_와 같다(활성 행만). TextFinder를 못 쓰면 원래 방식으로 읽는다.
+ */
+function findActivePostMetaByIdFast_(postId) {
+    const targetId = String(postId || "").trim();
+    if (!targetId) return null;
+    const sheet = getSheet_("Posts");
+    if (!sheet) return null;
+    if (typeof sheet.getLastRow !== "function" || typeof sheet.getLastColumn !== "function") return findActivePostMetaById_(targetId);
+    const lastRow = sheet.getLastRow();
+    const lastCol = sheet.getLastColumn();
+    if (lastRow <= 1 || lastCol <= 0) return null;
+    const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    const idIdx = headers.indexOf("Post_ID");
+    if (idIdx === -1) return null;
+    const idRange = sheet.getRange(2, idIdx + 1, lastRow - 1, 1);
+    if (typeof idRange.createTextFinder !== "function") return findActivePostMetaById_(targetId);
+    const matches = idRange.createTextFinder(targetId).matchCase(true).matchEntireCell(true).findAll();
+    for (let m = 0; m < matches.length; m++) {
+        const rowIndex = matches[m].getRow();
+        const row = sheet.getRange(rowIndex, 1, 1, lastCol).getValues()[0];
+        const meta = buildActivePostMeta_(headers, row, rowIndex, targetId);
+        if (meta) return meta;
+    }
+    return null;
+}
+
+function buildActivePostMeta_(headers, row, rowIndex, targetId) {
+    const idIdx = headers.indexOf("Post_ID");
+    const boardIdx = headers.indexOf("Board_ID");
+    const statusIdx = headers.indexOf("Status");
+    if (idIdx === -1 || boardIdx === -1) return null;
+    if (statusIdx !== -1 && isRowDeleted_(row[statusIdx])) return null;
+    if (String(row[idIdx]).trim() !== targetId) return null;
+    const bid = String(row[boardIdx]).trim();
+    if (!bid) return null;
+    const topicIdx = headers.indexOf("Topic");
+    const authorIdx = headers.indexOf("Author_ID");
+    const approvalIdx = headers.indexOf("Approval");
+    const fileIdx = headers.indexOf("File_ID");
+    return {
+        rowIndex: rowIndex,
+        Post_ID: targetId,
+        Board_ID: bid,
+        Topic: topicIdx !== -1 ? normalizeSheetText_(row[topicIdx]) : "",
+        Author_ID: authorIdx !== -1 ? normalizeAuthorIdForCompare_(row[authorIdx]) : "",
+        Approval: approvalIdx !== -1 ? normalizePostApproval_(row[approvalIdx]) : "Approved",
+        File_ID: fileIdx !== -1 ? normalizeSheetText_(row[fileIdx]) : ""
+    };
+}
+
 function findActivePostMetaById_(postId) {
     const targetId = String(postId || "").trim();
     if (!targetId) return null;
@@ -5612,15 +5664,17 @@ function handleAddComment_(data) {
     const commentId = "c_" + Utilities.getUuid();
 
     let dedupeResponse = null;
+    let commentCommitted = false;
 
     // 잠금 안에서 부모 글과 보드가 여전히 Active 및 공개 상태인지 재확인 후 추가
+    // [v1.10.2] 부모 글은 Posts 전체 대신 그 행만 읽고(TextFinder), 캐시 무효화는 잠금을 푼 뒤에 한다.
     const lockRes = withScriptLock_(function () {
         const bSheet = getSheet_("Boards");
         const liveBoardEntry = findActiveRowObject_(bSheet, "Board_ID", targetBoardId);
         if (!liveBoardEntry) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
-        const latestPostMeta = findActivePostMetaById_(targetPostId);
+        const latestPostMeta = findActivePostMetaByIdFast_(targetPostId);
         if (!latestPostMeta) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
         }
@@ -5665,8 +5719,8 @@ function handleAddComment_(data) {
         const newRow = headers.map(h => rowDataObj[h] !== undefined ? rowDataObj[h] : "");
         sheet.appendRow(newRow);
         SpreadsheetApp.flush();
-        // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
-        invalidateContentWriteCaches_(targetBoardId);
+        commentCommitted = true;
+        // 중복 기록은 잠금 안에서 남긴다(같은 요청이 줄 서 있다가 들어와도 두 번 저장되지 않게).
         if (clientRequestId) {
             saveRequestDedupe_(targetBoardId, "addComment", clientRequestId, authorInfo.authorId, {
                 success: true,
@@ -5677,6 +5731,15 @@ function handleAddComment_(data) {
         return null;
     });
 
+    // [v1.10.2] 캐시 세대·보드 버전은 행을 붙이고 flush한 뒤라면 잠금 밖에서 바꿔도 된다.
+    // getBoardData는 읽기 전후 세대를 비교해 바뀌었으면 캐시에 넣지 않고, 그 전에 넣은 옛 캐시는 세대가 바뀌어 쓰이지 않는다.
+    if (commentCommitted) {
+        try {
+            invalidateContentWriteCaches_(targetBoardId);
+        } catch (err) {
+            console.error("addComment 캐시 무효화 실패 (응답 성공 유지): ", err);
+        }
+    }
     if (lockRes) {
         return lockRes;
     }

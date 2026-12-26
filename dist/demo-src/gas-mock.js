@@ -74,6 +74,32 @@ class MockRange {
     return result;
   }
 
+  // 실제 Range.createTextFinder 중 앱이 쓰는 만큼만(matchCase·matchEntireCell·findAll).
+  createTextFinder(text) {
+    const range = this;
+    const opts = { entire: false, matchCase: false };
+    const finder = {
+      matchCase(v) { opts.matchCase = Boolean(v); return finder; },
+      matchEntireCell(v) { opts.entire = Boolean(v); return finder; },
+      findAll() {
+        const target = String(text);
+        const vals = range.getValues();
+        const out = [];
+        for (let r = 0; r < vals.length; r++) {
+          for (let c = 0; c < vals[r].length; c++) {
+            let cell = String(vals[r][c]);
+            let want = target;
+            if (!opts.matchCase) { cell = cell.toLowerCase(); want = want.toLowerCase(); }
+            const hit = opts.entire ? cell === want : cell.indexOf(want) !== -1;
+            if (hit) out.push(new MockRange(range._sheet, range._row + r, range._col + c, 1, 1));
+          }
+        }
+        return out;
+      }
+    };
+    return finder;
+  }
+
   getValue() {
     const vals = this.getValues();
     return vals[0] ? vals[0][0] : "";
