@@ -4944,7 +4944,8 @@
       const BUSY_RETRY_ACTIONS = ['addPost', 'addComment', 'toggleReaction', 'editPost', 'editComment', 'deleteComment', 'deletePost', 'movePost', 'setPostColor'];
       const BUSY_RETRY_MAX = 4;
       const isServerBusyResponse = (res) => !!res && res.success === false && res.code === 'LOCK_BUSY';
-      const getBusyRetryDelayMs = (attempt) => 1500 + Math.floor(Math.random() * 3500) + attempt * 1000;
+      /* [v1.15.1] 서버가 이미 40초 기다린 뒤라 오래 쉬지 않고 0.4~2초(+회차마다 0.8초) 뒤 다시 줄 선다. */
+      const getBusyRetryDelayMs = (attempt) => 400 + Math.floor(Math.random() * 1600) + attempt * 800;
       const requestPayload = { ...payload };
       delete requestPayload.authorId;
       const isWriteAction = WRITE_ACTIONS.has(requestPayload.action);
@@ -4994,7 +4995,7 @@
         saveSessionResponse(result, buildSaveOpts(usedToken, usedAuthSeq));
 
         /* [v1.9.7] 서버 쓰기 잠금이 혼잡(LOCK_BUSY)하면 아무것도 쓰지 않은 상태라 그대로 다시 보내도 안전하다.
-           반 전체가 한꺼번에 올릴 때 다 같이 실패하지 않게 1.5~5초 무작위로 기다렸다가 몇 번 더 보낸다. */
+           반 전체가 한꺼번에 올릴 때 다 같이 실패하지 않게 0.4~2초 무작위로 기다렸다가 몇 번 더 보낸다(v1.15.1). */
         for (let attempt = 0; attempt < BUSY_RETRY_MAX
           && BUSY_RETRY_ACTIONS.includes(requestPayload.action)
           && isServerBusyResponse(result)
