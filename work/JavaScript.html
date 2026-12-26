@@ -70,6 +70,9 @@
     let presentModeGroupTopic = '';
     let presentModeImageFit = true;
     let presentModeCaptionVisible = true;
+    /* [v1.13.1] 파일 글 발표 화면에서 아래 글 칸을 펼친 글의 ID. 다른 글로 넘기면(돌아와도) 접힌 채로 시작하고, 같은 글을 다시 그릴 때(동기화)만 유지한다. */
+    let presentCaptionExpandedPostId = '';
+    let presentLastRenderedPostId = '';
     let presentModeCommentsVisible = false;
     let presentModeNoticeDismissed = false;
     let presentModePrefs = { dark: false, fontStep: 2 };
@@ -2568,6 +2571,9 @@
                 break;
               case 'present-toggle-caption':
                 togglePresentCaption();
+                break;
+              case 'present-toggle-caption-body':
+                togglePresentCaptionBody();
                 break;
               case 'present-dismiss-notice':
                 dismissPresentFallbackNotice();
@@ -9879,6 +9885,8 @@
       presentModeTrigger = trigger || document.activeElement;
       presentModeImageFit = true;
       presentModeCaptionVisible = true;
+      presentCaptionExpandedPostId = '';
+      presentLastRenderedPostId = '';
       presentModeCommentsVisible = false;
       loadPresentModePreferences();
       overlay.hidden = false;
@@ -9984,6 +9992,10 @@
         return;
       }
       const displayData = getPostDisplayData(post);
+      if (postId !== presentLastRenderedPostId) {
+        presentCaptionExpandedPostId = '';
+        presentLastRenderedPostId = postId;
+      }
       const comments = allComments.filter(comment => String(comment.Post_ID) === postId);
       const topicName = String(post.Topic || '').trim() || '게시글';
       const authorName = escapeHtml(post.Author_Name || '시스템');
@@ -10024,17 +10036,26 @@
       let contentHtml = '';
       let controlsHtml = '';
       let mode = presentModePrefs.dark ? 'dark' : 'light';
+      const fontControlsHtml = `
+          <div class="present-font-controls" role="group" aria-label="글자 크기">
+            <button type="button" class="present-toolbar-button" data-action="present-font-smaller" aria-label="글자 작게" title="글자 작게 (Ctrl + 마우스 휠 아래로, Ctrl + 0은 기본 크기)">가−</button>
+            <button type="button" class="present-toolbar-button" data-action="present-font-larger" aria-label="글자 크게" title="글자 크게 (Ctrl + 마우스 휠 위로)">가+</button>
+          </div>`;
+      const captionToggleHtml = `
+          <button type="button" class="present-toolbar-button" data-action="present-toggle-caption">${presentModeCaptionVisible ? '글 숨기기' : '글 보이기'}</button>`;
+      if (hasFile) controlsHtml = fontControlsHtml;
       if (hasFile && mime.startsWith('image/')) {
         mode = 'dark';
-        controlsHtml = `
-          <button type="button" class="present-toolbar-button" data-action="present-toggle-image-fit">${presentModeImageFit ? '원본 크기' : '화면에 맞춤'}</button>
-          <button type="button" class="present-toolbar-button" data-action="present-toggle-caption">${presentModeCaptionVisible ? '글 숨기기' : '글 보이기'}</button>`;
+        controlsHtml += `
+          <button type="button" class="present-toolbar-button" data-action="present-toggle-image-fit">${presentModeImageFit ? '원본 크기' : '화면에 맞춤'}</button>${captionToggleHtml}`;
         contentHtml = `<div class="present-image-stage"><img class="present-image${presentModeImageFit ? '' : ' is-original-size'}" src="${escapeHtml("https:\/\/drive.google.com/thumbnail?id=" + fileId + "&sz=w2000")}" alt="${escapeHtml(post.Name || '게시글 이미지')}" draggable="false"><span class="present-zoom-badge" aria-live="polite" hidden></span></div>`;
       } else if (hasFile && (mime.startsWith('video/') || mime.startsWith('audio/') || mime === 'application/pdf')) {
         mode = 'dark';
+        controlsHtml += captionToggleHtml;
         contentHtml = `<div class="present-file-stage"><iframe class="present-preview-frame" src="${escapeHtml(previewUrl)}" allowfullscreen title="${escapeHtml(post.Name || '첨부 파일 미리보기')}"></iframe></div>`;
       } else if (hasFile) {
         mode = 'dark';
+        controlsHtml += captionToggleHtml;
         const realFileName = post.FileName || post.File_Name || post.fileName || (post.Name + ' 첨부문서');
         const fileType = mime.includes('hwp') ? 'HWP 한글 파일'
           : mime.includes('zip') || mime.includes('rar') ? 'ZIP 압축 파일'
@@ -10048,12 +10069,9 @@
           <p>${escapeHtml(fileType)}</p>
           <a class="present-original-link" href="${escapeHtml(previewUrl)}" target="_blank" rel="noopener noreferrer">${renderIcon('external-link', { size: 18 })}<span>원본 파일 열기</span></a>
         </div>`;
-      } else {
-        controlsHtml = `
-          <div class="present-font-controls" role="group" aria-label="글자 크기">
-            <button type="button" class="present-toolbar-button" data-action="present-font-smaller" aria-label="글자 작게" title="글자 작게 (Ctrl + 마우스 휠 아래로, Ctrl + 0은 기본 크기)">가−</button>
-            <button type="button" class="present-toolbar-button" data-action="present-font-larger" aria-label="글자 크게" title="글자 크게 (Ctrl + 마우스 휠 위로)">가+</button>
-          </div>
+      }
+      if (!hasFile) {
+        controlsHtml = `${fontControlsHtml}
           <button type="button" class="present-toolbar-button" data-action="present-toggle-mode">${presentModePrefs.dark ? '밝게' : '어둡게'}<span class="present-btn-long">&nbsp;보기</span></button>`;
         contentHtml = `<div class="present-text-layout" style="--present-text-scale:${textScale}">
           <article class="present-text-article">
@@ -10064,9 +10082,22 @@
           </article>
         </div>`;
       }
+      /* [v1.13.1] 파일 글도 본문을 아래 글 칸에 보인다: 처음엔 3줄, [글 펼치기]로 화면 절반까지(그 안에서 스크롤). */
+      const captionBodyText = String(displayData.content || '').trim();
+      const captionExpanded = Boolean(captionBodyText) && presentCaptionExpandedPostId === postId;
+      const captionLinkUrl = displayData.link ? safeExternalUrl(displayData.link.url) : '';
+      const captionLinkHtml = captionLinkUrl
+        ? `<a class="present-caption-link" href="${escapeHtml(captionLinkUrl)}" target="_blank" rel="noopener noreferrer">${renderIcon('external-link', { size: 16 })}<span>${escapeHtml(displayData.link.title || captionLinkUrl)}</span></a>`
+        : '';
+      const captionBodyHtml = captionBodyText
+        ? `<div class="present-caption-body" id="presentCaptionBody">${linkify(captionBodyText)}</div>
+            <button type="button" class="present-caption-more" data-action="present-toggle-caption-body" aria-controls="presentCaptionBody" aria-expanded="${captionExpanded}"${captionExpanded ? '' : ' hidden'}>${captionExpanded ? '접기 ▾' : '글 펼치기 ▴'}</button>`
+        : '';
       const caption = hasFile
-        ? `<footer class="present-caption"${presentModeCaptionVisible ? '' : ' hidden'}>
+        ? `<footer class="present-caption${captionExpanded ? ' is-expanded' : ''}" style="--present-text-scale:${textScale}"${presentModeCaptionVisible ? '' : ' hidden'}>
             <div class="present-caption-title">${escapeHtml(post.Name)}</div>
+            ${captionBodyHtml}
+            ${captionLinkHtml}
             <div class="present-caption-meta">${authorName} · ${escapeHtml(timeDisplay.label)} · 좋아요 ${likes} · 댓글 ${comments.length}</div>
           </footer>`
         : `<div class="present-text-stats">좋아요 ${likes} · 댓글 ${comments.length}</div>`;
@@ -10109,8 +10140,25 @@
             <button type="button" data-action="present-dismiss-notice" aria-label="안내 닫기">×</button>
           </div>
         </div>`;
+      syncPresentCaptionMore(overlay);
       bindPresentSwipe(overlay);
       bindPresentImageZoom(overlay);
+    }
+
+    /* [v1.13.1] 접힌 본문이 3줄을 넘을 때만 [글 펼치기]를 보인다. */
+    function syncPresentCaptionMore(overlay) {
+      const body = overlay.querySelector('.present-caption-body');
+      const more = overlay.querySelector('.present-caption-more');
+      if (!body || !more || more.getAttribute('aria-expanded') === 'true') return;
+      more.hidden = body.scrollHeight <= body.clientHeight + 2;
+    }
+
+    function togglePresentCaptionBody() {
+      if (!isPresentModeOpen()) return;
+      const postId = presentModePostIds[presentModeIndex];
+      presentCaptionExpandedPostId = presentCaptionExpandedPostId === postId ? '' : postId;
+      renderPresentMode();
+      document.querySelector('[data-action="present-toggle-caption-body"]')?.focus();
     }
 
     // [발표 모드] 사진 확대·축소: 휠(가리키는 곳 중심), 끌어서 이동, 두 번 눌러 2배/원래대로, + − 0 키.

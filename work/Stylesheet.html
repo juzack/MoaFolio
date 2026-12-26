@@ -10785,6 +10785,81 @@
       font-size: 15px;
     }
 
+    /* [v1.13.1] 파일 글 본문: 처음엔 3줄, 펼치면 화면 절반까지 올라와 그 안에서 스크롤. 글 칸은 사진 끌기·확대를 막지 않게 버튼·링크·펼친 본문만 누를 수 있다. */
+    .present-caption-body {
+      display: -webkit-box;
+      width: 100%;
+      max-width: 1200px;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      color: var(--inverse-on-surface);
+      font-size: clamp(16px, calc(21px * var(--present-text-scale, 1)), 30px);
+      line-height: 1.6;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .present-caption-body a,
+    .present-caption-link,
+    .present-caption-more {
+      pointer-events: auto;
+    }
+
+    .present-caption-body a {
+      color: var(--inverse-primary);
+    }
+
+    .present-caption.is-expanded {
+      max-height: 50%;
+      background: var(--surface-scrim-dark);
+    }
+
+    .present-caption.is-expanded .present-caption-body {
+      display: block;
+      max-height: calc(50vh - 150px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      pointer-events: auto;
+      -webkit-line-clamp: unset;
+      scrollbar-color: var(--surface-container-highest) transparent;
+      scrollbar-width: thin;
+    }
+
+    .present-caption-more {
+      align-self: flex-start;
+      min-height: 36px;
+      padding: 0 14px;
+      border: 1px solid currentColor;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--inverse-on-surface);
+      font: inherit;
+      font-size: var(--text-sm);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .present-caption-more[hidden] {
+      display: none;
+    }
+
+    .present-caption-more:focus-visible {
+      outline: 3px solid var(--inverse-primary);
+      outline-offset: 2px;
+    }
+
+    .present-caption-link {
+      display: inline-flex;
+      align-self: flex-start;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      color: var(--inverse-primary);
+      font-size: var(--text-sm);
+      overflow-wrap: anywhere;
+    }
+
     .present-fallback-notice {
       position: absolute;
       z-index: var(--z-raised-5);
@@ -11063,6 +11138,10 @@
 
       .present-caption-title {
         font-size: 22px;
+      }
+
+      .present-caption-body {
+        font-size: clamp(14px, calc(16px * var(--present-text-scale, 1)), 22px);
       }
 
       .present-caption-meta {
