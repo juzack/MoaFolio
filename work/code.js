@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.14.1";
+const APP_VERSION = "1.15.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -2462,7 +2462,7 @@ function reservedGuestNameError_() {
     return { success: false, code: "INVALID_INPUT", message: "'선생님' 같은 이름은 선생님만 쓸 수 있어요. 다른 이름을 적어 주세요." };
 }
 
-function maskOwnedItem_(item, viewerUserId) {
+function maskOwnedItem_(item, viewerUserId, includeAuthorKey) {
     const masked = {};
     for (const k in item) {
         if (k === "Author_ID") continue;
@@ -2472,6 +2472,8 @@ function maskOwnedItem_(item, viewerUserId) {
     masked.isMine = Boolean(viewerUserId && itemAuthorId && itemAuthorId === viewerUserId);
     // 선생님(교사 모드)이 쓴 글·댓글인지만 알려 준다(작성자 ID 자체는 보내지 않는다). 화면에서 선생님 댓글을 구분해 보여 줄 때 쓴다.
     masked.byTeacher = itemAuthorId === normalizeAuthorIdForCompare_("teacher_admin");
+    // [v1.15.0] 교사에게만 글쓴이 구분값을 보낸다(학생별 보기에서 학생 계정과 글을 잇는 데 씀). 학생·손님 응답에는 넣지 않는다.
+    if (includeAuthorKey) masked.authorKey = itemAuthorId;
     return masked;
 }
 
@@ -2532,7 +2534,7 @@ function buildBoardResponse_(raw, session) {
         const isPending = Boolean(pid && pendingPostSet[pid]);
         if (isPending) pendingCount++;
 
-        const masked = maskOwnedItem_(p, viewerUserId);
+        const masked = maskOwnedItem_(p, viewerUserId, isAdmin);
         if (!isAdmin) {
             if (isTopicHidden) continue;
             if (isPending && !masked.isMine) continue;
@@ -2564,7 +2566,7 @@ function buildBoardResponse_(raw, session) {
         const c = rawComments[i];
         const cPostId = String(c.Post_ID || "").trim();
         if (!cPostId || !visiblePostIdSet[cPostId]) continue;
-        const maskedComment = maskOwnedItem_(c, viewerUserId);
+        const maskedComment = maskOwnedItem_(c, viewerUserId, isAdmin);
         const cid = String(c.Comment_ID || "").trim();
         const commentLikers = (cid && Array.isArray(reactionsByPost[cid])) ? reactionsByPost[cid] : [];
         maskedComment.likeCount = commentLikers.length;

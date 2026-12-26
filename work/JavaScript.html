@@ -1046,6 +1046,22 @@
     function updateBoardTeacherControlsUI() {
       const boardTeacherCtrl = document.getElementById('boardTeacherControls');
       const showTeacherBoard = Boolean(isTeacherMode && currentBoardId !== null);
+      /* [v1.15.0] 학생별 보기 단추·펼침 칸 항목은 교사에게만. */
+      const studentsBtn = document.getElementById('btnViewStudents');
+      if (studentsBtn) studentsBtn.hidden = !isTeacherMode;
+      const viewSelect = document.getElementById('boardViewSelect');
+      if (viewSelect) {
+        const studentsOption = viewSelect.querySelector('option[value="students"]');
+        if (isTeacherMode && !studentsOption) {
+          const option = document.createElement('option');
+          option.value = 'students';
+          option.textContent = '학생별';
+          viewSelect.appendChild(option);
+        } else if (!isTeacherMode && studentsOption) {
+          studentsOption.remove();
+        }
+        if (viewSelect.value !== currentView) viewSelect.value = currentView;
+      }
       if (boardTeacherCtrl) {
         boardTeacherCtrl.hidden = !showTeacherBoard;
         if (!showTeacherBoard) setBoardTeacherMenuOpen(false);
@@ -1199,7 +1215,8 @@
         kanban: document.getElementById('btnViewKanban'),
         masonry: document.getElementById('btnViewMasonry'),
         timeline: document.getElementById('btnViewTimeline'),
-        table: document.getElementById('btnViewTable')
+        table: document.getElementById('btnViewTable'),
+        students: document.getElementById('btnViewStudents')
       };
       Object.entries(map).forEach(([key, btn]) => {
         if (!btn) return;
@@ -2456,6 +2473,19 @@
               case 'open-table-post': openViewModal(control.dataset.postId); break;
               case 'table-bulk': startTableBulk(control.dataset.op); break;
               case 'clear-table-select': clearTableSelection(); break;
+              case 'student-view-open': openStudentViewEntry(control.dataset.key, control.dataset.tab); break;
+              case 'student-view-tab':
+                studentViewTab = control.dataset.tab === 'matrix' ? 'matrix' : 'one';
+                studentViewMobileOpen = false;
+                renderBoard();
+                break;
+              case 'student-view-step': stepStudentView(control.dataset.dir); break;
+              case 'student-view-back': studentViewMobileOpen = false; renderBoard(); break;
+              case 'student-view-more-comments': studentViewShowAllComments = true; renderBoard(); break;
+              case 'student-view-print': printStudentViewEntry(); break;
+              case 'student-view-print-matrix': printStudentViewMatrix(); break;
+              case 'student-view-pdf': requestStudentViewPdf(); break;
+              case 'student-view-reload': ensureStudentViewRoster(true); renderBoard(); break;
               case 'open-table-print': openTablePrintModal(control.dataset.range); break;
               case 'run-table-print': runTablePrint(); break;
               case 'choose-move-topic': chooseMoveTopic(control.dataset.topic); break;
@@ -2767,6 +2797,9 @@
               toggleTableSelect(event.target.dataset.postId, event.target.checked);
             } else if (event.target.matches('.table-select-all')) {
               toggleTableSelectAll(event.target.checked);
+            } else if (event.target.matches('.student-view-sort-select')) {
+              studentViewSort = event.target.value === 'name' ? 'name' : 'few';
+              renderBoard();
             } else if (event.target.matches('.table-sort-select')) {
               setTableSortFromSelect(event.target.value);
             } else if (event.target.name === 'tablePrintKind') {
@@ -2788,6 +2821,15 @@
             if (!(event.target instanceof Element)) return;
             if (event.target.id === 'postLink') scheduleLinkPreview('post');
             else if (event.target.id === 'editPostLink') scheduleLinkPreview('edit');
+            else if (event.target.id === 'studentViewSearch' || event.target.id === 'studentViewSearchMatrix') {
+              if (studentViewSearchTimer) clearTimeout(studentViewSearchTimer);
+              const nextStudentTerm = event.target.value;
+              studentViewSearchTimer = setTimeout(() => {
+                studentViewSearch = nextStudentTerm;
+                studentViewSearchTimer = null;
+                renderBoard();
+              }, BOARD_SEARCH_DEBOUNCE_MS);
+            }
             else if (event.target.id === 'boardSearchInput') {
               if (boardSearchTimer) clearTimeout(boardSearchTimer);
               const nextTerm = event.target.value;
@@ -7342,7 +7384,8 @@
         kanban: document.getElementById('btnViewKanban'),
         masonry: document.getElementById('btnViewMasonry'),
         timeline: document.getElementById('btnViewTimeline'),
-        table: document.getElementById('btnViewTable')
+        table: document.getElementById('btnViewTable'),
+        students: document.getElementById('btnViewStudents')
       };
       Object.entries(map).forEach(([key, btn]) => {
         if (!btn) return;
@@ -7983,6 +8026,7 @@
     function resetTableViewState() {
       tableSort = { key: '', dir: 'asc' };
       tableSelectedIds.clear();
+      resetStudentViewState();
     }
 
     function canUseTableBulk() {
@@ -8501,9 +8545,372 @@
       window.print();
     }
 
+    /* ===== [v1.15.0] 학생별 보기(교사만) =====
+       학생 한 명씩: 왼쪽 명단(아직 안 낸 학생·글 낸 학생·명단에 없는 이름) + 오른쪽 그 학생의 글·쓴 댓글·받은 하트.
+       제출 현황표: 학생 × 주제 표. 명단은 [학생 관리]에 등록된 학생 계정(listStudents). 학생 계정은 글쓴이 구분값(authorKey, 교사 응답에만 옴)으로,
+       손님은 적은 이름이 같으면 한 사람으로 묶는다. 선생님 글·댓글은 넣지 않는다. */
+    let studentViewTab = 'one';
+    let studentViewSelectedKey = '';
+    let studentViewSearch = '';
+    let studentViewSort = 'few';
+    let studentViewMobileOpen = false;
+    let studentViewShowAllComments = false;
+    let studentViewRoster = null;
+    let studentViewRosterLoading = false;
+    let studentViewRosterError = '';
+    let studentViewSearchTimer = null;
+    let studentViewPdf = { key: '', busy: false, url: '', fileName: '', error: '' };
+    const STUDENT_VIEW_COMMENTS_PREVIEW = 5;
+    const STUDENT_VIEW_MISSING_NAMES_MAX = 8;
+
+    function resetStudentViewState() {
+      studentViewTab = 'one';
+      studentViewSelectedKey = '';
+      studentViewSearch = '';
+      studentViewMobileOpen = false;
+      studentViewShowAllComments = false;
+      studentViewPdf = { key: '', busy: false, url: '', fileName: '', error: '' };
+    }
+
+    async function ensureStudentViewRoster(force) {
+      if (!isTeacherMode || studentViewRosterLoading) return;
+      if (studentViewRoster && !force) return;
+      studentViewRosterLoading = true;
+      studentViewRosterError = '';
+      const result = await sendGASRequest({ action: 'listStudents' });
+      studentViewRosterLoading = false;
+      if (result && result.success && Array.isArray(result.students)) {
+        studentViewRoster = result.students
+          .filter(student => student && student.userId && student.userName)
+          .map(student => ({ userId: String(student.userId), userName: String(student.userName) }));
+      } else {
+        studentViewRosterError = (result && result.message) || '학생 명단을 불러오지 못했어요.';
+      }
+      if (currentView === 'students') renderBoard();
+    }
+
+    function getStudentViewItemKey(item, nameField, rosterIds) {
+      if (!item || item.byTeacher === true) return '';
+      const authorKey = String(item.authorKey || '');
+      if (authorKey && rosterIds.has(authorKey)) return 'user:' + authorKey;
+      const name = String(item[nameField] || '').replace(/\s+/g, ' ').trim();
+      return name ? 'name:' + name : '';
+    }
+
+    function buildStudentViewModel() {
+      const roster = studentViewRoster || [];
+      const rosterIds = new Set(roster.map(student => student.userId));
+      const topics = allTopics.filter(topic => topic.Board_ID === currentBoardId);
+      const posts = allPosts.filter(post => post.Board_ID === currentBoardId && String(post.Status) !== 'Deleted' && !post.uploadState);
+      const postById = new Map(posts.map(post => [String(post.Post_ID), post]));
+      const comments = allComments.filter(comment => postById.has(String(comment.Post_ID)) && String(comment.Status) !== 'Deleted');
+      const entries = new Map();
+      const makeEntry = (key, name, isRoster, userId) => ({ key, name, isRoster, userId: userId || '', posts: [], comments: [], likes: 0, received: 0, lastAt: 0 });
+      roster.forEach(student => {
+        const key = 'user:' + student.userId;
+        entries.set(key, makeEntry(key, student.userName, true, student.userId));
+      });
+      const ensure = (key, name) => {
+        if (!entries.has(key)) entries.set(key, makeEntry(key, name || '이름 없음', false, ''));
+        return entries.get(key);
+      };
+      const postOwner = new Map();
+      posts.forEach(post => {
+        const key = getStudentViewItemKey(post, 'Author_Name', rosterIds);
+        if (!key) return;
+        const entry = ensure(key, String(post.Author_Name || '').trim());
+        entry.posts.push(post);
+        entry.likes += Math.max(0, Number(post.likeCount) || 0);
+        entry.lastAt = Math.max(entry.lastAt, new Date(post.Timestamp).getTime() || 0);
+        postOwner.set(String(post.Post_ID), key);
+      });
+      comments.forEach(comment => {
+        const key = getStudentViewItemKey(comment, 'Commenter_Name', rosterIds);
+        if (key) ensure(key, String(comment.Commenter_Name || '').trim()).comments.push(comment);
+        const ownerKey = postOwner.get(String(comment.Post_ID));
+        if (ownerKey && ownerKey !== key && entries.has(ownerKey)) entries.get(ownerKey).received += 1;
+      });
+      const all = Array.from(entries.values());
+      all.forEach(entry => {
+        entry.posts.sort((a, b) => (new Date(a.Timestamp).getTime() || 0) - (new Date(b.Timestamp).getTime() || 0));
+        entry.comments.sort((a, b) => (new Date(b.Timestamp).getTime() || 0) - (new Date(a.Timestamp).getTime() || 0));
+      });
+      const byName = (a, b) => a.name.localeCompare(b.name, 'ko');
+      const missing = all.filter(entry => entry.isRoster && entry.posts.length === 0).sort(byName);
+      const submitted = all.filter(entry => entry.isRoster && entry.posts.length > 0)
+        .sort(studentViewSort === 'name' ? byName : ((a, b) => (a.posts.length - b.posts.length) || byName(a, b)));
+      const guests = all.filter(entry => !entry.isRoster).sort(byName);
+      return { topics, postById, posts, missing, submitted, guests, order: missing.concat(submitted, guests), rosterCount: roster.length };
+    }
+
+    function getStudentViewEntry(model) {
+      let entry = model.order.find(item => item.key === studentViewSelectedKey);
+      if (!entry) {
+        entry = model.submitted[0] || model.missing[0] || model.guests[0] || null;
+        studentViewSelectedKey = entry ? entry.key : '';
+      }
+      return entry;
+    }
+
+    function studentViewInitial(name) {
+      return escapeHtml(Array.from(String(name || '?').trim())[0] || '?');
+    }
+
+    function studentViewMatchesSearch(entry) {
+      const term = normalizeSearchText(studentViewSearch);
+      return !term || normalizeSearchText(entry.name).includes(term);
+    }
+
+    function renderStudentViewListItem(entry) {
+      const active = entry.key === studentViewSelectedKey;
+      const meta = entry.isRoster && entry.posts.length === 0
+        ? `<span class="student-view-badge">${entry.comments.length > 0 ? '글 없음 · 댓글 ' + entry.comments.length : '미제출'}</span>`
+        : `<span class="student-view-count">글 ${entry.posts.length} · 댓글 ${entry.comments.length}</span>`;
+      return `<li><button type="button" class="student-view-item${active ? ' is-active' : ''}" data-action="student-view-open" data-key="${escapeHtml(entry.key)}" aria-current="${active ? 'true' : 'false'}">
+          <span class="student-view-avatar" aria-hidden="true">${entry.isRoster ? studentViewInitial(entry.name) : '?'}</span>
+          <span class="student-view-name">${escapeHtml(entry.name)}</span>${meta}</button></li>`;
+    }
+
+    function renderStudentViewGroup(title, entries) {
+      const visible = entries.filter(studentViewMatchesSearch);
+      if (visible.length === 0) return '';
+      return `<section class="student-view-group"><h3 class="student-view-group-title">${escapeHtml(title)} (${visible.length})</h3><ul class="student-view-list-items">${visible.map(renderStudentViewListItem).join('')}</ul></section>`;
+    }
+
+    function renderStudentViewSummary(model) {
+      const rosterNote = studentViewRosterLoading && !studentViewRoster
+        ? '<span class="student-view-pill">학생 명단을 불러오는 중…</span>'
+        : studentViewRosterError
+          ? `<span class="student-view-pill is-missing">${escapeHtml(studentViewRosterError)}</span> <button type="button" class="student-view-link-btn" data-action="student-view-reload">다시 불러오기</button>`
+          : '';
+      let pills = '';
+      if (model.rosterCount > 0) {
+        const names = model.missing.slice(0, STUDENT_VIEW_MISSING_NAMES_MAX).map(entry => escapeHtml(entry.name)).join(' · ');
+        const more = model.missing.length > STUDENT_VIEW_MISSING_NAMES_MAX ? ` 외 ${model.missing.length - STUDENT_VIEW_MISSING_NAMES_MAX}명` : '';
+        pills = `<span class="student-view-pill">명단 ${model.rosterCount}명</span>
+          <span class="student-view-pill is-done">글 낸 학생 ${model.submitted.length}명</span>
+          <span class="student-view-pill${model.missing.length ? ' is-missing' : ''}">아직 안 낸 학생 ${model.missing.length}명</span>
+          ${model.missing.length ? `<span class="student-view-missing-names">${names}${more}</span>` : ''}`;
+      } else if (studentViewRoster) {
+        pills = `<span class="student-view-pill">글·댓글 쓴 이름 ${model.guests.length}명</span><span class="student-view-note">[학생 관리]에 등록된 학생 계정이 없어 아직 안 낸 학생은 셀 수 없어요.</span>`;
+      }
+      const tab = (key, label) => `<button type="button" class="student-view-tab${studentViewTab === key ? ' is-active' : ''}" data-action="student-view-tab" data-tab="${key}" aria-pressed="${studentViewTab === key}">${label}</button>`;
+      return `<div class="student-view-summary">${rosterNote}${pills}<span class="student-view-tabs" role="group" aria-label="학생별 보기 방식">${tab('one', '학생 한 명씩')}${tab('matrix', '제출 현황표')}</span></div>`;
+    }
+
+    function renderStudentViewPostCard(post) {
+      const id = escapeHtml(String(post.Post_ID));
+      const kind = getPostAttachmentKind(post);
+      const time = getPostCardTimeDisplay(post.Timestamp);
+      const commentCount = allComments.filter(c => String(c.Post_ID) === String(post.Post_ID) && String(c.Status) !== 'Deleted').length;
+      const excerpt = String(getPostDisplayData(post).content || '').replace(/\s+/g, ' ').trim().slice(0, 70);
+      return `<li><button type="button" class="student-view-post" data-action="open-table-post" data-post-id="${id}">
+          <span class="student-view-post-kind">${renderTableAttachmentCell(post, kind)}</span>
+          <span class="student-view-post-title">${escapeHtml(String(post.Name || '제목 없음'))}${post.approval === 'Pending' ? ' <span class="pending-post-badge">승인 대기</span>' : ''}</span>
+          <span class="student-view-post-meta">${escapeHtml(String(post.Topic || ''))} · <time datetime="${escapeHtml(time.dateTime)}">${escapeHtml(time.label)}</time></span>
+          ${excerpt ? `<span class="student-view-post-excerpt">${escapeHtml(excerpt)}</span>` : ''}
+          <span class="student-view-post-foot"><span>${renderIcon('heart', { size: 13 })} ${Math.max(0, Number(post.likeCount) || 0)}</span><span>${renderIcon('comment', { size: 13 })} ${commentCount}</span></span>
+        </button></li>`;
+    }
+
+    function renderStudentViewDetail(model, entry) {
+      if (!entry) {
+        return `<div class="student-view-detail"><div class="empty-state empty-state--panel"><p class="board-empty-title">아직 보여 줄 학생이 없어요.</p><p class="board-empty-desc">[학생 관리]에서 학생 계정을 등록하거나, 학생이 글을 올리면 여기에 모여요.</p></div></div>`;
+      }
+      const index = model.order.indexOf(entry);
+      const lastAt = entry.lastAt ? getPostCardTimeDisplay(new Date(entry.lastAt).toISOString()).label : '';
+      const sub = [entry.isRoster ? '학생 계정' : '손님(이름으로 묶음)', lastAt ? '마지막 글 ' + lastAt : ''].filter(Boolean).join(' · ');
+      const stat = (value, label) => `<div class="student-view-stat"><b>${value}</b><span>${label}</span></div>`;
+      const topicChips = model.topics.map(topic => {
+        const name = String(topic.Topic_Name);
+        const done = entry.posts.some(post => String(post.Topic || '').trim() === name.trim());
+        return `<span class="student-view-topic${done ? ' is-done' : ' is-missing'}">${done ? renderIcon('check', { size: 13 }) : '<span aria-hidden="true">—</span>'}<span>${escapeHtml(name)}</span><span class="sr-only">${done ? '냄' : '안 냄'}</span></span>`;
+      }).join('');
+      const postsHtml = entry.posts.length
+        ? `<ul class="student-view-posts">${entry.posts.map(renderStudentViewPostCard).join('')}</ul>`
+        : '<p class="student-view-empty-line">이 프로젝트에 올린 글이 없어요.</p>';
+      const shownComments = studentViewShowAllComments ? entry.comments : entry.comments.slice(0, STUDENT_VIEW_COMMENTS_PREVIEW);
+      const commentsHtml = entry.comments.length
+        ? `<ul class="student-view-comments">${shownComments.map(comment => {
+            const target = model.postById.get(String(comment.Post_ID));
+            const owner = target ? String(target.Author_Name || '') : '';
+            const title = target ? String(target.Name || '제목 없음') : '';
+            return `<li><button type="button" class="student-view-comment" data-action="open-table-post" data-post-id="${escapeHtml(String(comment.Post_ID))}">
+                <span class="student-view-comment-to">${renderIcon('arrow-right', { size: 13 })} <b>${escapeHtml(owner)}</b> 「${escapeHtml(title)}」</span>
+                <span class="student-view-comment-text">${escapeHtml(String(comment.Comment_Content || ''))}</span></button></li>`;
+          }).join('')}</ul>${entry.comments.length > STUDENT_VIEW_COMMENTS_PREVIEW && !studentViewShowAllComments
+            ? `<button type="button" class="student-view-link-btn" data-action="student-view-more-comments">댓글 ${entry.comments.length - STUDENT_VIEW_COMMENTS_PREVIEW}개 더 보기</button>` : ''}`
+        : '<p class="student-view-empty-line">쓴 댓글이 없어요.</p>';
+      let pdfHtml = '';
+      if (entry.isRoster) {
+        const pdf = studentViewPdf.key === entry.key ? studentViewPdf : null;
+        const safeUrl = pdf && pdf.url ? safeExternalUrl(pdf.url) : '';
+        pdfHtml = `<button type="button" class="board-header-pill-btn student-view-pdf-btn" data-action="student-view-pdf" ${pdf && pdf.busy ? 'disabled' : ''}>${renderIcon('file-text', { size: 16 })}<span>${pdf && pdf.busy ? 'PDF 만드는 중…' : 'PDF 포트폴리오'}</span></button>`
+          + (safeUrl ? `<a class="student-view-pdf-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(pdf.fileName || 'PDF 열기')}</a>` : '')
+          + (pdf && pdf.error ? `<span class="student-view-pdf-error">${escapeHtml(pdf.error)}</span>` : '');
+      }
+      return `<div class="student-view-detail" aria-live="polite">
+          <button type="button" class="student-view-back" data-action="student-view-back">${renderIcon('chevron-left', { size: 18 })}<span>학생 목록</span></button>
+          <div class="student-view-head"><span class="student-view-avatar is-large" aria-hidden="true">${entry.isRoster ? studentViewInitial(entry.name) : '?'}</span>
+            <div><h2 class="student-view-title">${escapeHtml(entry.name)}</h2><p class="student-view-sub">${escapeHtml(sub)}</p></div></div>
+          <div class="student-view-stats">${stat(entry.posts.length, '올린 글')}${stat(entry.comments.length, '쓴 댓글')}${stat(entry.likes, '받은 하트')}${stat(entry.received, '받은 댓글')}</div>
+          ${model.topics.length ? `<div class="student-view-topics"><span class="student-view-topics-label">주제별 제출</span>${topicChips}</div>` : ''}
+          <h3 class="student-view-section-title">올린 글 ${entry.posts.length}개</h3>${postsHtml}
+          <h3 class="student-view-section-title">쓴 댓글 ${entry.comments.length}개</h3>${commentsHtml}
+          <div class="student-view-actions">
+            <button type="button" class="board-header-pill-btn" data-action="student-view-step" data-dir="-1" ${index <= 0 ? 'disabled' : ''}>${renderIcon('chevron-left', { size: 16 })}<span>이전 학생</span></button>
+            <button type="button" class="board-header-pill-btn" data-action="student-view-step" data-dir="1" ${index >= model.order.length - 1 ? 'disabled' : ''}><span>다음 학생</span>${renderIcon('chevron-right', { size: 16 })}</button>
+            <span class="student-view-actions-gap"></span>
+            <button type="button" class="board-header-pill-btn student-view-print-btn" data-action="student-view-print" ${entry.posts.length || entry.comments.length ? '' : 'disabled'}>${renderIcon('printer', { size: 16 })}<span>이 학생 인쇄</span></button>
+            ${pdfHtml}
+          </div>
+        </div>`;
+    }
+
+    function getStudentViewTopicCount(entry, topicName) {
+      return entry.posts.filter(post => String(post.Topic || '').trim() === String(topicName).trim()).length;
+    }
+
+    function renderStudentViewMatrix(model) {
+      const rows = model.order.slice().filter(studentViewMatchesSearch);
+      const rosterRows = model.order.filter(entry => entry.isRoster);
+      const head = model.topics.map(topic => `<th scope="col">${escapeHtml(String(topic.Topic_Name))}</th>`).join('');
+      const body = rows.map(entry => {
+        const cells = model.topics.map(topic => {
+          const count = getStudentViewTopicCount(entry, topic.Topic_Name);
+          const pending = entry.posts.some(post => String(post.Topic || '').trim() === String(topic.Topic_Name).trim() && post.approval === 'Pending');
+          return count > 0
+            ? `<td class="is-done"><span class="student-view-cell">${renderIcon('check', { size: 14 })}${count > 1 ? '<span>' + count + '</span>' : ''}${pending ? '<span class="pending-post-badge">대기</span>' : ''}</span></td>`
+            : '<td class="is-missing"><span aria-hidden="true">—</span><span class="sr-only">안 냄</span></td>';
+        }).join('');
+        const missingRow = entry.isRoster && entry.posts.length === 0;
+        return `<tr class="${missingRow ? 'is-missing-row' : ''}"><th scope="row"><button type="button" class="student-view-matrix-name" data-action="student-view-open" data-key="${escapeHtml(entry.key)}" data-tab="one">${escapeHtml(entry.name)}</button>${entry.isRoster ? '' : ' <span class="student-view-guest">손님</span>'}</th>${cells}<td>${entry.comments.length}</td><td>${entry.likes}</td></tr>`;
+      }).join('');
+      const base = model.rosterCount > 0 ? rosterRows : model.order;
+      const foot = model.topics.map(topic => `<td>${base.filter(entry => getStudentViewTopicCount(entry, topic.Topic_Name) > 0).length} / ${base.length}</td>`).join('');
+      const empty = rows.length === 0 ? `<tr><td colspan="${model.topics.length + 3}" class="student-view-empty-line">보여 줄 학생이 없어요.</td></tr>` : '';
+      return `<div class="student-view-matrix-wrap">
+          <div class="student-view-matrix-tools"><span class="student-view-search-wrap">${renderIcon('search', { size: 16 })}<input type="search" id="studentViewSearchMatrix" class="student-view-search" placeholder="이름 찾기" aria-label="학생 이름 찾기" value="${escapeHtml(studentViewSearch)}"></span>
+            <button type="button" class="board-header-pill-btn student-view-print-btn" data-action="student-view-print-matrix">${renderIcon('printer', { size: 16 })}<span>현황표 인쇄</span></button></div>
+          <div class="post-table-scroll"><table class="student-view-matrix"><caption class="sr-only">학생별 주제 제출 현황. 빈칸은 아직 안 낸 주제.</caption>
+            <thead><tr><th scope="col">이름</th>${head}<th scope="col">쓴 댓글</th><th scope="col">받은 하트</th></tr></thead>
+            <tbody>${body}${empty}</tbody>
+            ${model.topics.length && base.length ? `<tfoot><tr><th scope="row">${model.rosterCount > 0 ? '낸 학생(명단)' : '낸 사람'}</th>${foot}<td></td><td></td></tr></tfoot>` : ''}
+          </table></div></div>`;
+    }
+
+    function buildStudentView() {
+      const wrap = document.createElement('div');
+      wrap.className = 'student-view' + (studentViewMobileOpen ? ' is-detail-open' : '');
+      if (!studentViewRoster && !studentViewRosterLoading && !studentViewRosterError) ensureStudentViewRoster(false);
+      const model = buildStudentViewModel();
+      const entry = getStudentViewEntry(model);
+      if (studentViewTab === 'matrix') {
+        wrap.innerHTML = renderStudentViewSummary(model) + renderStudentViewMatrix(model);
+        return wrap;
+      }
+      const list = `<div class="student-view-list">
+          <div class="student-view-list-tools"><span class="student-view-search-wrap">${renderIcon('search', { size: 16 })}<input type="search" id="studentViewSearch" class="student-view-search" placeholder="이름 찾기" aria-label="학생 이름 찾기" value="${escapeHtml(studentViewSearch)}"></span>
+            <label class="student-view-sort"><span>정렬</span><select class="student-view-sort-select" aria-label="학생 목록 정렬"><option value="few"${studentViewSort === 'few' ? ' selected' : ''}>글 적은 순</option><option value="name"${studentViewSort === 'name' ? ' selected' : ''}>이름순</option></select></label></div>
+          ${renderStudentViewGroup('아직 안 낸 학생', model.missing)}
+          ${renderStudentViewGroup('글 낸 학생', model.submitted)}
+          ${renderStudentViewGroup('명단에 없는 이름 (손님)', model.guests)}
+        </div>`;
+      wrap.innerHTML = renderStudentViewSummary(model) + `<div class="student-view-body">${list}${renderStudentViewDetail(model, entry)}</div>`;
+      return wrap;
+    }
+
+    function openStudentViewEntry(key, tab) {
+      studentViewSelectedKey = String(key || '');
+      studentViewShowAllComments = false;
+      studentViewMobileOpen = true;
+      if (tab) studentViewTab = tab;
+      renderBoard();
+      const detail = document.querySelector('.student-view-detail');
+      if (detail && window.matchMedia && window.matchMedia('(max-width: 680px)').matches) {
+        const container = document.getElementById('boardContainer');
+        if (container) container.scrollTop = 0;
+      }
+    }
+
+    function stepStudentView(dir) {
+      const model = buildStudentViewModel();
+      const index = model.order.findIndex(entry => entry.key === studentViewSelectedKey);
+      const next = model.order[index + (Number(dir) < 0 ? -1 : 1)];
+      if (next) openStudentViewEntry(next.key);
+    }
+
+    async function requestStudentViewPdf() {
+      if (!isTeacherMode || studentViewPdf.busy) return;
+      const model = buildStudentViewModel();
+      const entry = getStudentViewEntry(model);
+      if (!entry || !entry.isRoster) return;
+      studentViewPdf = { key: entry.key, busy: true, url: '', fileName: '', error: '' };
+      renderBoard();
+      const result = await sendGASRequest({ action: 'exportStudentPortfolio', userId: entry.userId, includeComments: true });
+      if (studentViewPdf.key !== entry.key) return;
+      studentViewPdf = result && result.success && result.url
+        ? { key: entry.key, busy: false, url: result.url, fileName: result.fileName || 'PDF 열기', error: '' }
+        : { key: entry.key, busy: false, url: '', fileName: '', error: (result && result.message) || 'PDF를 만들지 못했어요.' };
+      if (currentView === 'students') renderBoard();
+    }
+
+    async function printStudentViewRegion(html, landscape) {
+      const region = document.getElementById('tablePrintRegion');
+      const pageStyle = document.getElementById('tablePrintPageStyle');
+      if (!region) return;
+      region.className = 'table-print-region ' + (landscape ? 'is-checklist' : 'is-content');
+      region.innerHTML = html;
+      if (pageStyle) pageStyle.textContent = landscape ? '@page { size: A4 landscape; margin: 12mm; }' : '@page { size: A4 portrait; margin: 14mm; }';
+      document.body.classList.add('is-printing-table');
+      if (!landscape && region.querySelector('img')) {
+        showToastNotification('사진을 불러오는 중이에요. 잠시 뒤 인쇄 창이 열려요.', 'info');
+        await waitForPrintImages(region, 8000);
+      }
+      window.addEventListener('afterprint', cleanupTablePrint, { once: true });
+      window.print();
+    }
+
+    function printStudentViewEntry() {
+      if (!isTeacherMode) return;
+      const model = buildStudentViewModel();
+      const entry = getStudentViewEntry(model);
+      if (!entry) return;
+      const board = getCurrentBoard();
+      const now = new Date();
+      const counts = buildCommentCountMap(entry.posts.map(post => post.Post_ID));
+      const items = buildTablePrintHtml('content', entry.posts, counts, true).replace(/^<header[\s\S]*?<\/header>/, '');
+      const comments = entry.comments.map(comment => {
+        const target = model.postById.get(String(comment.Post_ID));
+        return `<li><b>${escapeHtml(target ? String(target.Author_Name || '') : '')} 「${escapeHtml(target ? String(target.Name || '') : '')}」</b> ${escapeHtml(String(comment.Comment_Content || ''))}</li>`;
+      }).join('');
+      const head = `<header class="print-head"><p class="print-tag">교사용 출력물</p><h1>${escapeHtml(entry.name)} · ${escapeHtml(board ? String(board.Board_Name || '') : '')}</h1><p>${now.getFullYear()}년 ${now.getMonth() + 1}월 ${now.getDate()}일 출력 · 글 ${entry.posts.length}개 · 쓴 댓글 ${entry.comments.length}개 · 받은 하트 ${entry.likes}개</p></header>`;
+      const commentsSection = comments ? `<article class="print-post"><h2>쓴 댓글</h2><ul class="print-post-comments">${comments}</ul></article>` : '';
+      printStudentViewRegion(head + items + commentsSection, false);
+    }
+
+    function printStudentViewMatrix() {
+      if (!isTeacherMode) return;
+      const model = buildStudentViewModel();
+      const board = getCurrentBoard();
+      const now = new Date();
+      const head = `<header class="print-head"><p class="print-tag">교사용 출력물</p><h1>${escapeHtml(board ? String(board.Board_Name || '') : '')} 제출 현황표</h1><p>${now.getFullYear()}년 ${now.getMonth() + 1}월 ${now.getDate()}일 출력${model.rosterCount ? ` · 명단 ${model.rosterCount}명 · 아직 안 낸 학생 ${model.missing.length}명` : ''}</p></header>`;
+      const th = model.topics.map(topic => `<th>${escapeHtml(String(topic.Topic_Name))}</th>`).join('');
+      const rows = model.order.map((entry, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(entry.name)}${entry.isRoster ? '' : ' (손님)'}</td>${model.topics.map(topic => {
+        const count = getStudentViewTopicCount(entry, topic.Topic_Name);
+        return `<td>${count > 0 ? (count > 1 ? '✓ ' + count : '✓') : ''}</td>`;
+      }).join('')}<td>${entry.comments.length}</td><td>${entry.likes}</td><td class="print-memo"></td></tr>`).join('');
+      printStudentViewRegion(`${head}<table class="print-table"><thead><tr><th>#</th><th>이름</th>${th}<th>쓴 댓글</th><th>받은 하트</th><th class="print-memo">메모</th></tr></thead><tbody>${rows}</tbody></table>`, true);
+    }
+
     function renderBoard() {
       syncBoardSnapshotNotice();
       if (currentBoardId === null) return;
+      /* [v1.15.0] 학생별 보기는 교사만. 교사 모드가 풀리면 표 보기로. */
+      if (currentView === 'students' && !isTeacherMode) {
+        currentView = 'table';
+        syncBoardViewControlsUI();
+      }
       closeOpenPostCardMenus();
       closeOpenTopicMenus();
       const canWrite = canWriteCurrentBoard();
@@ -8720,6 +9127,8 @@
         }
       } else if (currentView === 'table') {
         fragment.appendChild(buildPostTableView(displayPosts));
+      } else if (currentView === 'students') {
+        fragment.appendChild(buildStudentView());
       } else {
         // 담벼락(Masonry) / 타임라인 뷰
         if (displayPosts.length === 0 && currentView !== 'timeline') {
@@ -16567,6 +16976,9 @@ var qrcode = function() {
         showToastNotification("교사 모드가 해제되었습니다.", "success");
         tableSelectedIds.clear();
         cleanupTablePrint();
+        studentViewRoster = null;
+        studentViewRosterError = '';
+        resetStudentViewState();
         refreshIdentityUI();
         await loadData(true);
         await processOfflineQueue(true);
