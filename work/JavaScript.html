@@ -10082,7 +10082,8 @@
           </article>
         </div>`;
       }
-      /* [v1.13.1] 파일 글도 본문을 아래 글 칸에 보인다: 처음엔 3줄, [글 펼치기]로 화면 절반까지(그 안에서 스크롤). */
+      /* [v1.13.1] 파일 글도 본문을 아래 글 칸에 보인다: 처음엔 3줄, [글 펼치기]로 화면 절반까지(그 안에서 스크롤).
+         [v1.13.2] 글 칸은 사진·문서 위에 겹치지 않고 그 아래 줄에 놓인다(has-caption-row). 넘기기 단추는 사진 영역 가운데. */
       const captionBodyText = String(displayData.content || '').trim();
       const captionExpanded = Boolean(captionBodyText) && presentCaptionExpandedPostId === postId;
       const captionLinkUrl = displayData.link ? safeExternalUrl(displayData.link.url) : '';
@@ -10114,10 +10115,12 @@
             </div>
           </header>
           <div class="present-main${presentModeCommentsVisible ? ' has-comments' : ''}">
-            <div class="present-media-content">
-              ${contentHtml}
-              ${prevButtonHtml}
-              ${nextButtonHtml}
+            <div class="present-media-content${hasFile ? ' has-caption-row' : ''}">
+              <div class="present-stage-area">
+                ${contentHtml}
+                ${prevButtonHtml}
+                ${nextButtonHtml}
+              </div>
               ${caption}
               <div class="present-key-hint"><span class="present-key-hint-fine">${keyHintFine}</span><span class="present-key-hint-touch">${keyHintTouch}</span></div>
             </div>

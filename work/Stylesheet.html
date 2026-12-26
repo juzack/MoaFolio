@@ -10407,6 +10407,23 @@
       overflow: hidden;
     }
 
+    /* [v1.13.2] 사진·문서와 넘기기 단추를 담는 영역. 파일 글은 그 아래 줄에 글 칸이 온다. */
+    .present-stage-area {
+      position: relative;
+      display: flex;
+      width: 100%;
+      min-width: 0;
+      min-height: 0;
+      flex: 1 1 auto;
+      align-items: stretch;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .present-media-content.has-caption-row {
+      flex-direction: column;
+    }
+
     .present-image-stage,
     .present-file-stage {
       display: flex;
@@ -10810,14 +10827,38 @@
       color: var(--inverse-primary);
     }
 
+    /* [v1.13.2] 글 칸은 사진 아래 별도 줄(겹치지 않음). 펼치면 화면 절반까지 커지고, 스크롤 막대는 화면 오른쪽 끝에 둔다(글 폭은 1200px로 묶음). */
+    .present-media-content.has-caption-row .present-caption {
+      position: relative;
+      right: auto;
+      bottom: auto;
+      left: auto;
+      min-height: 0;
+      flex: 0 0 auto;
+      justify-content: flex-start;
+      padding: 16px 40px 18px;
+      border-top: 1px solid var(--border-dark-subtle);
+      background: var(--inverse-surface);
+      pointer-events: auto;
+    }
+
+    .present-media-content.has-caption-row .present-key-hint {
+      top: 12px;
+      bottom: auto;
+    }
+
     .present-caption.is-expanded {
       max-height: 50%;
-      background: var(--surface-scrim-dark);
     }
 
     .present-caption.is-expanded .present-caption-body {
       display: block;
-      max-height: calc(50vh - 150px);
+      max-width: none;
+      min-height: 0;
+      max-height: none;
+      flex: 1 1 auto;
+      padding-right: max(0px, calc(100% - 1200px));
+      box-sizing: border-box;
       overflow-y: auto;
       overscroll-behavior: contain;
       pointer-events: auto;
@@ -11142,6 +11183,10 @@
 
       .present-caption-body {
         font-size: clamp(14px, calc(16px * var(--present-text-scale, 1)), 22px);
+      }
+
+      .present-media-content.has-caption-row .present-caption {
+        padding: 12px 16px 14px;
       }
 
       .present-caption-meta {
