@@ -294,6 +294,7 @@
     let appSettings = {};
 
     const ICONS = {
+      'printer': '<polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect>',
       'arrow-left': '<line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline>',
       'kanban': '<rect x="3" y="4" width="5" height="16" rx="1.2"></rect><rect x="10" y="4" width="5" height="11" rx="1.2"></rect><rect x="17" y="4" width="4" height="14" rx="1.2"></rect>',
       'masonry': '<rect x="3" y="3" width="7" height="7" rx="1.2"></rect><rect x="14" y="3" width="7" height="7" rx="1.2"></rect><rect x="14" y="14" width="7" height="7" rx="1.2"></rect><rect x="3" y="14" width="7" height="7" rx="1.2"></rect>',
@@ -1113,7 +1114,11 @@
        교사가 기본값을 바꾸면(값이 달라지면) 그 기억은 쓰지 않고 다시 교사 기본값부터 보여 준다. */
     const BOARD_VIEW_MEMORY_KEY = 'moafolio_board_view_prefs';
     const BOARD_VIEW_MEMORY_MAX = 60;
-    const ALLOWED_BOARD_VIEWS = ['kanban', 'masonry', 'timeline'];
+    const ALLOWED_BOARD_VIEWS = ['kanban', 'masonry', 'timeline', 'table'];
+    /* [v1.13.0] 위쪽 주제 칩(전체·주제별 거르기)을 쓰는 보기. 칸반은 열이 주제라 따로. */
+    function isTopicFilterView(view) {
+      return view === 'masonry' || view === 'timeline' || view === 'table';
+    }
     const ALLOWED_BOARD_SORTS = ['asc', 'desc'];
     let boardEntryViewSettled = true;
     let boardEntryViewTouched = false;
@@ -1180,11 +1185,18 @@
       return safeStorageSet(localStorage, BOARD_VIEW_MEMORY_KEY, JSON.stringify(memory));
     }
 
+    /* [v1.13.0] 좁은 화면(680px 이하)의 보기 고르기 펼침 칸. 넓은 화면은 단추 4개. */
+    function syncBoardViewSelect() {
+      const select = document.getElementById('boardViewSelect');
+      if (select && select.value !== currentView) select.value = currentView;
+    }
+
     function syncBoardViewControlsUI() {
       const map = {
         kanban: document.getElementById('btnViewKanban'),
         masonry: document.getElementById('btnViewMasonry'),
-        timeline: document.getElementById('btnViewTimeline')
+        timeline: document.getElementById('btnViewTimeline'),
+        table: document.getElementById('btnViewTable')
       };
       Object.entries(map).forEach(([key, btn]) => {
         if (!btn) return;
@@ -1192,6 +1204,7 @@
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
       });
+      syncBoardViewSelect();
       const sortAsc = document.getElementById('btnSortAsc');
       const sortDesc = document.getElementById('btnSortDesc');
       if (sortAsc) { sortAsc.classList.toggle('active', currentSortOrder === 'asc'); sortAsc.setAttribute('aria-checked', String(currentSortOrder === 'asc')); }
@@ -2436,6 +2449,14 @@
               case 'toggle-comments': handleCommentToggle(control.dataset.postId); break;
               case 'open-comments-detail': openPostCommentsInDetail(control.dataset.postId); break;
               case 'toggle-pin': togglePostPin(control.dataset.postId); break;
+              case 'table-sort': cycleTableSort(control.dataset.sortKey); break;
+              case 'open-table-post': openViewModal(control.dataset.postId); break;
+              case 'table-bulk': startTableBulk(control.dataset.op); break;
+              case 'clear-table-select': clearTableSelection(); break;
+              case 'open-table-print': openTablePrintModal(control.dataset.range); break;
+              case 'run-table-print': runTablePrint(); break;
+              case 'choose-move-topic': chooseMoveTopic(control.dataset.topic); break;
+              case 'open-move-topic': openMoveTopicModal({ mode: 'single', postId: control.dataset.postId }); break;
               case 'set-post-color': setPostColor(control.dataset.postId, control.dataset.color || ''); break;
               case 'approve-post': moderatePost(control.dataset.postId, 'approve'); break;
               case 'reject-post': moderatePost(control.dataset.postId, 'reject'); break;
@@ -2736,6 +2757,17 @@
             } else if (event.target.id === 'boardSearchMine') {
               boardSearchMineOnly = event.target.checked;
               renderBoard();
+            } else if (event.target.matches('.table-select-checkbox')) {
+              toggleTableSelect(event.target.dataset.postId, event.target.checked);
+            } else if (event.target.matches('.table-select-all')) {
+              toggleTableSelectAll(event.target.checked);
+            } else if (event.target.matches('.table-sort-select')) {
+              setTableSortFromSelect(event.target.value);
+            } else if (event.target.name === 'tablePrintKind') {
+              syncTablePrintOptions();
+            } else if (event.target.id === 'boardViewSelect') {
+              changeView(event.target.value);
+              rememberBoardViewChoice(currentBoardId, 'view', currentView);
             } else if (event.target.id === 'lobbySortSelect') {
               setLobbySort(event.target.value);
             } else if (event.target.id === 'boardCoverFileInput') {
@@ -4696,10 +4728,11 @@
       return index < rest.length ? rest[index] : rest[0];
     }
 
+    /* [v1.13.0] 화면 순서: 카드(칸반·담벼락·타임라인) 또는 표의 줄('.post-row'). 발표 순서·승인 대기 순서가 이 순서를 따른다. */
     function getPendingQueueIds() {
       const board = document.getElementById('board');
       const screenOrder = board
-        ? Array.from(board.querySelectorAll('.post-card[data-post-id]')).map(card => card.dataset.postId)
+        ? Array.from(board.querySelectorAll('.post-card[data-post-id], .post-row[data-post-id]')).map(card => card.dataset.postId)
         : [];
       const pendingIds = allPosts
         .filter(post => post.Board_ID === currentBoardId && post.approval === 'Pending'
@@ -4792,7 +4825,7 @@
       'addBoard', 'editBoard', 'deleteBoard', 'toggleBoardVisibility',
       'updateBoardPermissions', 'updateSettings', 'resetStudentPassword',
       'touchBoard', 'restoreTrash', 'restoreTrashBatch', 'purgeTrash', 'emptyTrash',
-      'toggleReaction', 'toggleCommentReaction', 'pinPost', 'setPostColor', 'approvePost',
+      'toggleReaction', 'toggleCommentReaction', 'pinPost', 'setPostColor', 'approvePost', 'bulkPostAction',
       'setTopicHidden', 'updateBoardPolicy',
       'bulkRegisterStudents', 'cloneBoard', 'exportStudentPortfolio'
     ]);
@@ -7008,6 +7041,7 @@
       if (board && board.isPending) return false;
       boardVisitSeq++;
       openedCardPreviews.clear();
+      resetTableViewState();
       currentBoardId = boardId;
       syncBoardIdInUrl(boardId);
       allPosts = [];
@@ -7050,6 +7084,7 @@
     function goToLobby() {
       boardVisitSeq++;
       openedCardPreviews.clear();
+      resetTableViewState();
       closeOpenPostCardMenus();
       closeOpenTopicMenus();
       setBoardSortMenuOpen(false);
@@ -7290,16 +7325,18 @@
 
     function changeView(viewType) {
       if (viewType === 'timeline') timelineResetScroll = true;
-      const fromWall = currentView === 'masonry' || currentView === 'timeline';
+      const fromWall = isTopicFilterView(currentView);
       if (fromWall) lastWallTopicFilter = currentTopicFilter;
       openedCardPreviews.clear();
+      if (viewType !== currentView) resetTableViewState();
       currentView = viewType;
       /* [v1.12.0] 담벼락·타임라인끼리 바꿀 때는 고른 주제를 유지. 칸반은 주제 거르기를 쓰지 않으므로 전체로(끌기 유지). */
       currentTopicFilter = viewType === 'kanban' ? 'All' : (fromWall ? currentTopicFilter : lastWallTopicFilter);
       const map = {
         kanban: document.getElementById('btnViewKanban'),
         masonry: document.getElementById('btnViewMasonry'),
-        timeline: document.getElementById('btnViewTimeline')
+        timeline: document.getElementById('btnViewTimeline'),
+        table: document.getElementById('btnViewTable')
       };
       Object.entries(map).forEach(([key, btn]) => {
         if (!btn) return;
@@ -7307,6 +7344,7 @@
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
       });
+      syncBoardViewSelect();
       
       applySorting(true);
     }
@@ -7316,6 +7354,8 @@
      */
     function changeSortOrder(orderType) {
       if (currentView === 'timeline') timelineResetScroll = true;
+      /* [v1.13.0] 머리글의 등록순·최신순을 고르면 표의 칸 정렬은 풀고 그 순서를 따른다. */
+      tableSort = { key: '', dir: 'asc' };
       currentSortOrder = orderType;
       const sortAsc = document.getElementById('btnSortAsc');
       const sortDesc = document.getElementById('btnSortDesc');
@@ -7539,7 +7579,7 @@
         return;
       }
 
-      if (currentView === 'masonry' || currentView === 'timeline') {
+      if (isTopicFilterView(currentView)) {
         filterContainer.style.display = 'flex';
         boardContainer.classList.add('has-filter');
         
@@ -7924,6 +7964,537 @@
     /**
      * 현재 선택된 캔버스 보드 화면을 렌더링합니다.
      */
+    /* [v1.13.0] 표 보기: 한 줄에 글 하나. 칸 머리를 누르면 그 칸으로 정렬(한 번 더 누르면 반대로, 세 번째는 원래 순서).
+       원래 순서 = 다른 보기와 같은 순서(고정 글 먼저, 등록순/최신순). 교사는 체크박스로 여러 글을 골라 한 번에 처리한다.
+       휴대폰(680px 이하)은 같은 표를 CSS로 한 줄 목록처럼 보여 주고, 정렬은 위쪽 고르기 칸으로 한다. */
+    const TABLE_SORT_KEYS = ['title', 'author', 'topic', 'kind', 'time', 'likes', 'comments', 'status'];
+    const TABLE_SORT_LABELS = { title: '제목', author: '작성자', topic: '주제', kind: '첨부', time: '올린 때', likes: '하트', comments: '댓글', status: '상태' };
+    const TABLE_BULK_MAX = 50;
+    let tableSort = { key: '', dir: 'asc' };
+    const tableSelectedIds = new Set();
+    let tableBulkInProgress = false;
+
+    function resetTableViewState() {
+      tableSort = { key: '', dir: 'asc' };
+      tableSelectedIds.clear();
+    }
+
+    function canUseTableBulk() {
+      return isTeacherMode && canWriteCurrentBoard();
+    }
+
+    function getPostAttachmentKind(post) {
+      const mime = String(post && post.File_MimeType || '');
+      if (post && post.File_ID && mime) {
+        if (mime.startsWith('image/')) return 'image';
+        if (mime.startsWith('video/')) return 'video';
+        if (mime.startsWith('audio/')) return 'audio';
+        if (mime === 'application/pdf') return 'pdf';
+        return 'file';
+      }
+      const display = getPostDisplayData(post);
+      return display && display.link ? 'link' : '';
+    }
+
+    const ATTACHMENT_KIND_LABELS = { image: '사진', video: '영상', audio: '소리', pdf: 'PDF', file: '파일', link: '링크', '': '' };
+
+    function getPostStatusRank(post) {
+      if (post.approval === 'Pending') return 0;
+      if (isPostPinned(post)) return 1;
+      return 2;
+    }
+
+    function buildCommentCountMap(postIds) {
+      const wanted = new Set(postIds.map(String));
+      const counts = new Map();
+      allComments.forEach(comment => {
+        const pid = String(comment.Post_ID);
+        if (!wanted.has(pid) || String(comment.Status) === 'Deleted') return;
+        counts.set(pid, (counts.get(pid) || 0) + 1);
+      });
+      return counts;
+    }
+
+    function sortPostsForTable(posts, sort, commentCounts) {
+      if (!sort || !sort.key) return posts.slice();
+      const dir = sort.dir === 'desc' ? -1 : 1;
+      const value = post => {
+        switch (sort.key) {
+          case 'title': return String(post.Name || '');
+          case 'author': return String(post.Author_Name || '');
+          case 'topic': return String(post.Topic || '');
+          case 'kind': return ATTACHMENT_KIND_LABELS[getPostAttachmentKind(post)] || '';
+          case 'time': return new Date(post.Timestamp).getTime() || 0;
+          case 'likes': return Math.max(0, Number(post.likeCount) || 0);
+          case 'comments': return commentCounts.get(String(post.Post_ID)) || 0;
+          case 'status': return getPostStatusRank(post);
+          default: return 0;
+        }
+      };
+      return posts
+        .map((post, index) => ({ post, index, v: value(post) }))
+        .sort((a, b) => {
+          let diff;
+          if (typeof a.v === 'number' && typeof b.v === 'number') diff = a.v - b.v;
+          else diff = String(a.v).localeCompare(String(b.v), 'ko', { numeric: true });
+          return diff !== 0 ? diff * dir : a.index - b.index;
+        })
+        .map(item => item.post);
+    }
+
+    function cycleTableSort(key) {
+      if (!TABLE_SORT_KEYS.includes(key)) return;
+      if (tableSort.key !== key) tableSort = { key: key, dir: 'asc' };
+      else if (tableSort.dir === 'asc') tableSort = { key: key, dir: 'desc' };
+      else tableSort = { key: '', dir: 'asc' };
+      renderBoard();
+    }
+
+    function setTableSortFromSelect(raw) {
+      const [key, dir] = String(raw || '').split(':');
+      tableSort = TABLE_SORT_KEYS.includes(key) ? { key: key, dir: dir === 'desc' ? 'desc' : 'asc' } : { key: '', dir: 'asc' };
+      renderBoard();
+    }
+
+    function getTableRowsForCurrentView(displayPosts) {
+      const posts = displayPosts.filter(post => !post.isOfflinePending && !post.uploadState);
+      const counts = buildCommentCountMap(posts.map(post => post.Post_ID));
+      return { posts: sortPostsForTable(posts, tableSort, counts), counts: counts };
+    }
+
+    function renderTableAttachmentCell(post, kind) {
+      if (kind === 'image' || kind === 'video') {
+        const thumbId = encodeURIComponent(String(post.File_ID));
+        const thumb = "https:\/\/drive.google.com/thumbnail?id=" + thumbId + "&sz=w160";
+        return `<span class="post-table-thumb"><img src="${escapeHtml(thumb)}" alt="" loading="lazy" decoding="async"></span><span class="post-table-kind-label">${ATTACHMENT_KIND_LABELS[kind]}</span>`;
+      }
+      if (!kind) return '<span class="post-table-muted" aria-label="첨부 없음">—</span>';
+      const icon = { audio: 'music', pdf: 'file-text', file: 'file', link: 'link' }[kind] || 'file';
+      return `<span class="post-table-kind">${renderIcon(icon, { size: 15 })}<span class="post-table-kind-label">${ATTACHMENT_KIND_LABELS[kind]}</span></span>`;
+    }
+
+    function renderTableStatusCell(post, hiddenTopics) {
+      const parts = [];
+      if (hiddenTopics && hiddenTopics.has(String(post.Topic || ''))) parts.push('<span class="post-table-hidden">숨긴 주제</span>');
+      if (post.approval === 'Pending') parts.push('<span class="pending-post-badge">승인 대기</span>');
+      if (isPostPinned(post)) parts.push(`<span class="post-table-pin">${renderIcon('pin', { size: 13 })}<span>고정</span></span>`);
+      return parts.join('');
+    }
+
+    function getTableSortSelectValue() {
+      return tableSort.key ? tableSort.key + ':' + tableSort.dir : '';
+    }
+
+    function buildPostTableView(displayPosts) {
+      const wrap = document.createElement('div');
+      wrap.className = 'post-table-view';
+      const { posts, counts } = getTableRowsForCurrentView(displayPosts);
+      const bulk = canUseTableBulk();
+      const hiddenTopics = new Set(allTopics.filter(t => t.Board_ID === currentBoardId && isTrueValue(t.isHidden)).map(t => String(t.Topic_Name)));
+      const visibleIds = new Set(posts.map(post => String(post.Post_ID)));
+      Array.from(tableSelectedIds).forEach(id => { if (!visibleIds.has(id)) tableSelectedIds.delete(id); });
+      const selectedCount = tableSelectedIds.size;
+      const allSelected = bulk && posts.length > 0 && posts.every(post => tableSelectedIds.has(String(post.Post_ID)));
+
+      const sortOptions = ['<option value="">기본 순서 (' + (currentSortOrder === 'desc' ? '최신순' : '등록순') + ')</option>']
+        .concat(TABLE_SORT_KEYS.map(key => {
+          const asc = key === 'time' || key === 'likes' || key === 'comments' ? ' (적은·이른 것부터)' : ' (가나다순)';
+          const desc = key === 'time' || key === 'likes' || key === 'comments' ? ' (많은·늦은 것부터)' : ' (거꾸로)';
+          return `<option value="${key}:asc">${TABLE_SORT_LABELS[key]}${key === 'status' ? ' (대기 먼저)' : asc}</option><option value="${key}:desc">${TABLE_SORT_LABELS[key]}${key === 'status' ? ' (대기 나중)' : desc}</option>`;
+        })).join('');
+      const printButton = isTeacherMode
+        ? `<button type="button" class="board-header-pill-btn post-table-print-btn" data-action="open-table-print">${renderIcon('printer', { size: 16 })}<span>인쇄</span></button>`
+        : '';
+      const selectAllMobile = bulk && posts.length > 0
+        ? `<label class="post-table-select-all-mobile"><input type="checkbox" class="table-select-all" ${allSelected ? 'checked' : ''}><span>모두 고르기</span></label>`
+        : '';
+      const toolbar = `
+        <div class="post-table-toolbar">
+          <span class="post-table-count" aria-live="polite">글 ${posts.length}개</span>
+          ${selectAllMobile}
+          <label class="post-table-sort-mobile"><span>정렬</span><select class="table-sort-select" aria-label="표 정렬">${sortOptions}</select></label>
+          ${printButton}
+        </div>`;
+
+      let bulkBar = '';
+      if (bulk && selectedCount > 0) {
+        const disabled = tableBulkInProgress ? 'disabled' : '';
+        bulkBar = `
+          <div class="post-table-bulkbar" role="toolbar" aria-label="고른 글 ${selectedCount}개 처리">
+            <strong class="post-table-bulk-count">${selectedCount}개 고름</strong>
+            <button type="button" class="post-table-bulk-btn is-primary" data-action="table-bulk" data-op="approve" ${disabled}>${renderIcon('check', { size: 15 })}<span>승인</span></button>
+            <button type="button" class="post-table-bulk-btn" data-action="table-bulk" data-op="pin" ${disabled}>${renderIcon('pin', { size: 15 })}<span>고정</span></button>
+            <button type="button" class="post-table-bulk-btn" data-action="table-bulk" data-op="unpin" ${disabled}>${renderIcon('pin-off', { size: 15 })}<span>고정 해제</span></button>
+            <button type="button" class="post-table-bulk-btn" data-action="table-bulk" data-op="move" ${disabled}>${renderIcon('arrow-right', { size: 15 })}<span>주제 옮기기</span></button>
+            <button type="button" class="post-table-bulk-btn post-table-bulk-print" data-action="open-table-print" data-range="selected" ${disabled}>${renderIcon('printer', { size: 15 })}<span>고른 글 인쇄</span></button>
+            <button type="button" class="post-table-bulk-btn is-danger" data-action="table-bulk" data-op="trash" ${disabled}>${renderIcon('trash', { size: 15 })}<span>휴지통</span></button>
+            <button type="button" class="post-table-bulk-clear" data-action="clear-table-select">선택 해제</button>
+          </div>`;
+      }
+
+      const th = (key, extraClass) => {
+        const active = tableSort.key === key;
+        const ariaSort = active ? (tableSort.dir === 'desc' ? 'descending' : 'ascending') : 'none';
+        const arrow = active ? (tableSort.dir === 'desc' ? '▼' : '▲') : '';
+        return `<th scope="col" class="post-table-th${extraClass ? ' ' + extraClass : ''}" aria-sort="${ariaSort}"><button type="button" class="post-table-sort-btn" data-action="table-sort" data-sort-key="${key}">${TABLE_SORT_LABELS[key]}<span class="post-table-sort-arrow" aria-hidden="true">${arrow}</span></button></th>`;
+      };
+      const selectHead = bulk
+        ? `<th scope="col" class="post-table-th post-table-col-select"><input type="checkbox" class="table-select-all" aria-label="보이는 글 모두 고르기" ${allSelected ? 'checked' : ''} ${posts.length === 0 ? 'disabled' : ''}></th>`
+        : '';
+
+      const rows = posts.map(post => {
+        const id = String(post.Post_ID);
+        const safeId = escapeHtml(id);
+        const kind = getPostAttachmentKind(post);
+        const title = String(post.Name || '제목 없음');
+        const excerpt = String(getPostDisplayData(post).content || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        const time = getPostCardTimeDisplay(post.Timestamp);
+        const likes = Math.max(0, Number(post.likeCount) || 0);
+        const comments = counts.get(id) || 0;
+        const selected = tableSelectedIds.has(id);
+        const selectCell = bulk
+          ? `<td class="post-table-col-select"><input type="checkbox" class="table-select-checkbox" data-post-id="${safeId}" aria-label="${escapeHtml(title)} 고르기" ${selected ? 'checked' : ''}></td>`
+          : '';
+        return `<tr class="post-row${selected ? ' is-selected' : ''}${post.approval === 'Pending' ? ' is-pending' : ''}" data-post-id="${safeId}">
+            ${selectCell}
+            <td class="post-table-col-title"><button type="button" class="post-table-title-btn" data-action="open-table-post" data-post-id="${safeId}"><span class="post-table-title">${escapeHtml(title)}</span>${post.isMine === true ? getMineBadgeHtml() : ''}</button>${excerpt ? `<span class="post-table-excerpt">${escapeHtml(excerpt)}</span>` : ''}</td>
+            <td class="post-table-col-author">${escapeHtml(String(post.Author_Name || ''))}</td>
+            <td class="post-table-col-topic">${escapeHtml(String(post.Topic || ''))}</td>
+            <td class="post-table-col-kind">${renderTableAttachmentCell(post, kind)}</td>
+            <td class="post-table-col-time"><time datetime="${escapeHtml(time.dateTime)}" title="${escapeHtml(time.exact)}">${escapeHtml(time.label)}</time></td>
+            <td class="post-table-col-num post-table-col-likes" aria-label="하트 ${likes}개"><span class="post-table-num-icon" aria-hidden="true">${renderIcon('heart', { size: 13 })}</span>${likes}</td>
+            <td class="post-table-col-num post-table-col-comments" aria-label="댓글 ${comments}개"><span class="post-table-num-icon" aria-hidden="true">${renderIcon('comment', { size: 13 })}</span>${comments}</td>
+            <td class="post-table-col-status">${renderTableStatusCell(post, hiddenTopics)}</td>
+          </tr>`;
+      }).join('');
+
+      const emptyRow = posts.length === 0
+        ? `<tr class="post-table-empty"><td colspan="${bulk ? 9 : 8}">${boardSearchTerm ? '찾는 글이 없어요.' : '아직 올라온 글이 없어요.'}</td></tr>`
+        : '';
+
+      wrap.innerHTML = `${toolbar}${bulkBar}
+        <div class="post-table-scroll">
+          <table class="post-table${bulk ? ' has-select' : ''}">
+            <caption class="sr-only">글 목록 표. 칸 머리 단추를 누르면 그 칸으로 정렬합니다.</caption>
+            <thead><tr>${selectHead}${th('title', 'post-table-col-title')}${th('author')}${th('topic')}${th('kind')}${th('time')}${th('likes', 'post-table-col-num')}${th('comments', 'post-table-col-num')}${th('status')}</tr></thead>
+            <tbody>${rows}${emptyRow}</tbody>
+          </table>
+        </div>`;
+      const sortSelect = wrap.querySelector('select.table-sort-select');
+      if (sortSelect) sortSelect.value = getTableSortSelectValue();
+      return wrap;
+    }
+
+    function getVisibleTablePostIds() {
+      return Array.from(document.querySelectorAll('#board .post-table tbody tr.post-row[data-post-id]')).map(row => row.dataset.postId);
+    }
+
+    function toggleTableSelect(postId, checked) {
+      if (!canUseTableBulk()) return;
+      const id = String(postId);
+      if (checked) tableSelectedIds.add(id);
+      else tableSelectedIds.delete(id);
+      renderBoard();
+    }
+
+    function toggleTableSelectAll(checked) {
+      if (!canUseTableBulk()) return;
+      const ids = getVisibleTablePostIds();
+      if (checked) ids.forEach(id => tableSelectedIds.add(id));
+      else ids.forEach(id => tableSelectedIds.delete(id));
+      renderBoard();
+    }
+
+    function clearTableSelection() {
+      tableSelectedIds.clear();
+      renderBoard();
+    }
+
+    const TABLE_BULK_DONE_LABELS = { approve: '승인했어요', pin: '고정했어요', unpin: '고정을 풀었어요', move: '옮겼어요', trash: '휴지통으로 보냈어요' };
+
+    /* 서버 bulkPostAction을 50개씩 나눠 보낸다. 다 받은 뒤 결과를 화면에 반영하고 한 번 동기화한다. */
+    async function runTableBulkAction(op, extra) {
+      if (!canUseTableBulk() || tableBulkInProgress) return;
+      const visibleOrder = getVisibleTablePostIds();
+      const ids = visibleOrder.filter(id => tableSelectedIds.has(id));
+      if (ids.length === 0) return;
+      const actionBoardId = currentBoardId;
+      const actionVisit = captureBoardVisit();
+      tableBulkInProgress = true;
+      renderBoard();
+      const results = [];
+      let fatal = null;
+      let driveResult = null;
+      try {
+        for (let i = 0; i < ids.length; i += TABLE_BULK_MAX) {
+          const chunk = ids.slice(i, i + TABLE_BULK_MAX);
+          const payload = { action: 'bulkPostAction', boardId: actionBoardId, op: op, postIds: chunk };
+          if (op === 'move') payload.newTopic = extra && extra.newTopic;
+          const result = await sendGASRequest(payload);
+          if (!result || !result.success) { fatal = result || {}; break; }
+          (result.results || []).forEach(item => results.push(item));
+          if (result.driveWarning) driveResult = result;
+        }
+      } finally {
+        tableBulkInProgress = false;
+      }
+      if (!isSameBoardVisit(actionVisit)) return;
+      const okIds = new Set(results.filter(item => item.success).map(item => String(item.postId)));
+      if (op === 'trash') {
+        allPosts = allPosts.filter(post => !okIds.has(String(post.Post_ID)));
+        allComments = allComments.filter(comment => !okIds.has(String(comment.Post_ID)));
+      } else {
+        results.forEach(item => {
+          if (!item.success) return;
+          const post = allPosts.find(p => String(p.Post_ID) === String(item.postId));
+          if (!post) return;
+          if (op === 'approve') post.approval = 'Approved';
+          if (op === 'pin' || op === 'unpin') {
+            post.isPinned = op === 'pin';
+            if (item.changed) post.pinnedAt = op === 'pin' ? (item.pinnedAt || new Date().toISOString()) : '';
+          }
+          if (op === 'move') {
+            post.Topic = item.topic;
+            if (typeof item.sortOrder === 'number') post.Sort_Order = item.sortOrder;
+          }
+        });
+      }
+      okIds.forEach(id => tableSelectedIds.delete(id));
+      if (op === 'approve') {
+        const board = getCurrentBoard();
+        if (board) board.pendingCount = allPosts.filter(p => p.Board_ID === currentBoardId && p.approval === 'Pending').length;
+      }
+      applySorting(true);
+      const failCount = ids.length - okIds.size;
+      const unchanged = results.filter(item => item.success && item.changed === false).length;
+      const unchangedNote = unchanged > 0 ? ` (${unchanged}개는 이미 그 상태)` : '';
+      if (fatal && okIds.size === 0) {
+        showToastNotification(fatal.message || '처리하지 못했어요. 잠시 뒤 다시 해 주세요.', 'error');
+      } else if (failCount > 0) {
+        showToastNotification(`${okIds.size}개 ${TABLE_BULK_DONE_LABELS[op]}${unchangedNote}. ${failCount}개는 처리하지 못했어요(이미 지워졌거나 바뀐 글).`, 'warning');
+      } else {
+        showToastNotification(`${okIds.size}개 ${TABLE_BULK_DONE_LABELS[op]}${unchangedNote}.`, 'success');
+      }
+      if (driveResult) showDriveShareWarning(driveResult, 'delete', '글은');
+      syncState();
+    }
+
+    function startTableBulk(op) {
+      if (!canUseTableBulk() || tableBulkInProgress) return;
+      const count = getVisibleTablePostIds().filter(id => tableSelectedIds.has(id)).length;
+      if (count === 0) return;
+      if (op === 'move') {
+        openMoveTopicModal({ mode: 'bulk', count: count });
+        return;
+      }
+      if (op === 'trash') {
+        showConfirm(`고른 글 ${count}개를 휴지통으로 보낼까요? 댓글도 함께 옮겨지고, 휴지통에서 글마다 되살릴 수 있어요.`, () => runTableBulkAction('trash'), null, '휴지통으로 보내기', 'info');
+        return;
+      }
+      runTableBulkAction(op);
+    }
+
+    /* [v1.13.0] 주제 옮기기 창: 카드 메뉴(글 하나)와 표 일괄 처리(여러 글)가 같은 창을 쓴다. */
+    let moveTopicContext = null;
+
+    function getMovableTopics() {
+      return allTopics
+        .filter(topic => topic.Board_ID === currentBoardId)
+        .filter(topic => isTeacherMode || !isTrueValue(topic.isHidden))
+        .map(topic => ({ name: String(topic.Topic_Name), hidden: isTrueValue(topic.isHidden) }));
+    }
+
+    function openMoveTopicModal(context) {
+      const modal = document.getElementById('moveTopicModal');
+      const list = document.getElementById('moveTopicList');
+      const desc = document.getElementById('moveTopicDesc');
+      if (!modal || !list) return;
+      const topics = getMovableTopics();
+      let currentTopic = '';
+      if (context.mode === 'single') {
+        const post = allPosts.find(p => String(p.Post_ID) === String(context.postId));
+        if (!post) return;
+        currentTopic = String(post.Topic || '');
+        if (desc) desc.textContent = `'${String(post.Name || '제목 없음')}'을(를) 옮길 주제를 고르세요.`;
+      } else if (desc) {
+        desc.textContent = `고른 글 ${context.count}개를 옮길 주제를 고르세요. 옮긴 글은 그 주제의 맨 뒤에 붙어요.`;
+      }
+      moveTopicContext = context;
+      list.innerHTML = topics.map(topic => {
+        const isCurrent = context.mode === 'single' && topic.name === currentTopic;
+        const tags = (topic.hidden ? '<span class="move-topic-tag">숨긴 주제 · 학생에게 안 보여요</span>' : '') + (isCurrent ? '<span class="move-topic-tag">지금 주제</span>' : '');
+        return `<button type="button" class="move-topic-option${isCurrent ? ' is-current' : ''}" data-action="choose-move-topic" data-topic="${escapeHtml(topic.name)}" ${isCurrent ? 'disabled aria-disabled="true"' : ''}>
+            <span class="move-topic-name">${escapeHtml(topic.name)}</span>${tags}</button>`;
+      }).join('') || '<p class="move-topic-empty">옮길 수 있는 주제가 없어요.</p>';
+      modal.style.display = 'flex';
+      const first = list.querySelector('button:not([disabled])');
+      if (first) focusDialogElement(first);
+    }
+
+    async function chooseMoveTopic(topicName) {
+      const context = moveTopicContext;
+      moveTopicContext = null;
+      closeModal('moveTopicModal');
+      if (!context) return;
+      if (context.mode === 'bulk') {
+        await runTableBulkAction('move', { newTopic: topicName });
+        return;
+      }
+      await movePostToTopicFromMenu(context.postId, topicName);
+    }
+
+    /* 카드 메뉴 [주제 옮기기]: 서버 movePost(다음 글 없이 = 그 주제 맨 뒤). 고정 글도 주제는 옮길 수 있다(고정은 그대로). */
+    async function movePostToTopicFromMenu(postId, newTopic) {
+      if (!requireBoardWritePermission()) return;
+      const post = allPosts.find(p => String(p.Post_ID) === String(postId));
+      if (!post || post.isOfflinePending || String(post.Topic) === String(newTopic)) return;
+      const actionVisit = captureBoardVisit();
+      const previousTopic = post.Topic;
+      const previousOrder = post.Sort_Order;
+      post.Topic = newTopic;
+      post.Sort_Order = computeClientSortOrder(currentBoardId, newTopic, null, post.Post_ID);
+      applySorting(true);
+      const result = await sendGASRequest({ action: 'movePost', postId: post.Post_ID, boardId: currentBoardId, newTopic: newTopic, nextPostId: null });
+      if (!isSameBoardVisit(actionVisit)) return;
+      if (!result.success) {
+        post.Topic = previousTopic;
+        post.Sort_Order = previousOrder;
+        applySorting(true);
+        showToastNotification('주제를 옮기지 못했어요: ' + (result.message || ''), 'error');
+        return;
+      }
+      if (typeof result.sortOrder === 'number') post.Sort_Order = result.sortOrder;
+      applySorting(true);
+      showToastNotification(`'${newTopic}'(으)로 옮겼어요.`, 'success');
+      syncState();
+    }
+
+    /* [v1.13.0] 표 인쇄(교사만). 종류: checklist(점검표, A4 가로) | content(내용 포함, A4 세로). 범위: visible | selected.
+       인쇄할 내용을 #tablePrintRegion에 만들고 body에 is-printing-table을 붙여 그 영역만 찍는다. */
+    let tablePrintRange = 'visible';
+
+    function openTablePrintModal(range) {
+      if (!isTeacherMode) return;
+      const modal = document.getElementById('tablePrintModal');
+      if (!modal) return;
+      const selectedCount = getVisibleTablePostIds().filter(id => tableSelectedIds.has(id)).length;
+      tablePrintRange = range === 'selected' && selectedCount > 0 ? 'selected' : 'visible';
+      const visibleCount = getVisibleTablePostIds().length;
+      const visibleLabel = document.getElementById('tablePrintVisibleLabel');
+      const selectedLabel = document.getElementById('tablePrintSelectedLabel');
+      const selectedRadio = document.getElementById('tablePrintRangeSelected');
+      const visibleRadio = document.getElementById('tablePrintRangeVisible');
+      if (visibleLabel) visibleLabel.textContent = `지금 보이는 글 ${visibleCount}개`;
+      if (selectedLabel) selectedLabel.textContent = selectedCount > 0 ? `고른 글 ${selectedCount}개` : '고른 글 (먼저 체크박스로 고르세요)';
+      if (selectedRadio) {
+        selectedRadio.disabled = selectedCount === 0;
+        selectedRadio.checked = tablePrintRange === 'selected';
+      }
+      if (visibleRadio) visibleRadio.checked = tablePrintRange === 'visible';
+      syncTablePrintOptions();
+      modal.style.display = 'flex';
+      const first = modal.querySelector('input[name="tablePrintKind"]:checked');
+      if (first) focusDialogElement(first);
+    }
+
+    function syncTablePrintOptions() {
+      const kind = (document.querySelector('input[name="tablePrintKind"]:checked') || {}).value || 'checklist';
+      const commentsRow = document.getElementById('tablePrintCommentsRow');
+      if (commentsRow) commentsRow.hidden = kind !== 'content';
+    }
+
+    function formatPrintDateTime(timestamp) {
+      const date = new Date(timestamp);
+      if (!Number.isFinite(date.getTime())) return '';
+      const pad = n => String(n).padStart(2, '0');
+      return `${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function buildTablePrintHtml(kind, posts, counts, withComments) {
+      const board = getCurrentBoard();
+      const boardName = board ? String(board.Board_Name || '') : '';
+      const topicPart = currentTopicFilter !== 'All' ? ' · ' + currentTopicFilter : '';
+      const now = new Date();
+      const sortLabel = tableSort.key ? `${TABLE_SORT_LABELS[tableSort.key]} ${tableSort.dir === 'desc' ? '▼' : '▲'}` : (currentSortOrder === 'desc' ? '최신순' : '등록순');
+      const meta = `${now.getFullYear()}년 ${now.getMonth() + 1}월 ${now.getDate()}일 출력 · 글 ${posts.length}개 · ${escapeHtml(sortLabel)}${boardSearchTerm ? ' · 검색: ' + escapeHtml(boardSearchTerm) : ''}`;
+      const head = `<header class="print-head"><p class="print-tag">교사용 출력물</p><h1>${escapeHtml(boardName)}${escapeHtml(topicPart)}${kind === 'checklist' ? ' 점검표' : ''}</h1><p>${meta}</p></header>`;
+      if (kind === 'checklist') {
+        const rows = posts.map((post, index) => {
+          const status = [post.approval === 'Pending' ? '승인 대기' : '', isPostPinned(post) ? '고정' : ''].filter(Boolean).join(', ');
+          return `<tr><td>${index + 1}</td><td>${escapeHtml(String(post.Name || ''))}</td><td>${escapeHtml(String(post.Author_Name || ''))}</td><td>${escapeHtml(String(post.Topic || ''))}</td><td>${escapeHtml(formatPrintDateTime(post.Timestamp))}</td><td>${ATTACHMENT_KIND_LABELS[getPostAttachmentKind(post)] || ''}</td><td>${Math.max(0, Number(post.likeCount) || 0)}</td><td>${counts.get(String(post.Post_ID)) || 0}</td><td>${status}</td><td></td><td></td></tr>`;
+        }).join('');
+        return `${head}<table class="print-table"><thead><tr><th>#</th><th>제목</th><th>작성자</th><th>주제</th><th>올린 때</th><th>첨부</th><th>하트</th><th>댓글</th><th>상태</th><th class="print-check">확인</th><th class="print-memo">메모</th></tr></thead><tbody>${rows}</tbody></table>`;
+      }
+      const items = posts.map(post => {
+        const kindName = getPostAttachmentKind(post);
+        const display = getPostDisplayData(post);
+        const photoId = encodeURIComponent(String(post.File_ID));
+        const photoUrl = "https:\/\/drive.google.com/thumbnail?id=" + photoId + "&sz=w400";
+        const photo = kindName === 'image' || kindName === 'video'
+          ? `<img class="print-post-photo" src="${escapeHtml(photoUrl)}" alt="${escapeHtml(String(post.Name || '게시글'))} 첨부 사진" loading="eager">`
+          : '';
+        const link = display.link ? `<p class="print-post-link">링크: ${escapeHtml(String(display.link.title || ''))} ${escapeHtml(String(display.link.url || ''))}</p>` : '';
+        const status = [post.approval === 'Pending' ? '승인 대기' : '', isPostPinned(post) ? '고정' : ''].filter(Boolean).join(', ');
+        const metaLine = [String(post.Author_Name || ''), String(post.Topic || ''), formatPrintDateTime(post.Timestamp), ATTACHMENT_KIND_LABELS[kindName] || '', '하트 ' + Math.max(0, Number(post.likeCount) || 0), '댓글 ' + (counts.get(String(post.Post_ID)) || 0), status].filter(Boolean).map(escapeHtml).join(' · ');
+        let commentsHtml = '';
+        if (withComments) {
+          const list = allComments.filter(c => String(c.Post_ID) === String(post.Post_ID) && String(c.Status) !== 'Deleted');
+          if (list.length) {
+            commentsHtml = `<ul class="print-post-comments">${list.map(c => `<li><b>${escapeHtml(String(c.Commenter_Name || ''))}</b> ${escapeHtml(String(c.Comment_Content || ''))}</li>`).join('')}</ul>`;
+          }
+        }
+        return `<article class="print-post">${photo}<h2>${escapeHtml(String(post.Name || '제목 없음'))}</h2><p class="print-post-meta">${metaLine}</p><div class="print-post-body">${escapeHtml(String(display.content || ''))}</div>${link}${commentsHtml}</article>`;
+      }).join('');
+      return `${head}${items}`;
+    }
+
+    function waitForPrintImages(region, timeoutMs) {
+      const images = Array.from(region.querySelectorAll('img'));
+      if (images.length === 0) return Promise.resolve();
+      const each = images.map(img => (img.complete ? Promise.resolve() : new Promise(resolve => {
+        img.addEventListener('load', resolve, { once: true });
+        img.addEventListener('error', resolve, { once: true });
+      })));
+      return Promise.race([Promise.all(each), new Promise(resolve => setTimeout(resolve, timeoutMs))]);
+    }
+
+    function cleanupTablePrint() {
+      document.body.classList.remove('is-printing-table');
+      const region = document.getElementById('tablePrintRegion');
+      if (region) region.innerHTML = '';
+      const pageStyle = document.getElementById('tablePrintPageStyle');
+      if (pageStyle) pageStyle.textContent = '';
+    }
+
+    async function runTablePrint() {
+      if (!isTeacherMode) return;
+      const kind = (document.querySelector('input[name="tablePrintKind"]:checked') || {}).value === 'content' ? 'content' : 'checklist';
+      const range = (document.querySelector('input[name="tablePrintRange"]:checked') || {}).value === 'selected' ? 'selected' : 'visible';
+      const withComments = Boolean(document.getElementById('tablePrintComments') && document.getElementById('tablePrintComments').checked);
+      const order = getVisibleTablePostIds();
+      const ids = range === 'selected' ? order.filter(id => tableSelectedIds.has(id)) : order;
+      const posts = ids.map(id => allPosts.find(p => String(p.Post_ID) === id)).filter(Boolean);
+      closeModal('tablePrintModal');
+      if (posts.length === 0) {
+        showToastNotification('인쇄할 글이 없어요.', 'warning');
+        return;
+      }
+      const counts = buildCommentCountMap(posts.map(p => p.Post_ID));
+      const region = document.getElementById('tablePrintRegion');
+      const pageStyle = document.getElementById('tablePrintPageStyle');
+      if (!region) return;
+      region.className = 'table-print-region is-' + kind;
+      region.innerHTML = buildTablePrintHtml(kind, posts, counts, withComments);
+      if (pageStyle) pageStyle.textContent = kind === 'checklist' ? '@page { size: A4 landscape; margin: 12mm; }' : '@page { size: A4 portrait; margin: 14mm; }';
+      document.body.classList.add('is-printing-table');
+      if (kind === 'content' && region.querySelector('img')) {
+        showToastNotification('사진을 불러오는 중이에요. 잠시 뒤 인쇄 창이 열려요.', 'info');
+        await waitForPrintImages(region, 8000);
+      }
+      window.addEventListener('afterprint', cleanupTablePrint, { once: true });
+      window.print();
+    }
+
     function renderBoard() {
       syncBoardSnapshotNotice();
       if (currentBoardId === null) return;
@@ -7982,7 +8553,7 @@
 
       // 담벼락/타임라인 뷰인 경우 선택한 주제 필터 적용
       let displayPosts = currentPosts;
-      if (currentView === 'masonry' || currentView === 'timeline') {
+      if (isTopicFilterView(currentView)) {
         if (currentTopicFilter !== 'All') {
           displayPosts = currentPosts.filter(p => String(p.Topic).trim() === String(currentTopicFilter).trim());
         }
@@ -8141,6 +8712,8 @@
           addColBtn.addEventListener('click', openTopicModal);
           fragment.appendChild(addColBtn);
         }
+      } else if (currentView === 'table') {
+        fragment.appendChild(buildPostTableView(displayPosts));
       } else {
         // 담벼락(Masonry) / 타임라인 뷰
         if (displayPosts.length === 0 && currentView !== 'timeline') {
@@ -8808,6 +9381,11 @@
                 ${pendingPostPinIds.has(String(post.Post_ID)) ? 'disabled' : ''}>
                 <span class="post-card-menu-icon">${renderIcon(isPostPinned(post) ? 'pin-off' : 'pin', { size: 16 })}</span><span>${isPostPinned(post) ? '고정 해제' : '고정'}</span></button>`
             : '';
+          const otherTopicCount = getMovableTopics().filter(topic => topic.name !== String(post.Topic || '')).length;
+          const moveButton = otherTopicCount > 0
+            ? `<button type="button" role="menuitem" class="post-card-menu-item has-icon"
+              data-action="open-move-topic" data-post-id="${menuPostId}"><span class="post-card-menu-icon">${renderIcon('arrow-right', { size: 16 })}</span><span>주제 옮기기</span></button>`
+            : '';
           writeMenuHtml = `
             ${pinButton}
             <div class="post-card-color-group" role="group" aria-label="카드 색상">
@@ -8820,6 +9398,7 @@
             <div class="post-card-menu-divider" aria-hidden="true"></div>
             <button type="button" role="menuitem" class="post-card-menu-item has-icon"
               data-action="open-edit-post" data-post-id="${menuPostId}"><span class="post-card-menu-icon">${renderIcon('edit', { size: 16 })}</span><span>편집</span></button>
+            ${moveButton}
             <button type="button" role="menuitem" class="post-card-menu-item has-icon menu-item-danger"
               data-action="delete-post" data-post-id="${menuPostId}"><span class="post-card-menu-icon">${renderIcon('trash', { size: 16 })}</span><span>삭제</span></button>`;
         }
@@ -9189,10 +9768,10 @@
     function getPresentModePosts(postId, trigger) {
       const board = document.getElementById('board');
       if (!board) return [String(postId)];
-      const matchingCard = Array.from(board.querySelectorAll('.post-card[data-post-id]'))
+      const matchingCard = Array.from(board.querySelectorAll('.post-card[data-post-id], .post-row[data-post-id]'))
         .find(card => card.dataset.postId === String(postId));
-      const sourceCard = trigger?.closest('.post-card') || matchingCard;
-      let cards = Array.from(board.querySelectorAll('.post-card[data-post-id]'));
+      const sourceCard = trigger?.closest('.post-card, .post-row') || matchingCard;
+      let cards = Array.from(board.querySelectorAll('.post-card[data-post-id], .post-row[data-post-id]'));
       if (currentView === 'kanban' && sourceCard?.closest('.column')) {
         cards = Array.from(sourceCard.closest('.column').querySelectorAll('.post-card[data-post-id]'));
       }
@@ -9232,7 +9811,7 @@
         const first = collectPresentGroups().find(group => group.postIds.length > 0);
         return first ? first.postIds[0] : '';
       }
-      const card = Array.from(board.querySelectorAll('.post-card[data-post-id]')).find(item => isPresentableCard(item, board));
+      const card = Array.from(board.querySelectorAll('.post-card[data-post-id], .post-row[data-post-id]')).find(item => isPresentableCard(item, board));
       return card ? card.dataset.postId : '';
     }
 
@@ -15935,6 +16514,8 @@ var qrcode = function() {
         clearLobbySnapshot();
         clearBoardSnapshots();
         showToastNotification("교사 모드가 해제되었습니다.", "success");
+        tableSelectedIds.clear();
+        cleanupTablePrint();
         refreshIdentityUI();
         await loadData(true);
         await processOfflineQueue(true);

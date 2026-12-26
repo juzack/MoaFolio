@@ -193,7 +193,21 @@
           <span class="ui-icon" data-icon="timeline"></span>
           <span class="view-seg-label">타임라인</span>
         </button>
+        <button type="button" class="view-seg-btn" id="btnViewTable" data-action="change-view" data-view="table"
+          aria-pressed="false" aria-label="표 보기" title="표 보기">
+          <span class="ui-icon" data-icon="layout-list"></span>
+          <span class="view-seg-label">표</span>
+        </button>
       </div>
+      <label class="view-select-wrap" for="boardViewSelect">
+        <span class="sr-only">보기 방식</span>
+        <select id="boardViewSelect" class="view-select">
+          <option value="kanban">칸반</option>
+          <option value="masonry">담벼락</option>
+          <option value="timeline">타임라인</option>
+          <option value="table">표</option>
+        </select>
+      </label>
 
       <div class="board-sort-menu-wrap">
         <button type="button" id="boardSortMenuTrigger" class="board-header-pill-btn"
@@ -340,7 +354,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.12.1</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.13.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -886,6 +900,7 @@
           <button type="button" role="radio" class="board-cover-option" data-action="select-board-default-view" data-default-view="kanban" aria-checked="true">칸반</button>
           <button type="button" role="radio" class="board-cover-option" data-action="select-board-default-view" data-default-view="masonry" aria-checked="false">담벼락</button>
           <button type="button" role="radio" class="board-cover-option" data-action="select-board-default-view" data-default-view="timeline" aria-checked="false">타임라인</button>
+          <button type="button" role="radio" class="board-cover-option" data-action="select-board-default-view" data-default-view="table" aria-checked="false">표</button>
         </div>
         <p id="boardDefaultSortHeading" class="board-default-sort-heading">처음 정렬</p>
         <div id="boardDefaultSortPicker" class="board-default-options" role="radiogroup" aria-labelledby="boardDefaultSortHeading">
@@ -1193,6 +1208,49 @@
       </div>
     </div>
   </div>
+
+  <!-- [v1.13.0] 주제 옮기기: 카드 메뉴(글 하나)와 표에서 고른 글(여러 개)이 같이 쓴다 -->
+  <div class="modal-overlay" id="moveTopicModal">
+    <div class="modal-content dialog" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="moveTopicModalTitle" aria-describedby="moveTopicDesc"><button type="button" class="modal-close" data-action="close-modal" data-modal="moveTopicModal" aria-label="닫기">&times;</button>
+      <h2 id="moveTopicModalTitle" class="display-font">주제 옮기기</h2>
+      <p id="moveTopicDesc" class="move-topic-desc"></p>
+      <div id="moveTopicList" class="move-topic-list"></div>
+    </div>
+  </div>
+
+  <!-- [v1.13.0] 표 인쇄(교사만): 종류와 범위를 고르고 브라우저 인쇄 창을 연다 -->
+  <div class="modal-overlay" id="tablePrintModal">
+    <div class="modal-content dialog" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="tablePrintModalTitle"><button type="button" class="modal-close" data-action="close-modal" data-modal="tablePrintModal" aria-label="닫기">&times;</button>
+      <h2 id="tablePrintModalTitle" class="display-font">인쇄</h2>
+      <fieldset class="print-option-group">
+        <legend>무엇을 인쇄할까요?</legend>
+        <div class="print-kind-cards">
+          <label class="print-kind-card"><input type="radio" name="tablePrintKind" value="checklist" checked>
+            <span class="print-preview is-landscape" aria-hidden="true"><i class="pp-heading"></i><span class="pp-row is-head"><i class="pp-num"></i><i class="pp-title"></i><i class="pp-cell"></i><i class="pp-cell"></i><i class="pp-box"></i><i class="pp-memo"></i></span><span class="pp-row"><i class="pp-num"></i><i class="pp-title"></i><i class="pp-cell"></i><i class="pp-cell"></i><i class="pp-box"></i><i class="pp-memo"></i></span><span class="pp-row"><i class="pp-num"></i><i class="pp-title"></i><i class="pp-cell"></i><i class="pp-cell"></i><i class="pp-box"></i><i class="pp-memo"></i></span><span class="pp-row"><i class="pp-num"></i><i class="pp-title"></i><i class="pp-cell"></i><i class="pp-cell"></i><i class="pp-box"></i><i class="pp-memo"></i></span><span class="pp-row"><i class="pp-num"></i><i class="pp-title"></i><i class="pp-cell"></i><i class="pp-cell"></i><i class="pp-box"></i><i class="pp-memo"></i></span><span class="pp-row"><i class="pp-num"></i><i class="pp-title"></i><i class="pp-cell"></i><i class="pp-cell"></i><i class="pp-box"></i><i class="pp-memo"></i></span><span class="pp-row"><i class="pp-num"></i><i class="pp-title"></i><i class="pp-cell"></i><i class="pp-cell"></i><i class="pp-box"></i><i class="pp-memo"></i></span></span>
+            <span class="print-kind-text"><b>점검표</b><small>한 줄에 글 하나, 손으로 쓰는 확인·메모 칸 · A4 가로</small></span>
+          </label>
+          <label class="print-kind-card"><input type="radio" name="tablePrintKind" value="content">
+            <span class="print-preview is-portrait" aria-hidden="true"><i class="pp-heading"></i><span class="pp-post"><i class="pp-h"></i><i class="pp-meta"></i><i class="pp-line"></i><i class="pp-line is-short"></i></span><span class="pp-post"><i class="pp-photo"></i><i class="pp-h"></i><i class="pp-meta"></i><i class="pp-line"></i><i class="pp-line is-short"></i></span><span class="pp-post"><i class="pp-h"></i><i class="pp-meta"></i><i class="pp-line"></i><i class="pp-line is-short"></i></span></span>
+            <span class="print-kind-text"><b>내용 포함</b><small>글 내용 전체와 작은 사진 · A4 세로</small></span>
+          </label>
+        </div>
+        <label class="print-option-check" id="tablePrintCommentsRow" hidden><input type="checkbox" id="tablePrintComments"><span>댓글도 함께 인쇄</span></label>
+      </fieldset>
+      <fieldset class="print-option-group">
+        <legend>범위</legend>
+        <label class="print-option"><input type="radio" name="tablePrintRange" id="tablePrintRangeVisible" value="visible" checked><span><b id="tablePrintVisibleLabel">지금 보이는 글</b><small>지금 고른 주제·검색·정렬 그대로</small></span></label>
+        <label class="print-option"><input type="radio" name="tablePrintRange" id="tablePrintRangeSelected" value="selected"><span><b id="tablePrintSelectedLabel">고른 글</b><small>표에서 체크한 글만</small></span></label>
+      </fieldset>
+      <p class="print-option-note">인쇄 창에서 '대상'을 'PDF로 저장'으로 고르면 PDF 파일로 받을 수 있어요. 용지 방향이 다르게 나오면 인쇄 창에서 가로·세로를 바꿔 주세요. 휴대폰·태블릿에서 인쇄 창이 열리지 않으면 컴퓨터의 Chrome에서 해 주세요.</p>
+      <div class="modal-actions">
+        <button type="button" class="cancel-btn" data-action="close-modal" data-modal="tablePrintModal">취소</button>
+        <button type="button" class="submit-btn" data-action="run-table-print">인쇄하기</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tablePrintRegion" class="table-print-region" aria-hidden="true"></div>
+  <style id="tablePrintPageStyle"></style>
 
   <!-- 커스텀 알림/확인 모달 다이얼로그 (alert/confirm 대체용) -->
   <div class="modal-overlay" id="customAlertModal" style="display: none;">

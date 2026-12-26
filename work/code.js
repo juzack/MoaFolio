@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.12.1";
+const APP_VERSION = "1.13.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -64,7 +64,7 @@ const BOARD_COVER_COLUMNS = ["Board_Cover", "Board_Cover_File_IDs"];
 const BOARD_JOIN_COLUMNS = ["Join_Key_Required", "Join_Key"];
 // [v1.9.0 UX-10] 프로젝트별 처음 보이는 방식·정렬. 기존 사본에는 칸이 없으므로 처음 저장할 때 끝에 만든다(빈 칸 = 칸반·등록순).
 const BOARD_VIEW_COLUMNS = ["Default_View", "Default_Sort", "Default_Card_Comments"];
-const ALLOWED_DEFAULT_VIEWS = ["kanban", "masonry", "timeline"];
+const ALLOWED_DEFAULT_VIEWS = ["kanban", "masonry", "timeline", "table"];
 const ALLOWED_DEFAULT_SORTS = ["asc", "desc"];
 const ALLOWED_DEFAULT_CARD_COMMENTS = ["show", "hide"];
 const JOIN_GEN_CACHE_PREFIX = "AUTH_JOIN_GEN_";
@@ -3958,13 +3958,16 @@ function markRowsSoftDeleted_(sheet, rowIndices, meta) {
     const deletedAtStr = "'" + String(meta.deletedAt || new Date().toISOString());
     const deletedByStr = "'" + String(meta.deletedBy || "system");
     const opIdStr = "'" + String(meta.opId || "");
+    // [v1.13.0] 여러 글을 한 번에 휴지통으로 보낼 때 글마다 따로 되살릴 수 있게 행마다 opId를 줄 수 있다.
+    const opIdByRow = meta.opIdByRow || null;
     const contiguous =
         delAtIdx === statusIdx + 1 &&
         delByIdx === statusIdx + 2 &&
         opIdx === statusIdx + 3 &&
         rootIdx === statusIdx + 4;
 
-    const values = sheet.getDataRange().getValues();
+    /* [v1.13.0] 같은 잠금 안에서 방금 읽은 값을 넘기면 시트를 다시 읽지 않는다(상태 칸 위치는 ensureSoftDeleteColumns_ 뒤와 같아야 함). */
+    const values = meta.values && meta.values[0] && meta.values[0].length === headers.length ? meta.values : sheet.getDataRange().getValues();
     let count = 0;
     const seen = {};
     for (let k = 0; k < rowIndices.length; k++) {
@@ -3973,15 +3976,16 @@ function markRowsSoftDeleted_(sheet, rowIndices, meta) {
         seen[rowNum] = true;
         if (isRowDeleted_(values[rowNum - 1][statusIdx])) continue;
         const rootVal = rootSet[rowNum] ? "TRUE" : "";
+        const rowOpIdStr = opIdByRow && opIdByRow[rowNum] ? "'" + String(opIdByRow[rowNum]) : opIdStr;
         if (contiguous) {
             sheet.getRange(rowNum, statusIdx + 1, 1, 5).setValues([
-                ["Deleted", deletedAtStr, deletedByStr, opIdStr, rootVal]
+                ["Deleted", deletedAtStr, deletedByStr, rowOpIdStr, rootVal]
             ]);
         } else {
             sheet.getRange(rowNum, statusIdx + 1).setValue("Deleted");
             sheet.getRange(rowNum, delAtIdx + 1).setValue(deletedAtStr);
             sheet.getRange(rowNum, delByIdx + 1).setValue(deletedByStr);
-            sheet.getRange(rowNum, opIdx + 1).setValue(opIdStr);
+            sheet.getRange(rowNum, opIdx + 1).setValue(rowOpIdStr);
             sheet.getRange(rowNum, rootIdx + 1).setValue(rootVal);
         }
         count++;
@@ -4764,6 +4768,8 @@ const ACTION_HANDLERS_ = {
     pinPost: handlePinPost_,
     setPostColor: handleSetPostColor_,
     approvePost: handleApprovePost_,
+    // [v1.13.0] 표 보기에서 고른 글 여러 개 한 번에(교사 전용)
+    bulkPostAction: handleBulkPostAction_,
     setTopicHidden: handleSetTopicHidden_,
     // [2026-11-27] M5 링크 미리보기
     getLinkPreview: handleGetLinkPreview_,
@@ -10423,6 +10429,246 @@ function handleSetPostColor_(data) {
     }
 
     return JSONResponse_({ success: true, cardColor: rawColor });
+}
+
+/**
+ * [v1.13.0] 고른 글 여러 개를 한 번에 처리 (관리자 전용, bulkPostAction).
+ * op: approve(승인) | pin(고정) | unpin(고정 해제) | move(주제 옮기기, newTopic) | trash(휴지통).
+ * 한 번의 잠금 안에서 시트를 한 번 읽고, 캐시·버전 무효화도 한 번만 한다.
+ * 글마다 결과를 돌려준다: 이 프로젝트의 활성 글이 아니면 NOT_FOUND, 승인 대기가 아닌 글 승인은 바뀐 것 없이 성공.
+ * 휴지통은 글마다 Delete_Op_ID를 따로 줘서 휴지통에서 하나씩 되살릴 수 있다(단건 삭제와 같음).
+ */
+/* 휴지통 일괄 복구(TRASH_RESTORE_BATCH_MAX)와 같은 50개: 잠금 시간을 짧게 두고, 지운 것을 한 번에 되살릴 수 있게. */
+const BULK_POST_ACTION_MAX = 50;
+const BULK_POST_ACTION_OPS_ = ["approve", "pin", "unpin", "move", "trash"];
+
+function handleBulkPostAction_(data) {
+    const auth = requireAdminOrForbidden_(data && data.session);
+    if (!auth.ok) {
+        return JSONResponse_(auth.error);
+    }
+    const boardId = String((data && data.boardId) || "").trim();
+    const op = String((data && data.op) || "").trim().toLowerCase();
+    if (!boardId || BULK_POST_ACTION_OPS_.indexOf(op) === -1) {
+        return JSONResponse_({ success: false, code: "INVALID_INPUT", message: "처리할 일을 알 수 없습니다." });
+    }
+    const rawIds = data && Array.isArray(data.postIds) ? data.postIds : null;
+    const postIds = [];
+    const seenIds = {};
+    if (rawIds) {
+        for (let i = 0; i < rawIds.length; i++) {
+            if (typeof rawIds[i] !== "string" && typeof rawIds[i] !== "number") continue;
+            const id = String(rawIds[i]).trim();
+            if (!id || seenIds[id]) continue;
+            seenIds[id] = true;
+            postIds.push(id);
+        }
+    }
+    if (postIds.length === 0) {
+        return JSONResponse_({ success: false, code: "INVALID_INPUT", message: "글을 하나 이상 골라 주세요." });
+    }
+    if (postIds.length > BULK_POST_ACTION_MAX) {
+        return JSONResponse_({ success: false, code: "INVALID_INPUT", message: "한 번에 " + BULK_POST_ACTION_MAX + "개까지 처리할 수 있어요." });
+    }
+    const newTopic = op === "move" ? normalizeSheetText_(data && data.newTopic) : "";
+
+    const results = [];
+    let changedCount = 0;
+    let shareTargets = [];
+    let shareActiveRefs = null;
+    let firstOpId = "";
+    let renumbered = false;
+    const lockRes = withScriptLock_(function () {
+        if (findActiveRowIndex_(getSheet_("Boards"), "Board_ID", boardId) === -1) {
+            return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
+        }
+        const sheet = getSheet_("Posts");
+        if (op === "approve" || op === "pin" || op === "unpin") ensureColumns_(sheet, POST_M4_COLUMNS);
+        const values = sheet.getDataRange().getValues();
+        const headers = values[0] || [];
+        const idIdx = headers.indexOf("Post_ID");
+        const boardIdx = headers.indexOf("Board_ID");
+        const statusIdx = headers.indexOf("Status");
+        const topicIdx = headers.indexOf("Topic");
+        const orderIdx = headers.indexOf("Sort_Order");
+        const approvalIdx = headers.indexOf("Approval");
+        const pinIdx = headers.indexOf("Is_Pinned");
+        const pinAtIdx = headers.indexOf("Pinned_At");
+        const fileIdx = headers.indexOf("File_ID");
+        const tsIdx = headers.indexOf("Timestamp");
+        if (idIdx === -1 || boardIdx === -1) {
+            return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
+        }
+        if (op === "move") {
+            if (topicIdx === -1 || orderIdx === -1) {
+                return JSONResponse_({ success: false, message: "Sort_Order 컬럼이 없습니다. 페이지를 새로고침한 뒤 다시 시도해 주세요." });
+            }
+            if (!isAllowedTopicForBoard_(boardId, newTopic, values, true)) {
+                return JSONResponse_({ success: false, code: "NOT_FOUND", message: "해당 프로젝트에 존재하지 않는 주제입니다." });
+            }
+        }
+
+        // 이 프로젝트의 활성 글 행 찾기(한 번 훑기)
+        const rowById = {};
+        for (let i = 1; i < values.length; i++) {
+            if (statusIdx !== -1 && isRowDeleted_(values[i][statusIdx])) continue;
+            if (String(values[i][boardIdx]).trim() !== boardId) continue;
+            const rid = String(values[i][idIdx]).trim();
+            if (rid && seenIds[rid] && rowById[rid] === undefined) rowById[rid] = i + 1;
+        }
+        const targets = [];
+        for (let k = 0; k < postIds.length; k++) {
+            const id = postIds[k];
+            if (rowById[id] === undefined) {
+                results.push({ postId: id, success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
+            } else {
+                targets.push({ id: id, row: rowById[id] });
+            }
+        }
+        if (targets.length === 0) return null;
+
+        if (op === "approve") {
+            for (let k = 0; k < targets.length; k++) {
+                const row = values[targets[k].row - 1];
+                const pending = approvalIdx !== -1 && normalizePostApproval_(row[approvalIdx]) === "Pending";
+                if (pending) {
+                    sheet.getRange(targets[k].row, approvalIdx + 1).setValue("Approved");
+                    changedCount++;
+                }
+                results.push({ postId: targets[k].id, success: true, changed: pending, approval: "Approved" });
+            }
+        } else if (op === "pin" || op === "unpin") {
+            const pinned = op === "pin";
+            const pinnedAtVal = pinned ? new Date().toISOString() : "";
+            for (let k = 0; k < targets.length; k++) {
+                const row = values[targets[k].row - 1];
+                const wasPinned = pinIdx !== -1 && String(row[pinIdx]).trim().toUpperCase() === "TRUE";
+                if (wasPinned !== pinned) {
+                    if (pinIdx !== -1 && pinAtIdx === pinIdx + 1) {
+                        sheet.getRange(targets[k].row, pinIdx + 1, 1, 2).setValues([[pinned ? "TRUE" : "FALSE", pinned ? ("'" + pinnedAtVal) : ""]]);
+                    } else {
+                        if (pinIdx !== -1) sheet.getRange(targets[k].row, pinIdx + 1).setValue(pinned ? "TRUE" : "FALSE");
+                        if (pinAtIdx !== -1) sheet.getRange(targets[k].row, pinAtIdx + 1).setValue(pinned ? ("'" + pinnedAtVal) : "");
+                    }
+                    changedCount++;
+                }
+                results.push({ postId: targets[k].id, success: true, changed: wasPinned !== pinned, isPinned: pinned, pinnedAt: wasPinned === pinned ? undefined : pinnedAtVal });
+            }
+        } else if (op === "move") {
+            // 옮겨 갈 주제의 맨 뒤에 고른 순서대로 붙인다(단건 movePost에서 nextPostId 없이 옮길 때와 같은 자리).
+            const STEP = 1000000;
+            // 이미 그 주제에 있는 글은 옮기지 않으므로 자리 계산에 그대로 넣는다.
+            const moving = {};
+            for (let k = 0; k < targets.length; k++) {
+                if (normalizeSheetText_(values[targets[k].row - 1][topicIdx]) !== newTopic) moving[targets[k].id] = true;
+            }
+            const siblings = [];
+            let hasBlank = false;
+            for (let i = 1; i < values.length; i++) {
+                if (statusIdx !== -1 && isRowDeleted_(values[i][statusIdx])) continue;
+                if (String(values[i][boardIdx]).trim() !== boardId) continue;
+                const rid = String(values[i][idIdx]).trim();
+                if (moving[rid]) continue;
+                if (normalizeSheetText_(values[i][topicIdx]) !== newTopic) continue;
+                const raw = values[i][orderIdx];
+                const blank = raw === "" || raw === null || isNaN(Number(raw));
+                if (blank) hasBlank = true;
+                siblings.push({ row: i + 1, blank: blank, order: blank ? 0 : Number(raw), ts: tsIdx === -1 ? 0 : (new Date(values[i][tsIdx]).getTime() || 0) });
+            }
+            siblings.sort(function (a, b) {
+                if (a.blank !== b.blank) return a.blank ? 1 : -1;
+                if (a.order !== b.order) return a.order - b.order;
+                return a.ts - b.ts;
+            });
+            if (hasBlank) {
+                renumbered = true;
+                for (let k = 0; k < siblings.length; k++) {
+                    siblings[k].order = (k + 1) * STEP;
+                    sheet.getRange(siblings[k].row, orderIdx + 1).setValue(siblings[k].order);
+                }
+            }
+            let last = siblings.length > 0 ? siblings[siblings.length - 1].order : 0;
+            for (let k = 0; k < targets.length; k++) {
+                const row = values[targets[k].row - 1];
+                const sameTopic = normalizeSheetText_(row[topicIdx]) === newTopic;
+                if (sameTopic) {
+                    results.push({ postId: targets[k].id, success: true, changed: false, topic: newTopic });
+                    continue;
+                }
+                last = last + STEP;
+                sheet.getRange(targets[k].row, topicIdx + 1).setValue(newTopic !== "" ? "'" + newTopic : "");
+                sheet.getRange(targets[k].row, orderIdx + 1).setValue(last);
+                changedCount++;
+                results.push({ postId: targets[k].id, success: true, changed: true, topic: newTopic, sortOrder: last });
+            }
+        } else if (op === "trash") {
+            const deletedAt = new Date().toISOString();
+            const opIdByRow = {};
+            const rootSet = {};
+            const opIdByPost = {};
+            const rows = [];
+            const files = [];
+            for (let k = 0; k < targets.length; k++) {
+                const opId = "op_" + Utilities.getUuid();
+                if (!firstOpId) firstOpId = opId;
+                opIdByRow[targets[k].row] = opId;
+                rootSet[targets[k].row] = true;
+                opIdByPost[targets[k].id] = opId;
+                rows.push(targets[k].row);
+                if (fileIdx !== -1) files.push(normalizeSheetText_(values[targets[k].row - 1][fileIdx]));
+            }
+            markRowsSoftDeleted_(sheet, rows, { deletedAt: deletedAt, deletedBy: "teacher_admin", opId: firstOpId, opIdByRow: opIdByRow, rootRowSet: rootSet, values: values });
+            const cSheet = getSheet_("Comments");
+            if (cSheet && cSheet.getLastRow() > 1) {
+                const cValues = cSheet.getDataRange().getValues();
+                const cHeaders = cValues[0] || [];
+                const cPostIdx = cHeaders.indexOf("Post_ID");
+                const cStatusIdx = cHeaders.indexOf("Status");
+                const cRows = [];
+                const cOpIdByRow = {};
+                for (let i = 1; i < cValues.length; i++) {
+                    if (cStatusIdx !== -1 && isRowDeleted_(cValues[i][cStatusIdx])) continue;
+                    const pid = String(cValues[i][cPostIdx]).trim();
+                    if (opIdByPost[pid]) {
+                        cRows.push(i + 1);
+                        cOpIdByRow[i + 1] = opIdByPost[pid];
+                    }
+                }
+                markRowsSoftDeleted_(cSheet, cRows, { deletedAt: deletedAt, deletedBy: "teacher_admin", opId: firstOpId, opIdByRow: cOpIdByRow, rootRowSet: {}, values: cValues });
+            }
+            for (let k = 0; k < targets.length; k++) {
+                results.push({ postId: targets[k].id, success: true, changed: true, opId: opIdByPost[targets[k].id] });
+            }
+            changedCount += targets.length;
+            shareTargets = files;
+        }
+
+        if (changedCount > 0) {
+            SpreadsheetApp.flush();
+            /* 고정·고정 해제는 글 수·주제·승인 상태를 바꾸지 않으므로 로비 집계 캐시는 지키고 보드 캐시·버전만 바꾼다. */
+            invalidateContentWriteCaches_(boardId, { postsMeta: op !== "pin" && op !== "unpin" });
+            // [v1.7.0] 휴지통으로 보낸 글의 첨부 공유를 끌 대상 판정(Drive 호출은 잠금 밖에서)
+            if (op === "trash") shareActiveRefs = judgeActiveRefsForShare_(shareTargets);
+        }
+        return null;
+    });
+
+    if (lockRes) {
+        return lockRes;
+    }
+
+    const okCount = results.filter(function (r) { return r.success; }).length;
+    const out = { success: true, op: op, results: results, okCount: okCount, failCount: results.length - okCount, changedCount: changedCount };
+    if (renumbered) out.renumbered = true;
+    if (op === "trash" && shareTargets.length > 0) {
+        const shareResult = unshareDriveFilesIfUnused_(shareTargets, {
+            boardId: boardId,
+            opId: firstOpId,
+            activeRefs: shareActiveRefs
+        });
+        appendDriveShareWarning_(out, shareResult);
+    }
+    return JSONResponse_(out);
 }
 
 /**
