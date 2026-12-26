@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.9.9";
+const APP_VERSION = "1.10.1";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -2867,7 +2867,7 @@ function readBoardContentRaw_(boardId) {
     perfLap_("readPosts");
     const allComments = getSheetDataAsObjects_(getSheet_("Comments"));
     perfLap_("readComments");
-    const allReactions = getSheetDataAsObjects_(getSheet_("Reactions"));
+    const allReactions = effectiveReactionRows_(getSheetDataAsObjects_(getSheet_("Reactions")));
     perfLap_("readReactions");
 
     const byBoard = splitBoardContentBySheets_(allTopics, allPosts, allComments, allReactions, boardIds);
@@ -3055,6 +3055,45 @@ function findBoardIdByCommentId_(commentId) {
  * 비관리자는 숨겨진 주제(Is_Hidden=TRUE, TTL 60초 메타 기준)를 허용 집합에서 제외한다.
  * 다른 보드에만 존재하는 주제와 Deleted 행은 제외한다. addPost와 movePost가 공통으로 사용한다.
  */
+/**
+ * [v1.10.0] 글 올리기용 빠른 주제 확인. 60초 주제 메타 캐시(주제 추가·삭제·숨김 때 에포크로 무효화)에서 먼저 찾고,
+ * 거기 없을 때만(옛 글에만 남은 주제 등) 시트를 읽는 원래 검사로 넘어간다. 잠금 안에서 Posts 전체 읽기를 피한다.
+ */
+function isAllowedTopicForBoardFast_(boardId, topicName, isAdmin) {
+    const targetBoard = String(boardId || "").trim();
+    if (!targetBoard) return false;
+    const targetTopic = normalizeSheetText_(topicName);
+    let rows = null;
+    try { rows = readTopicsMeta_(); } catch (e) { rows = null; }
+    if (Array.isArray(rows)) {
+        for (let i = 0; i < rows.length; i++) {
+            if (rows[i].Board_ID !== targetBoard || rows[i].Topic_Name !== targetTopic) continue;
+            if (rows[i].Is_Hidden && !isAdmin) return false;
+            return true;
+        }
+    }
+    return isAllowedTopicForBoard_(targetBoard, targetTopic, null, isAdmin);
+}
+
+const POST_SORT_LAST_KEY = "post_sort_last";
+
+/**
+ * [v1.10.0] 새 글의 Sort_Order. 예전에는 잠금 안에서 Posts 전체를 읽어 보드의 최댓값 + 1,000,000을 썼다.
+ * 이제 시각(ms x 100)을 써서 읽기 없이 늘 맨 뒤에 놓는다. 1.8e14 정도라 시트 숫자 정밀도(15자리) 안이다.
+ * 옛 값(1,000,000 단위)보다 항상 크고, 끌어 옮기기의 사이값·다시 매기기 규칙은 그대로 쓴다.
+ */
+function nextPostSortOrder_() {
+    // 잠금 안에서만 부른다. 같은 ms에 두 글이 들어와도 값이 겹치지 않게 마지막 값을 캐시에 두고 그보다 크게 준다.
+    let next = Date.now() * 100;
+    try {
+        const cache = CacheService.getScriptCache();
+        const last = Number(cache.get(POST_SORT_LAST_KEY));
+        if (!isNaN(last) && last >= next) next = last + 1;
+        cache.put(POST_SORT_LAST_KEY, String(next), 21600);
+    } catch (e) {}
+    return next;
+}
+
 function isAllowedTopicForBoard_(boardId, topicName, postsValues, isAdmin) {
     const targetBoard = String(boardId || "").trim();
     if (!targetBoard) return false;
@@ -4986,7 +5025,7 @@ function handleAddPost_(data) {
     }
 
     const cleanTopic = normalizeSheetText_(data.topic);
-    if (!isAllowedTopicForBoard_(verifiedBoardId, cleanTopic, null, writeAuth.isAdmin)) {
+    if (!isAllowedTopicForBoardFast_(verifiedBoardId, cleanTopic, writeAuth.isAdmin)) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "해당 프로젝트에 존재하지 않는 주제입니다." });
     }
 
@@ -5099,31 +5138,15 @@ function handleAddPost_(data) {
                 finalApproval = (!writeAuth.isAdmin && requireApprovalNow) ? "Pending" : "Approved";
 
                 const sheet = getSheet_("Posts");
-                const allValues = sheet.getDataRange().getValues();
-                perfLap_("postsRead");
-                perfNote_("postsRows", allValues.length);
-                const topicOk = isAllowedTopicForBoard_(verifiedBoardId, cleanTopic, allValues, writeAuth.isAdmin);
+                // [v1.10.0] 잠금 안에서 Posts 전체를 읽지 않는다(주제는 메타 캐시, 순서는 시각으로).
+                const topicOk = isAllowedTopicForBoardFast_(verifiedBoardId, cleanTopic, writeAuth.isAdmin);
                 perfLap_("topicCheck");
                 if (!topicOk) {
                     trashDriveFileSafe_(fileId);
                     lockErrorResponse = JSONResponse_({ success: false, code: "NOT_FOUND", message: "해당 프로젝트에 존재하지 않는 주제입니다." });
                 } else {
-                    // [2026-09-14] 새 글은 같은 보드의 맨 뒤에 배치한다(Deleted 행 제외).
-                    let nextSortOrder = 1000000;
-                    const hdr = allValues[0] || [];
-                    const boardIdx = hdr.indexOf("Board_ID");
-                    const orderIdx = hdr.indexOf("Sort_Order");
-                    const statusIdx = hdr.indexOf("Status");
-                    if (orderIdx !== -1 && boardIdx !== -1) {
-                        let maxOrder = 0;
-                        for (let i = 1; i < allValues.length; i++) {
-                            if (statusIdx !== -1 && isRowDeleted_(allValues[i][statusIdx])) continue;
-                            if (String(allValues[i][boardIdx]).trim() !== verifiedBoardId) continue;
-                            const v = Number(allValues[i][orderIdx]);
-                            if (!isNaN(v) && v > maxOrder) maxOrder = v;
-                        }
-                        nextSortOrder = maxOrder + 1000000;
-                    }
+                    // [2026-09-14] 새 글은 같은 보드의 맨 뒤에 배치한다. [v1.10.0] 최댓값 계산 대신 시각 기준.
+                    const nextSortOrder = nextPostSortOrder_();
 
                     postId = Utilities.getUuid();
                     const timestamp = new Date().toISOString();
@@ -5181,7 +5204,6 @@ function handleAddPost_(data) {
                         });
                     }
                     perfLap_("append");
-                    invalidateContentWriteCaches_(verifiedBoardId, { postsMeta: true });
                 }
                 }
             }
@@ -5201,6 +5223,14 @@ function handleAddPost_(data) {
     }
     if (lockErrorResponse) {
         return lockErrorResponse;
+    }
+    // [v1.10.0] 캐시 무효화·버전 올리기는 잠금을 푼 뒤에 한다(다른 학생의 대기 시간을 줄임).
+    if (committed) {
+        try {
+            invalidateContentWriteCaches_(verifiedBoardId, { postsMeta: true });
+        } catch (err) {
+            console.error("addPost 캐시 무효화 실패 (응답 성공 유지): ", err);
+        }
     }
     perfLap_("after");
 
@@ -9937,7 +9967,13 @@ function handleToggleReaction_(data) {
         return JSONResponse_({ success: false, code: "FORBIDDEN", message: "요청한 프로젝트와 게시글의 프로젝트가 일치하지 않습니다." });
     }
 
-    const policyCheck = checkWritePolicy_(writeAuth.session, targetBoardId, "react", accessCheck.board);
+    // [v1.10.1] 좋아요는 스크립트 잠금을 쓰지 않는다. 지우지 않고 '켬/끔' 기록을 덧붙이기만 하고(appendRow는 동시에 써도 섞이지 않음),
+    // 읽을 때 학생·글마다 마지막 기록만 본다(effectiveReactionRows_). 정책은 잠금 대신 Boards 행을 새로 읽어 확인한다.
+    const liveBoardEntry = findActiveRowObject_(getSheet_("Boards"), "Board_ID", targetBoardId);
+    if (!liveBoardEntry) {
+        return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
+    }
+    const policyCheck = checkWritePolicy_(writeAuth.session, targetBoardId, "react", liveBoardEntry.obj, { insideLock: true });
     if (!policyCheck.ok) {
         return JSONResponse_(policyCheck.error);
     }
@@ -9951,80 +9987,155 @@ function handleToggleReaction_(data) {
         return JSONResponse_({ success: false, code: "FORBIDDEN", message: "사용자 세션을 확인할 수 없습니다." });
     }
 
-    let liked = false;
-    let likeCount = 0;
-    const lockRes = withScriptLock_(function () {
-        const bSheet = getSheet_("Boards");
-        const liveBoardEntry = findActiveRowObject_(bSheet, "Board_ID", targetBoardId);
-        if (!liveBoardEntry) {
-            return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
-        }
-        const latestPostMeta = findActivePostMetaById_(targetPostId);
-        if (!latestPostMeta || latestPostMeta.Board_ID !== targetBoardId) {
-            return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
-        }
-        const latestVis = checkPostVisibilityForViewer_(latestPostMeta, writeAuth);
-        if (!latestVis.ok) {
-            return JSONResponse_(latestVis.error);
-        }
-        // 잠금 안 최신 행 기준, 화면의 canComment/canReact는 최대 60초 늦을 수 있음
-        const latestPolicy = checkWritePolicy_(writeAuth.session, targetBoardId, "react", liveBoardEntry.obj, { insideLock: true });
-        if (!latestPolicy.ok) {
-            return JSONResponse_(latestPolicy.error);
-        }
-        if (!writeAuth.isAdmin && latestVis.isPending) {
-            return JSONResponse_({ success: false, code: "FORBIDDEN", message: "승인 대기 중인 글은 공개된 후 좋아요를 누를 수 있습니다." });
-        }
-
-        const rSheet = ensureReactionsSheet_();
-        const rValues = rSheet.getDataRange().getValues();
-        const rHeaders = rValues[0] || REACTIONS_HEADERS;
-        const postIdx = rHeaders.indexOf("Post_ID");
-        const userIdx = rHeaders.indexOf("User_ID");
-
-        const actorRows = [];
-        const otherUsers = {};
-        for (let i = 1; i < rValues.length; i++) {
-            if (String(rValues[i][postIdx]).trim() !== targetPostId) continue;
-            const uid = normalizeAuthorIdForCompare_(rValues[i][userIdx]);
-            if (!uid) continue;
-            if (uid === actorId) {
-                actorRows.push(i + 1);
-            } else {
-                otherUsers[uid] = true;
-            }
-        }
-        const otherCount = Object.keys(otherUsers).length;
-
-        if (actorRows.length > 0) {
-            deleteRowsInBulk_(rSheet, actorRows);
-            liked = false;
-            likeCount = otherCount;
-        } else {
-            const rowDataObj = {
-                "Reaction_ID": "react_" + Utilities.getUuid(),
-                "Board_ID": targetBoardId,
-                "Post_ID": targetPostId,
-                "User_ID": actorId,
-                "Type": "heart",
-                "Created_At": new Date().toISOString()
-            };
-            const newRow = rHeaders.map(function (h) { return rowDataObj[h] !== undefined ? rowDataObj[h] : ""; });
-            rSheet.appendRow(newRow);
-            liked = true;
-            likeCount = otherCount + 1;
-        }
-        SpreadsheetApp.flush();
-        // [오류 방지] 캐시 세대·보드 버전은 잠금 안에서 바꾼다. 잠금을 푼 뒤 바꾸면 그 사이 다른 요청이 옛 캐시를 다시 채울 수 있다.
-        invalidateContentWriteCaches_(targetBoardId);
-        return null;
-    });
-
-    if (lockRes) {
-        return lockRes;
+    const rSheet = ensureReactionsSheet_();
+    // 새 앱은 원하는 상태(liked: true/false)를 보낸다. 같은 요청이 두 번 와도 결과가 같다.
+    // 옛 앱(값 없음)은 지금 상태를 읽어 뒤집는다.
+    let wantLiked;
+    if (data && typeof data.liked === "boolean") {
+        wantLiked = data.liked;
+    } else {
+        const before = readReactionStateForPost_(rSheet, targetPostId, actorId);
+        wantLiked = !before.liked;
     }
 
-    return JSONResponse_({ success: true, liked: liked, likeCount: likeCount });
+    const rHeaders = readReactionHeaders_(rSheet);
+    const rowDataObj = {
+        "Reaction_ID": "react_" + Utilities.getUuid(),
+        "Board_ID": targetBoardId,
+        "Post_ID": targetPostId,
+        "User_ID": actorId,
+        "Type": wantLiked ? REACTION_ON_TYPE : REACTION_OFF_TYPE,
+        "Created_At": new Date().toISOString()
+    };
+    rSheet.appendRow(rHeaders.map(function (h) { return rowDataObj[h] !== undefined ? rowDataObj[h] : ""; }));
+    SpreadsheetApp.flush();
+
+    // 덧붙인 뒤에 다시 읽어 개수를 센다(그 사이 다른 학생의 기록도 반영). 캐시 세대는 덧붙인 뒤에 바꾸므로
+    // 그 전에 시트를 읽던 getBoardData는 세대가 달라져 옛 내용을 캐시에 넣지 않는다.
+    const after = readReactionStateForPost_(rSheet, targetPostId, actorId);
+    try {
+        invalidateContentWriteCaches_(targetBoardId);
+    } catch (err) {
+        console.error("좋아요 캐시 무효화 실패 (응답 성공 유지): ", err);
+    }
+    if (after.staleRows >= REACTION_COMPACT_THRESHOLD) {
+        try { compactReactionsIfIdle_(); } catch (err) { console.error("좋아요 기록 정리 실패: ", err); }
+    }
+
+    return JSONResponse_({ success: true, liked: after.liked, likeCount: after.likeCount });
+}
+
+const REACTION_ON_TYPE = "heart";
+const REACTION_OFF_TYPE = "heart_off";
+const REACTION_COMPACT_THRESHOLD = 300;
+
+function readReactionHeaders_(rSheet) {
+    const lastCol = rSheet.getLastColumn();
+    const hdr = lastCol > 0 ? rSheet.getRange(1, 1, 1, lastCol).getValues()[0] : [];
+    return hdr.length ? hdr : REACTIONS_HEADERS.slice();
+}
+
+/**
+ * [v1.10.1] 좋아요 기록(행 순서대로)을 학생·글마다 마지막 기록 하나로 줄이고, 그 마지막이 '켬'인 것만 돌려준다.
+ * Type이 heart_off이면 끔, 그 밖(heart, 옛 행)은 켬.
+ */
+function effectiveReactionRows_(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    const last = {};
+    const order = [];
+    for (let i = 0; i < list.length; i++) {
+        const r = list[i];
+        const pid = String((r && r.Post_ID) || "").trim();
+        const uid = normalizeAuthorIdForCompare_(r && r.User_ID);
+        if (!pid || !uid) continue;
+        const key = pid + "|" + uid;
+        if (!(key in last)) order.push(key);
+        last[key] = r;
+    }
+    const out = [];
+    for (let i = 0; i < order.length; i++) {
+        const r = last[order[i]];
+        if (String(r.Type || "").trim() !== REACTION_OFF_TYPE) out.push(r);
+    }
+    return out;
+}
+
+/**
+ * 한 글의 좋아요 상태: 이 학생이 눌렀는지, 전체 개수, 정리할 만한 지난 기록 수(시트 전체 기준).
+ */
+function readReactionStateForPost_(rSheet, postId, actorId) {
+    const values = rSheet.getDataRange().getValues();
+    const headers = values[0] || REACTIONS_HEADERS;
+    const postIdx = headers.indexOf("Post_ID");
+    const userIdx = headers.indexOf("User_ID");
+    const typeIdx = headers.indexOf("Type");
+    const target = String(postId || "").trim();
+    const lastType = {};
+    const targetUsers = {};
+    let total = 0;
+    for (let i = 1; i < values.length; i++) {
+        const uid = normalizeAuthorIdForCompare_(values[i][userIdx]);
+        const pid = String(values[i][postIdx]).trim();
+        if (!uid || !pid) continue;
+        total++;
+        const key = pid + "|" + uid;
+        lastType[key] = typeIdx === -1 ? REACTION_ON_TYPE : String(values[i][typeIdx]).trim();
+        if (pid === target) targetUsers[uid] = key;
+    }
+    let liveOn = 0;
+    Object.keys(lastType).forEach(function (key) {
+        if (lastType[key] !== REACTION_OFF_TYPE) liveOn++;
+    });
+    let likeCount = 0;
+    let liked = false;
+    Object.keys(targetUsers).forEach(function (uid) {
+        if (lastType[targetUsers[uid]] === REACTION_OFF_TYPE) return;
+        likeCount++;
+        if (uid === actorId) liked = true;
+    });
+    return { liked: liked, likeCount: likeCount, staleRows: total - liveOn };
+}
+
+/**
+ * [v1.10.1] 지난 좋아요 기록 정리: 학생·글마다 마지막 '켬' 한 줄만 남기고 지운다.
+ * 잠금을 기다리지 않는다(다른 쓰기가 줄 서 있으면 다음 기회로). 덧붙이기는 잠금 없이 끝에 붙으므로
+ * 읽은 범위 안의 행 번호는 바뀌지 않는다(행 지우기는 모두 잠금 안에서 한다).
+ */
+function compactReactionsIfIdle_() {
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(0)) return { skipped: true, deleted: 0 };
+    try {
+        const rSheet = getSheet_("Reactions");
+        if (!rSheet || rSheet.getLastRow() <= 2) return { skipped: false, deleted: 0 };
+        const values = rSheet.getDataRange().getValues();
+        const headers = values[0] || [];
+        const postIdx = headers.indexOf("Post_ID");
+        const userIdx = headers.indexOf("User_ID");
+        const typeIdx = headers.indexOf("Type");
+        if (postIdx === -1 || userIdx === -1) return { skipped: false, deleted: 0 };
+        const lastRowByKey = {};
+        const keyOfRow = {};
+        for (let i = 1; i < values.length; i++) {
+            const uid = normalizeAuthorIdForCompare_(values[i][userIdx]);
+            const pid = String(values[i][postIdx]).trim();
+            if (!uid || !pid) continue;
+            const key = pid + "|" + uid;
+            lastRowByKey[key] = i;
+            keyOfRow[i] = key;
+        }
+        const toDelete = [];
+        Object.keys(keyOfRow).forEach(function (k) {
+            const i = Number(k);
+            const isLast = lastRowByKey[keyOfRow[i]] === i;
+            const type = typeIdx === -1 ? REACTION_ON_TYPE : String(values[i][typeIdx]).trim();
+            if (!isLast || type === REACTION_OFF_TYPE) toDelete.push(i + 1);
+        });
+        deleteRowsInBulk_(rSheet, toDelete);
+        if (toDelete.length) SpreadsheetApp.flush();
+        return { skipped: false, deleted: toDelete.length };
+    } finally {
+        try { lock.releaseLock(); } catch (e) {}
+    }
 }
 
 /**
@@ -12029,7 +12140,7 @@ function handleExportStudentPortfolio_(data) {
 
     // 좋아요 수 집계
     const likeCountByPost = {};
-    const allReactions = getSheetDataAsObjects_(getSheet_("Reactions"));
+    const allReactions = effectiveReactionRows_(getSheetDataAsObjects_(getSheet_("Reactions")));
     for (let i = 0; i < allReactions.length; i++) {
         const pid = String(allReactions[i].Post_ID || "").trim();
         if (!pid || !postIdSet[pid]) continue;
@@ -12247,7 +12358,7 @@ function handleExportBoardCsv_(data) {
     }
 
     const likeCountByPost = {};
-    const allReactions = getSheetDataAsObjects_(getSheet_("Reactions"));
+    const allReactions = effectiveReactionRows_(getSheetDataAsObjects_(getSheet_("Reactions")));
     for (let i = 0; i < allReactions.length; i++) {
         const pid = String(allReactions[i].Post_ID || "").trim();
         if (!pid || !postIdSet[pid]) continue;

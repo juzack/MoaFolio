@@ -4422,7 +4422,7 @@
       updateReactionControls(post);
       animateReactionControls(post);
 
-      const result = await sendGASRequest({ action: 'toggleReaction', postId: postId });
+      const result = await sendGASRequest({ action: 'toggleReaction', postId: postId, liked: post.likedByMe });
       pendingReactionPosts.delete(key);
       if (!result.success) {
         if (isSameBoardVisit(actionVisit)) {
