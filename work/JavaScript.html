@@ -7930,6 +7930,11 @@
           addTopicChip.addEventListener('click', openTopicModal);
           filterContainer.appendChild(addTopicChip);
         }
+        // [v1.20.3] 휴대폰에서 칩 줄을 옆으로 밀어 보므로, 다시 그린 뒤 고른 주제가 화면 안에 오게 한다.
+        const activeChip = filterContainer.querySelector('.filter-chip.active');
+        if (activeChip && filterContainer.scrollWidth > filterContainer.clientWidth) {
+          filterContainer.scrollLeft = Math.max(0, activeChip.offsetLeft - filterContainer.offsetLeft - 16);
+        }
       } else {
         filterContainer.style.display = 'none';
         boardContainer.classList.remove('has-filter');

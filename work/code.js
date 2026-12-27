@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.20.2";
+const APP_VERSION = "1.20.3";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -1201,6 +1201,11 @@ function resolveBoardCoverForLobby_(boardRow, countEntry) {
  */
 function normalizePostApproval_(raw) {
     return normalizeSheetText_(raw).toLowerCase() === "pending" ? "Pending" : "Approved";
+}
+
+/** [v1.20.3] 주제 변경 표시(주제를 만들거나 지우거나 바꿀 때마다 새 값). 없으면 "". */
+function readTopicsEpoch_() {
+    try { return String(CacheService.getScriptCache().get(TOPICS_META_EPOCH_KEY) || ""); } catch (e) { return ""; }
 }
 
 function invalidateTopicsMetaCache_() {
@@ -5427,6 +5432,8 @@ function handleAddPost_(data) {
     }
 
     const cleanTopic = normalizeSheetText_(data.topic);
+    // [v1.20.3] 주제 변경 표시를 확인 전에 기억해 둔다. 줄 안에서 이 표시가 그대로면 주제는 그사이 바뀌지 않았다.
+    const topicsEpochBefore = readTopicsEpoch_();
     if (!isAllowedTopicForBoardFast_(verifiedBoardId, cleanTopic, writeAuth.isAdmin)) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "해당 프로젝트에 존재하지 않는 주제입니다." });
     }
@@ -5552,8 +5559,15 @@ function handleAddPost_(data) {
                 finalApproval = (!writeAuth.isAdmin && requireApprovalNow) ? "Pending" : "Approved";
 
                 const sheet = prewarmedPosts || contentSheet_("Posts", verifiedBoardId);
-                // [v1.10.0] 잠금 안에서 Posts 전체를 읽지 않는다. [v1.20.2] 주제는 줄에 서기 전(첨부 올리기 전)에 확인한 것으로 충분해 다시 보지 않는다.
-                {
+                // [v1.10.0] 잠금 안에서 Posts 전체를 읽지 않는다.
+                // [v1.20.3] 줄을 기다리는 사이 교사가 주제를 지우거나 바꿨으면(주제 변경 표시가 달라짐) 그때만 주제를 다시 확인한다.
+                const topicsChanged = !topicsEpochBefore || readTopicsEpoch_() !== topicsEpochBefore;
+                const topicOk = !topicsChanged || isAllowedTopicForBoardFast_(verifiedBoardId, cleanTopic, writeAuth.isAdmin);
+                perfLap_("topicCheck");
+                if (!topicOk) {
+                    trashDriveFileSafe_(fileId);
+                    lockErrorResponse = JSONResponse_({ success: false, code: "NOT_FOUND", message: "해당 프로젝트에 존재하지 않는 주제입니다." });
+                } else {
                     // [2026-09-14] 새 글은 같은 보드의 맨 뒤에 배치한다. [v1.10.0] 최댓값 계산 대신 시각 기준.
                     const nextSortOrder = nextPostSortOrderLocked_();
 

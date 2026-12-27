@@ -12977,6 +12977,30 @@
         display: none;
       }
 
+      /* [v1.20.3] 담벼락·타임라인·표의 주제 칩도 칸반처럼 한 줄로 두고 옆으로 밀어 본다(여러 줄로 쌓이지 않게).
+         오른쪽 끝을 흐리게 해 더 있다는 것을 보이고, 끝까지 밀면 마지막 칩은 흐림 밖(오른쪽 여백)에 온다. */
+      .filter-container:not(.is-kanban-jump) {
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+        padding-right: 28px !important;
+        -webkit-mask-image: linear-gradient(to right, currentColor calc(100% - 28px), transparent);
+        mask-image: linear-gradient(to right, currentColor calc(100% - 28px), transparent);
+      }
+
+      .filter-container:not(.is-kanban-jump)::-webkit-scrollbar {
+        display: none;
+      }
+
+      /* 칸반 칩(.kanban-jump-chip)과 같은 크기 */
+      .filter-container:not(.is-kanban-jump) .filter-chip {
+        flex: 0 0 auto;
+        min-height: 40px;
+        padding: 8px 14px;
+        white-space: nowrap;
+      }
+
       .kanban-jump-chip {
         flex: 0 0 auto;
         min-height: 40px;
@@ -13264,15 +13288,8 @@
         flex: 1 1 0;
       }
 
-      /* [v1.13.0] 좁은 화면: 보기 단추 4개 대신 펼침 칸 하나. 표는 한 줄 목록처럼(머리줄 숨기고 줄마다 두 줄 배치). */
-      .view-segmented-control {
-        display: none;
-      }
-
-      .view-select-wrap {
-        display: inline-flex;
-      }
-
+      /* [v1.13.0] 좁은 화면: 표는 한 줄 목록처럼(머리줄 숨기고 줄마다 두 줄 배치).
+         [v1.20.3] 보기 전환은 휴대폰에서도 아이콘 단추(한눈에 보임). 아주 좁은 화면(349px 이하)만 펼침 칸으로(아래). */
       .view-select {
         min-height: 38px;
         padding: 0 10px;
@@ -13851,4 +13868,15 @@
       display: none;
     }
 
-  </style>
+  
+    /* [v1.20.3] 보기 아이콘 다섯 개와 도구 단추가 한 줄에 다 들어가지 않는 아주 좁은 화면만 펼침 칸으로 */
+    @media (max-width: 349px) {
+      .view-segmented-control {
+        display: none;
+      }
+
+      .view-select-wrap {
+        display: inline-flex;
+      }
+    }
+</style>
