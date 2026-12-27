@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.20.1";
+const APP_VERSION = "1.20.2";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -3223,22 +3223,17 @@ function isAllowedTopicForBoardFast_(boardId, topicName, isAdmin) {
     return isAllowedTopicForBoard_(targetBoard, targetTopic, null, isAdmin);
 }
 
-const POST_SORT_LAST_KEY = "post_sort_last";
-
 /**
- * [v1.10.0] 새 글의 Sort_Order. 예전에는 잠금 안에서 Posts 전체를 읽어 보드의 최댓값 + 1,000,000을 썼다.
- * 이제 시각(ms x 100)을 써서 읽기 없이 늘 맨 뒤에 놓는다. 1.8e14 정도라 시트 숫자 정밀도(15자리) 안이다.
- * 옛 값(1,000,000 단위)보다 항상 크고, 끌어 옮기기의 사이값·다시 매기기 규칙은 그대로 쓴다.
+ * [v1.10.0] 새 글의 Sort_Order는 시각(ms x 100)이라 읽기 없이 늘 맨 뒤에 놓인다. 1.8e14 정도라 시트 숫자 정밀도(15자리) 안이고,
+ * 옛 값(1,000,000 단위)보다 항상 크며, 끌어 옮기기의 사이값·다시 매기기 규칙은 그대로 쓴다.
+ * [v1.20.2] 잠금 안에서 부르는 순서 값. 잠금을 쥔 동안에는 시각이 앞사람보다 늦으므로 기억본 읽기·쓰기 없이 시각만 쓴다.
+ * 같은 실행 안에서는 늘 커지고, 다른 서버의 시계가 몇 ms 어긋나도 글이 거의 같은 자리에 놓일 뿐이다(값이 같으면 원래 정렬 규칙대로).
  */
-function nextPostSortOrder_() {
-    // 잠금 안에서만 부른다. 같은 ms에 두 글이 들어와도 값이 겹치지 않게 마지막 값을 캐시에 두고 그보다 크게 준다.
+let POST_SORT_LAST_LOCAL_ = 0;
+function nextPostSortOrderLocked_() {
     let next = Date.now() * 100;
-    try {
-        const cache = CacheService.getScriptCache();
-        const last = Number(cache.get(POST_SORT_LAST_KEY));
-        if (!isNaN(last) && last >= next) next = last + 1;
-        cache.put(POST_SORT_LAST_KEY, String(next), 21600);
-    } catch (e) {}
+    if (next <= POST_SORT_LAST_LOCAL_) next = POST_SORT_LAST_LOCAL_ + 1;
+    POST_SORT_LAST_LOCAL_ = next;
     return next;
 }
 
@@ -5521,6 +5516,7 @@ function handleAddPost_(data) {
     let lockErrorResponse = null;
     let committed = false;
     let dedupeResponse = null;
+    let dedupeToSave = null;
     try {
         const bSheet = prewarmedBoards || getSheet_("Boards");
         const apiVals = apiSsId ? sheetsApiBatchGet_(apiSsId, ["Boards", contentRange_("Posts", verifiedBoardId, "1:1"), contentRange_("Posts", verifiedBoardId, "A:A")]) : null;
@@ -5545,7 +5541,9 @@ function handleAddPost_(data) {
                 trashDriveFileSafe_(fileId);
                 lockErrorResponse = JSONResponse_(latestPolicyCheck.error);
             } else {
+                perfLap_("policy");
                 const dedupeCheck = clientRequestId ? checkRequestDedupe_(verifiedBoardId, "addPost", clientRequestId, authorId) : { hit: false };
+                perfLap_("dedupeCheck");
                 if (dedupeCheck.hit) {
                     trashDriveFileSafe_(fileId);
                     dedupeResponse = JSONResponse_(dedupeCheck.conflict ? dedupeCheck.error : dedupeCheck.response);
@@ -5554,15 +5552,10 @@ function handleAddPost_(data) {
                 finalApproval = (!writeAuth.isAdmin && requireApprovalNow) ? "Pending" : "Approved";
 
                 const sheet = prewarmedPosts || contentSheet_("Posts", verifiedBoardId);
-                // [v1.10.0] 잠금 안에서 Posts 전체를 읽지 않는다(주제는 메타 캐시, 순서는 시각으로).
-                const topicOk = isAllowedTopicForBoardFast_(verifiedBoardId, cleanTopic, writeAuth.isAdmin);
-                perfLap_("topicCheck");
-                if (!topicOk) {
-                    trashDriveFileSafe_(fileId);
-                    lockErrorResponse = JSONResponse_({ success: false, code: "NOT_FOUND", message: "해당 프로젝트에 존재하지 않는 주제입니다." });
-                } else {
+                // [v1.10.0] 잠금 안에서 Posts 전체를 읽지 않는다. [v1.20.2] 주제는 줄에 서기 전(첨부 올리기 전)에 확인한 것으로 충분해 다시 보지 않는다.
+                {
                     // [2026-09-14] 새 글은 같은 보드의 맨 뒤에 배치한다. [v1.10.0] 최댓값 계산 대신 시각 기준.
-                    const nextSortOrder = nextPostSortOrder_();
+                    const nextSortOrder = nextPostSortOrderLocked_();
 
                     postId = Utilities.getUuid();
                     const timestamp = new Date().toISOString();
@@ -5617,8 +5610,9 @@ function handleAddPost_(data) {
                     }
                     committed = true;
                     perfLap_("flush");
+                    // [v1.20.2] 같은 요청 기록은 줄에서 나온 뒤에 남긴다(아래). 다시 보내기는 응답이 끊긴 뒤 몇 초 뒤에 오므로 틈이 없다.
                     if (clientRequestId) {
-                        saveRequestDedupe_(verifiedBoardId, "addPost", clientRequestId, authorId, {
+                        dedupeToSave = {
                             success: true,
                             postId: postId,
                             fileId: fileId,
@@ -5626,9 +5620,8 @@ function handleAddPost_(data) {
                             approval: finalApproval,
                             link: savedLink,
                             message: "게시글이 등록되었습니다."
-                        });
+                        };
                     }
-                    perfLap_("dedupeSave");
                 }
                 }
             }
@@ -5641,6 +5634,10 @@ function handleAddPost_(data) {
         console.error("addPost 커밋 후 부가 작업 실패 (응답 성공 유지): ", err);
     } finally {
         try { lock.releaseLock(); } catch (e) {}
+    }
+    if (dedupeToSave) {
+        try { saveRequestDedupe_(verifiedBoardId, "addPost", clientRequestId, authorId, dedupeToSave); } catch (e) { console.error("addPost 같은 요청 기록 실패: ", e); }
+        perfLap_("dedupeSave");
     }
 
     if (dedupeResponse) {
