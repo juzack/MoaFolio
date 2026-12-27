@@ -12981,10 +12981,12 @@
          오른쪽 끝을 흐리게 해 더 있다는 것을 보이고, 끝까지 밀면 마지막 칩은 흐림 밖(오른쪽 여백)에 온다. */
       .filter-container:not(.is-kanban-jump) {
         flex-wrap: nowrap !important;
+        align-items: center;
         overflow-x: auto;
         overscroll-behavior-x: contain;
         scrollbar-width: none;
-        padding-right: 28px !important;
+        /* [v1.20.4] 칸반 칩 줄(.is-kanban-jump)과 같은 자리: 위아래 8px, 왼쪽 12px(오른쪽은 흐림 자리) */
+        padding: 8px 28px 8px 12px !important;
         -webkit-mask-image: linear-gradient(to right, currentColor calc(100% - 28px), transparent);
         mask-image: linear-gradient(to right, currentColor calc(100% - 28px), transparent);
       }

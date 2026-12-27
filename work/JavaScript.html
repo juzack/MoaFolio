@@ -7965,13 +7965,33 @@
       const boardRect = board.getBoundingClientRect();
       const columnRect = column.getBoundingClientRect();
       const targetLeft = board.scrollLeft + (columnRect.left - boardRect.left) - (boardRect.width - columnRect.width) / 2;
+      // [v1.20.4] 칩을 눌러 여러 칸을 건너뛸 때, 미끄러지는 동안 지나가는 열마다 칩이 차례로 켜져 파도처럼 깜박였다.
+      // 미끄러짐이 끝날 때까지는 누른 칩만 켜 둔다(끝나거나 0.9초가 지나면 다시 보이는 열을 따른다).
+      kanbanJumpLock = { index: index, until: Date.now() + 900 };
       if (typeof board.scrollTo === 'function') {
         board.scrollTo({ left: Math.max(0, targetLeft), behavior: reduceMotion ? 'auto' : 'smooth' });
       } else {
         board.scrollLeft = Math.max(0, targetLeft);
       }
       updateKanbanJumpChips(index);
+      if (!board.kanbanScrollEndBound && 'onscrollend' in board) {
+        board.kanbanScrollEndBound = true;
+        board.addEventListener('scrollend', () => {
+          if (!kanbanJumpLock) return;
+          kanbanJumpLock = null;
+          scheduleKanbanJumpUpdate();
+        });
+      }
+      clearTimeout(kanbanJumpLockTimer);
+      kanbanJumpLockTimer = setTimeout(() => {
+        if (!kanbanJumpLock) return;
+        kanbanJumpLock = null;
+        scheduleKanbanJumpUpdate();
+      }, 950);
     }
+
+    let kanbanJumpLock = null;
+    let kanbanJumpLockTimer = 0;
 
     function updateKanbanJumpChips(forcedIndex) {
       if (!isKanbanJumpBarVisible()) return;
@@ -7980,6 +8000,10 @@
       const columns = board ? Array.from(board.querySelectorAll('.column')) : [];
       if (!columns.length) return;
       const lefts = columns.map(column => column.offsetLeft);
+      if (!Number.isInteger(forcedIndex) && kanbanJumpLock) {
+        if (Date.now() < kanbanJumpLock.until) forcedIndex = kanbanJumpLock.index;
+        else kanbanJumpLock = null;
+      }
       const state = Number.isInteger(forcedIndex)
         ? { index: forcedIndex, label: `${forcedIndex + 1}/${columns.length}` }
         : computeKanbanChipState(board.scrollLeft, lefts, columns[0].offsetWidth, board.clientWidth);

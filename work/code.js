@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.20.3";
+const APP_VERSION = "1.20.4";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -4192,6 +4192,16 @@ function ensureSheetWithHeaders_(ss, sheetName, baseHeaders) {
 function ensureReactionsSheet_(boardId) {
     const ss = getSpreadsheet_();
     return ensureSheetWithHeaders_(ss, contentSheetName_("Reactions", String(boardId || "").trim() || CONTENT_ALL_BOARDS_), REACTIONS_HEADERS).sheet;
+}
+
+/**
+ * [v1.20.4] 하트마다 부르는 빠른 길: 탭이 있고 머리글 줄이 있으면 그대로 쓴다.
+ * ensureReactionsSheet_는 매번 탭 전체의 값과 수식을 읽어 빈 탭인지 살펴(30명 시험에서 하트 하나에 약 1초) 처음 준비할 때만 쓴다.
+ */
+function reactionsSheetForWrite_(boardId) {
+    const existing = contentSheet_("Reactions", String(boardId || "").trim() || CONTENT_ALL_BOARDS_);
+    if (existing && typeof existing.getLastRow === "function" && existing.getLastRow() >= 1) return existing;
+    return ensureReactionsSheet_(boardId);
 }
 
 /**
@@ -10558,7 +10568,8 @@ function handleToggleReaction_(data) {
  * 새 앱은 원하는 상태(liked: true/false)를 보낸다. 같은 요청이 두 번 와도 결과가 같다. 값이 없으면 지금 상태를 뒤집는다.
  */
 function appendReactionAndCount_(boardId, targetId, actorId, likedInput) {
-    const rSheet = ensureReactionsSheet_(boardId);
+    const rSheet = reactionsSheetForWrite_(boardId);
+    perfLap_("reactionSheet");
     let wantLiked;
     if (typeof likedInput === "boolean") {
         wantLiked = likedInput;
@@ -10568,6 +10579,7 @@ function appendReactionAndCount_(boardId, targetId, actorId, likedInput) {
     }
 
     const rHeaders = readReactionHeaders_(rSheet);
+    perfLap_("reactionHeaders");
     const rowDataObj = {
         "Reaction_ID": "react_" + Utilities.getUuid(),
         "Board_ID": boardId,
@@ -10669,7 +10681,10 @@ const REACTION_APPEND_VERIFY_RETRIES = 2;
 function appendReactionRow_(rSheet, rowValues) {
     if (sheetsApiAvailable_()) {
         try {
-            if (sheetsApiAppendRow_(getSpreadsheet_().getId(), rSheet.getName(), rowValues, rSheet.getLastRow())) {
+            const ssId = getSpreadsheet_().getId();
+            const lastRow = rSheet.getLastRow();
+            perfLap_("reactionLastRow");
+            if (sheetsApiAppendRow_(ssId, rSheet.getName(), rowValues, lastRow)) {
                 perfNote_("reactionApi", 1);
                 return;
             }
