@@ -457,6 +457,14 @@ function createMockGasEnv(options) {
     putAll(values, expirationInSeconds) {
       Object.keys(values || {}).forEach((k) => scriptCache.put(k, values[k], expirationInSeconds));
     },
+    getAll(keys) {
+      const out = {};
+      (keys || []).forEach((k) => {
+        const v = scriptCache.get(k);
+        if (v !== null) out[k] = v;
+      });
+      return out;
+    },
     remove(key) {
       cacheStore.delete(key);
     },

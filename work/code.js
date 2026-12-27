@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.19.0";
+const APP_VERSION = "1.19.1";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -1890,10 +1890,24 @@ function clearRateLimit_(key) {
  * 세션 CRUD 및 신원 전환(rotateSession).
  * 저장 키: SESS_<token>, TTL 21600초.
  */
+/** [v1.19.1] 로그인·로그아웃으로 바뀐 옛 세션 표시. 이 표시가 있으면 같은 번호가 다시 저장돼도 쓰지 않는다. */
+const SESSION_REVOKED_PREFIX_ = "SESS_REVOKED_";
+
 function readSession_(token) {
     const t = String(token || "").trim();
     if (!t) return null;
-    const raw = CacheService.getScriptCache().get("SESS_" + t);
+    const cache = CacheService.getScriptCache();
+    const key = "SESS_" + t;
+    const revokedKey = SESSION_REVOKED_PREFIX_ + t;
+    let raw = null;
+    if (typeof cache.getAll === "function") {
+        const got = cache.getAll([key, revokedKey]) || {};
+        if (got[revokedKey]) return null;
+        raw = got[key] || null;
+    } else {
+        if (cache.get(revokedKey)) return null;
+        raw = cache.get(key);
+    }
     if (!raw) return null;
     try {
         return JSON.parse(raw);
@@ -1909,8 +1923,13 @@ function saveSession_(token, sessionObj) {
 function deleteSession_(token) {
     const t = String(token || "").trim();
     if (!t) return;
+    const cache = CacheService.getScriptCache();
+    // [v1.19.1] 표시를 먼저 남긴다: 잠금 없이 바꾸므로, 동시에 돌던 다른 요청이 옛 세션을 다시 저장해도 되살아나지 않는다.
     try {
-        CacheService.getScriptCache().remove("SESS_" + t);
+        cache.put(SESSION_REVOKED_PREFIX_ + t, "1", SESSION_TTL_SEC);
+    } catch (e) {}
+    try {
+        cache.remove("SESS_" + t);
     } catch (e) {}
 }
 
@@ -1953,16 +1972,13 @@ function rotateSessionNoLock_(oldToken, newIdentity, extraGrants, guestIdOverrid
     return { token: newToken, session: sessionObj };
 }
 
+/**
+ * [v1.19.1] 로그인·로그아웃의 세션 바꾸기는 글 저장 차례 줄(스크립트 잠금)을 기다리지 않는다.
+ * 세션은 캐시에만 있고 새 번호는 이 요청만 안다. 옛 번호는 deleteSession_이 '바뀐 세션' 표시를 남겨,
+ * 동시에 돌던 권한 확인 요청이 옛 세션을 다시 저장해도 readSession_이 쓰지 않는다.
+ */
 function rotateSession_(oldToken, newIdentity, extraGrants, guestIdOverride, options) {
-    let rotated = null;
-    const lockRes = withScriptLock_(function () {
-        rotated = rotateSessionNoLock_(oldToken, newIdentity, extraGrants, guestIdOverride, options);
-        return null;
-    });
-    if (lockRes) {
-        throw new Error("LOCK_BUSY: 서버가 혼잡하여 세션을 갱신하지 못했습니다.");
-    }
-    return rotated;
+    return rotateSessionNoLock_(oldToken, newIdentity, extraGrants, guestIdOverride, options);
 }
 
 /**
