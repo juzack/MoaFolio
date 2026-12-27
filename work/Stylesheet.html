@@ -9391,8 +9391,101 @@
       gap: var(--space-2);
     }
 
+    /* [v1.16.1] 처음 보이는 방식 4개는 한 줄에 */
     .board-default-options--view {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .board-default-options--three {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    /* [v1.16.1] 두 칸짜리 고르기 두 개(처음 정렬·카드 댓글 등)를 한 줄에 나란히 */
+    .board-default-pair {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: var(--space-4);
+      row-gap: var(--space-3);
+      align-items: end;
+    }
+
+    .board-default-pair-item {
+      min-width: 0;
+    }
+
+    .board-default-pair-item .board-default-options {
+      gap: 6px;
+    }
+
+    .board-default-pair-item .board-cover-option {
+      padding: 8px 6px;
+      word-break: keep-all;
+    }
+
+    .board-default-hint-below {
+      margin: 8px 0 0;
+    }
+
+    .board-cover-option .board-option-sub {
+      display: block;
+      margin-top: 2px;
+      font-size: var(--text-2xs);
+      font-weight: 600;
+      opacity: 0.78;
+    }
+
+    .board-cover-option:has(.board-option-sub) {
+      flex-direction: column;
+    }
+
+    /* [v1.16.1] 환경 설정 창의 고르기: 프로젝트 설정과 같은 제목·설명·단추 모양 */
+    /* 환경 설정 창은 칸이 좁아 고르기를 한 줄에 하나씩 둔다 */
+    #settingsModal .board-default-pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    #settingsModal .settings-choice-desc {
+      margin: -4px 0 8px;
+      font-size: var(--text-xs);
+      line-height: 1.35;
+      color: var(--on-surface-variant);
+      word-break: keep-all;
+    }
+
+    #settingsModal .settings-group .board-default-sort-heading {
+      margin-top: 4px;
+    }
+
+    #settingsModal .settings-group-title + .board-default-pair {
+      margin-top: 4px;
+    }
+
+    #settingsModal .settings-group input[type="password"] {
+      margin-bottom: 4px;
+    }
+
+    /* [v1.16.1] 넓은 화면 두 칸 설정 창: 왼쪽·오른쪽 마지막 상자의 아래 끝을 맞춘다 */
+    @media (min-width: 1100px) {
+      #editBoardModal .modal-form-grid,
+      #settingsModal .modal-form-grid {
+        align-items: stretch;
+      }
+
+      #editBoardModal .modal-form-col > :last-child,
+      #settingsModal .modal-form-col > :last-child {
+        flex-grow: 1;
+        margin-bottom: 0;
+      }
+
+      /* 환경 설정 왼쪽 맨 위 상자(로비 머리글)는 다른 상자와 같은 안쪽 여백 */
+      #settingsModal .modal-form-col > section.settings-group:first-child {
+        padding-top: 16px;
+      }
+
+      #editBoardModal .modal-actions,
+      #settingsModal .modal-actions {
+        margin-top: var(--space-5);
+      }
     }
 
     .board-default-sort-heading {
@@ -13225,6 +13318,19 @@
 
       .post-table-empty {
         display: block;
+      }
+
+      /* [v1.16.1] 설정 창 고르기: 휴대폰은 처음 보이는 방식 2칸, 나란한 고르기는 위아래로 */
+      .board-default-options--view {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .board-default-pair {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      #settingsModal .settings-choice-desc {
+        min-height: 0;
       }
     }
 

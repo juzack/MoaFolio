@@ -359,7 +359,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.16.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.17.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -702,71 +702,77 @@
         <label class="input-label" for="settingAppSubtitle">부제목 (선택)</label>
         <input type="text" id="settingAppSubtitle" maxlength="60" autocomplete="off" placeholder="예) 5학년 2반 작품 모음">
       </section>
-      <label class="input-label input-label--first" for="settingAdminPw">마스터 관리자 암호</label>
-      <div class="password-setting-status" id="adminPasswordStatus">현재 설정 여부 확인 중</div>
-      <input type="password" id="settingAdminPw" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)">
-      <label class="input-label" for="settingViewPw">전체 보기 암호 (선택)</label>
-      <div class="password-setting-status" id="viewPasswordStatus">현재 설정 여부 확인 중</div>
-      <input type="password" id="settingViewPw" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)">
-      
+      <!-- [v1.16.1] 암호도 묶음 상자로. 프로젝트 설정 창과 같은 모양(제목·설명·단추)으로 맞춘다. -->
+      <section class="settings-group" aria-labelledby="settingsPasswordTitle">
+        <h3 id="settingsPasswordTitle" class="settings-group-title">암호</h3>
+        <p class="settings-group-desc">비워 두면 지금 암호를 그대로 씁니다.</p>
+        <label class="input-label input-label--first" for="settingAdminPw">마스터 관리자 암호</label>
+        <div class="password-setting-status" id="adminPasswordStatus">현재 설정 여부 확인 중</div>
+        <input type="password" id="settingAdminPw" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)">
+        <label class="input-label" for="settingViewPw">전체 보기 암호 (선택)</label>
+        <div class="password-setting-status" id="viewPasswordStatus">현재 설정 여부 확인 중</div>
+        <input type="password" id="settingViewPw" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)">
+      </section>
       </div>
       <div class="modal-form-col">
-      <!-- 학생 회원가입 허용 설정 추가 -->
-      <label class="input-label settings-row">
-        <div>
-          <div class="settings-row-title">학생 회원가입 허용 여부</div>
-          <div class="settings-row-desc">켜두면 가입/로그인한 학생만 활동할 수 있게 제한하며, 꺼두면 로그인 없이 닉네임만 적어 자유롭게 참여합니다.</div>
+      <!-- [v1.16.1] 고르기는 선택 상자 대신 프로젝트 설정과 같은 단추. 값은 숨긴 선택 상자에 두어 저장 코드는 그대로. -->
+      <section class="settings-group" aria-labelledby="settingsStudentTitle">
+        <h3 id="settingsStudentTitle" class="settings-group-title">학생 참여</h3>
+        <div class="board-default-pair">
+          <div class="board-default-pair-item settings-choice">
+            <p id="settingSignupLabel" class="board-default-sort-heading">학생 회원가입</p>
+            <p class="settings-choice-desc">쓰면 가입·로그인한 학생만, 안 쓰면 이름만 적고 참여합니다.</p>
+            <div class="board-default-options" role="radiogroup" aria-labelledby="settingSignupLabel">
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingAllowStudentSignup" data-value="FALSE" aria-checked="false">가입 없이</button>
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingAllowStudentSignup" data-value="TRUE" aria-checked="false">회원가입 사용</button>
+            </div>
+            <select id="settingAllowStudentSignup" hidden aria-hidden="true" tabindex="-1"><option value="FALSE">가입 없이</option><option value="TRUE">회원가입 사용</option></select>
+          </div>
+          <div class="board-default-pair-item settings-choice">
+            <p id="settingPermissionLabel" class="board-default-sort-heading">학생 기본 권한</p>
+            <p class="settings-choice-desc">따로 권한을 정하지 않은 학생에게 적용됩니다.</p>
+            <div class="board-default-options" role="radiogroup" aria-labelledby="settingPermissionLabel">
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingDefaultPermissionLevel" data-value="Editor" aria-checked="false">편집 가능</button>
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingDefaultPermissionLevel" data-value="Viewer" aria-checked="false">읽기 전용</button>
+            </div>
+            <select id="settingDefaultPermissionLevel" hidden aria-hidden="true" tabindex="-1"><option value="Editor">편집 가능</option><option value="Viewer">읽기 전용</option></select>
+          </div>
         </div>
-        <select id="settingAllowStudentSignup">
-          <option value="FALSE">비허용 (가입 없이 참여)</option>
-          <option value="TRUE">허용 (회원가입 사용)</option>
-        </select>
-      </label>
-
-      <label class="input-label settings-row">
-        <div>
-          <div class="settings-row-title">학생 기본 권한</div>
-          <div class="settings-row-desc">개별 권한이 없는 학생에게 적용됩니다.</div>
+      </section>
+      <section class="settings-group" aria-labelledby="settingsScreenTitle">
+        <h3 id="settingsScreenTitle" class="settings-group-title">화면</h3>
+        <div class="board-default-pair">
+          <div class="board-default-pair-item settings-choice">
+            <p id="settingUploadLabel" class="board-default-sort-heading">사진·파일 올리는 동안 보이는 표시</p>
+            <p class="settings-choice-desc">학생이 사진이나 파일을 올리는 동안 보이는 모양입니다.</p>
+            <div class="board-default-options" role="radiogroup" aria-labelledby="settingUploadLabel">
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingUploadProgressMode" data-value="FULL_OVERLAY" aria-checked="false">화면 전체에 크게</button>
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingUploadProgressMode" data-value="BOTTOM_RIGHT" aria-checked="false">오른쪽 아래 작게</button>
+            </div>
+            <select id="settingUploadProgressMode" hidden aria-hidden="true" tabindex="-1"><option value="FULL_OVERLAY">화면 전체에 크게</option><option value="BOTTOM_RIGHT">오른쪽 아래 작게</option></select>
+          </div>
+          <div class="board-default-pair-item settings-choice">
+            <p id="settingMasonryLabel" class="board-default-sort-heading">담벼락 배치 기본값</p>
+            <p class="settings-choice-desc">따로 정하지 않은 프로젝트가 따릅니다. 프로젝트마다 [프로젝트 설정]에서 바꿀 수 있어요.</p>
+            <div class="board-default-options" role="radiogroup" aria-labelledby="settingMasonryLabel">
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingMasonryLayoutMode" data-value="GRID" aria-checked="false">줄맞춤</button>
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingMasonryLayoutMode" data-value="MASONRY" aria-checked="false">빈틈없이</button>
+            </div>
+            <select id="settingMasonryLayoutMode" hidden aria-hidden="true" tabindex="-1"><option value="GRID">줄맞춤</option><option value="MASONRY">빈틈없이</option></select>
+          </div>
         </div>
-        <select id="settingDefaultPermissionLevel">
-          <option value="Editor">편집 가능</option>
-          <option value="Viewer">읽기 전용</option>
-        </select>
-      </label>
-      
-      <label class="input-label settings-row">
-        <div>
-          <div class="settings-row-title">사진·파일 올리는 동안 보이는 표시</div>
-          <div class="settings-row-desc">학생이 사진이나 파일을 올리는 동안 무엇을 보여 줄지 고릅니다.</div>
+      </section>
+      <section class="settings-group" aria-labelledby="settingsFreezeTitle">
+        <h3 id="settingsFreezeTitle" class="settings-group-title">전체 마감</h3>
+        <p class="settings-group-desc">마감하면 모든 프로젝트에서 학생의 쓰기·수정·삭제가 막힙니다. 전시할 때 씁니다.</p>
+        <div class="settings-choice">
+          <div class="board-default-options" role="radiogroup" aria-labelledby="settingsFreezeTitle">
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingGlobalFreeze" data-value="FALSE" aria-checked="false">쓰기 가능</button>
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingGlobalFreeze" data-value="TRUE" aria-checked="false">모든 프로젝트 마감</button>
+          </div>
+          <select id="settingGlobalFreeze" hidden aria-hidden="true" tabindex="-1"><option value="FALSE">쓰기 가능</option><option value="TRUE">모든 프로젝트 마감</option></select>
         </div>
-        <select id="settingUploadProgressMode">
-          <option value="FULL_OVERLAY">화면 전체에 크게</option>
-          <option value="BOTTOM_RIGHT">오른쪽 아래 작게</option>
-        </select>
-      </label>
-
-      <label class="input-label settings-row">
-        <div>
-          <div class="settings-row-title">담벼락 배치 기본값</div>
-          <div class="settings-row-desc">프로젝트마다 [프로젝트 설정]에서 따로 정할 수 있습니다. 따로 정하지 않은 프로젝트는 이 값을 따릅니다. 줄맞춤은 한 줄의 카드 윗선을 맞추고, 빈틈없이는 카드 사이 빈칸을 메워 쌓습니다. 둘 다 왼쪽에서 오른쪽 순서로 놓입니다.</div>
-        </div>
-        <select id="settingMasonryLayoutMode">
-          <option value="GRID">줄맞춤</option>
-          <option value="MASONRY">빈틈없이</option>
-        </select>
-      </label>
-
-      <label class="input-label settings-row">
-        <div>
-          <div class="settings-row-title">전체 마감 (모든 프로젝트 쓰기 막기)</div>
-          <div class="settings-row-desc">켜두면 모든
-            프로젝트에서 학생들의 쓰기/수정/삭제가 금지됩니다. (전시 모드)</div>
-        </div>
-        <select id="settingGlobalFreeze">
-          <option value="FALSE">해제 (쓰기 가능)</option>
-          <option value="TRUE">잠금 (읽기 전용)</option>
-        </select>
-      </label>
+      </section>
       </div>
       </div>
       <div class="modal-actions">
@@ -917,25 +923,32 @@
           <button type="button" role="radio" class="board-cover-option" data-action="select-board-default-view" data-default-view="timeline" aria-checked="false">타임라인</button>
           <button type="button" role="radio" class="board-cover-option" data-action="select-board-default-view" data-default-view="table" aria-checked="false">표</button>
         </div>
-        <p id="boardDefaultSortHeading" class="board-default-sort-heading">처음 정렬</p>
-        <div id="boardDefaultSortPicker" class="board-default-options" role="radiogroup" aria-labelledby="boardDefaultSortHeading">
-          <button type="button" role="radio" class="board-cover-option" data-action="select-board-default-sort" data-default-sort="asc" aria-checked="true">등록순</button>
-          <button type="button" role="radio" class="board-cover-option" data-action="select-board-default-sort" data-default-sort="desc" aria-checked="false">최신순</button>
+        <!-- [v1.16.1] 처음 정렬과 카드 댓글은 두 칸짜리라 한 줄에 나란히 둔다. -->
+        <div class="board-default-pair">
+          <div class="board-default-pair-item">
+            <p id="boardDefaultSortHeading" class="board-default-sort-heading">처음 정렬</p>
+            <div id="boardDefaultSortPicker" class="board-default-options" role="radiogroup" aria-labelledby="boardDefaultSortHeading">
+              <button type="button" role="radio" class="board-cover-option" data-action="select-board-default-sort" data-default-sort="asc" aria-checked="true">등록순</button>
+              <button type="button" role="radio" class="board-cover-option" data-action="select-board-default-sort" data-default-sort="desc" aria-checked="false">최신순</button>
+            </div>
+          </div>
+          <div class="board-default-pair-item">
+            <p id="boardDefaultCardCommentsHeading" class="board-default-sort-heading">카드 댓글</p>
+            <div id="boardDefaultCardCommentsPicker" class="board-default-options" role="radiogroup" aria-labelledby="boardDefaultCardCommentsHeading" aria-describedby="boardDefaultCardCommentsHint">
+              <button type="button" role="radio" class="board-cover-option" data-action="select-board-card-comments" data-card-comments="show" aria-checked="true">펼쳐 보이기</button>
+              <button type="button" role="radio" class="board-cover-option" data-action="select-board-card-comments" data-card-comments="hide" aria-checked="false">접어 두기</button>
+            </div>
+          </div>
         </div>
-        <p id="boardDefaultCardCommentsHeading" class="board-default-sort-heading">카드 댓글</p>
-        <div id="boardDefaultCardCommentsPicker" class="board-default-options" role="radiogroup" aria-labelledby="boardDefaultCardCommentsHeading" aria-describedby="boardDefaultCardCommentsHint">
-          <button type="button" role="radio" class="board-cover-option" data-action="select-board-card-comments" data-card-comments="show" aria-checked="true">펼쳐 보이기</button>
-          <button type="button" role="radio" class="board-cover-option" data-action="select-board-card-comments" data-card-comments="hide" aria-checked="false">접어 두기</button>
-        </div>
-        <p id="boardDefaultCardCommentsHint" class="board-theme-hint">접어 두면 카드에는 댓글 수만 보이고, 댓글 아이콘을 눌러 펼칩니다.</p>
+        <p id="boardDefaultCardCommentsHint" class="board-theme-hint board-default-hint-below">카드 댓글을 접어 두면 카드에는 댓글 수만 보이고, 댓글 아이콘을 눌러 펼칩니다.</p>
         <!-- [v1.16.0] 프로젝트별 담벼락 배치. 기본값 따르기 = [환경 설정]의 '담벼락 배치 기본값'. -->
         <p id="boardMasonryLayoutHeading" class="board-default-sort-heading">담벼락 배치</p>
-        <div id="boardMasonryLayoutPicker" class="board-default-options" role="radiogroup" aria-labelledby="boardMasonryLayoutHeading" aria-describedby="boardMasonryLayoutHint">
-          <button type="button" role="radio" class="board-cover-option" data-action="select-board-masonry-layout" data-masonry-layout="" aria-checked="true"><span id="boardMasonryLayoutDefaultLabel">기본값 따르기</span></button>
+        <div id="boardMasonryLayoutPicker" class="board-default-options board-default-options--three" role="radiogroup" aria-labelledby="boardMasonryLayoutHeading" aria-describedby="boardMasonryLayoutHint">
+          <button type="button" role="radio" class="board-cover-option" data-action="select-board-masonry-layout" data-masonry-layout="" aria-checked="true"><span>기본값 따르기</span><span class="board-option-sub" id="boardMasonryLayoutDefaultLabel">지금: 빈틈없이</span></button>
           <button type="button" role="radio" class="board-cover-option" data-action="select-board-masonry-layout" data-masonry-layout="grid" aria-checked="false">줄맞춤</button>
           <button type="button" role="radio" class="board-cover-option" data-action="select-board-masonry-layout" data-masonry-layout="masonry" aria-checked="false">빈틈없이</button>
         </div>
-        <p id="boardMasonryLayoutHint" class="board-theme-hint">줄맞춤은 짧은 글·감상문, 빈틈없이는 사진·미술 전시에 어울립니다. 학생과 손님도 이 프로젝트의 담벼락을 같은 배치로 봅니다.</p>
+        <p id="boardMasonryLayoutHint" class="board-theme-hint board-default-hint-below">줄맞춤은 짧은 글·감상문, 빈틈없이는 사진·미술 전시에 어울립니다. 학생과 손님도 이 프로젝트의 담벼락을 같은 배치로 봅니다.</p>
       </section>
 
       </div>

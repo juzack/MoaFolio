@@ -1424,7 +1424,7 @@
         btn.setAttribute('aria-checked', String(normalizeClientMasonryLayout(btn.dataset.masonryLayout) === editBoardMasonryLayout));
       });
       const defaultLabel = document.getElementById('boardMasonryLayoutDefaultLabel');
-      if (defaultLabel) defaultLabel.textContent = '기본값 따르기 (지금: ' + (getAppMasonryLayoutDefault() === 'grid' ? '줄맞춤' : '빈틈없이') + ')';
+      if (defaultLabel) defaultLabel.textContent = '지금: ' + (getAppMasonryLayoutDefault() === 'grid' ? '줄맞춤' : '빈틈없이');
     }
 
     function syncClearBoardPasswordState() {
@@ -2432,6 +2432,9 @@
                 break;
               case 'set-view-wall-size':
                 setUserViewWallCardSize(control.dataset.wallSize);
+                break;
+              case 'pick-setting-choice':
+                pickSettingsChoice(control.dataset.setting, control.dataset.value);
                 break;
               case 'select-board-masonry-layout':
                 setBoardMasonryLayoutPickerValue(control.dataset.masonryLayout);
@@ -16828,6 +16831,21 @@ var qrcode = function() {
       input.addEventListener('blur', () => finish(true));
     }
 
+    /* [v1.16.1] 환경 설정의 고르기 단추: 값은 숨긴 선택 상자(id)에 두고, 단추는 그 값을 비춘다. */
+    function syncSettingsChoiceButtons() {
+      document.querySelectorAll('#settingsModal [data-action="pick-setting-choice"]').forEach((btn) => {
+        const select = document.getElementById(btn.dataset.setting);
+        btn.setAttribute('aria-checked', String(Boolean(select) && select.value === btn.dataset.value));
+      });
+    }
+
+    function pickSettingsChoice(settingId, value) {
+      const select = document.getElementById(settingId);
+      if (!select) return;
+      select.value = value;
+      syncSettingsChoiceButtons();
+    }
+
     async function openSettingsModal() {
       if (!isTeacherMode) {
         alert('관리자(교사) 권한이 필요합니다.');
@@ -16847,6 +16865,7 @@ var qrcode = function() {
       });
       const shown = fieldValues(appSettings);
       Object.keys(shown).forEach(id => { document.getElementById(id).value = shown[id]; });
+      syncSettingsChoiceButtons();
       document.getElementById('settingAdminPw').value = '';
       document.getElementById('settingViewPw').value = '';
       document.getElementById('adminPasswordStatus').textContent = '현재 설정 여부 확인 중';
@@ -16866,6 +16885,7 @@ var qrcode = function() {
         const el = document.getElementById(id);
         if (el && el.value === shown[id]) el.value = fresh[id];
       });
+      syncSettingsChoiceButtons();
       document.getElementById('adminPasswordStatus').textContent =
         String(settings.isAdminPasswordSet).toUpperCase() === 'TRUE' ? '현재 암호가 설정되어 있습니다.' : '현재 암호가 설정되어 있지 않습니다.';
       document.getElementById('viewPasswordStatus').textContent =

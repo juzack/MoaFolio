@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.16.0";
+const APP_VERSION = "1.17.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -31,6 +31,11 @@ const SESSION_TTL_SEC = 21600;
 // [v1.15.1] 25초 → 40초. 30명이 한꺼번에 쓰면 잠금 안 시간(약 0.5초)이 쌓여 마지막 몇 명이 25초를 넘겼고,
 // 실패하고 처음부터 다시 줄 서느라 40초 넘게 걸렸다. 쓰기 요청은 화면 쪽 시간 제한이 없어 더 기다려도 끊기지 않는다.
 const WRITE_LOCK_WAIT_MS = 40000;
+// [v1.17.0] 학생 댓글 달기는 글 쓰기와 다른 줄(문서 잠금)에 선다. 30명이 글과 댓글을 함께 쓰면
+// 한 줄에 60건이 쌓여 늦은 학생이 40초 가까이 기다렸다. 시험 사본 실측(2026-12-27): 문서 잠금끼리는 차례를 지키고,
+// 스크립트 잠금과는 서로 막지 않는다. 문서 잠금은 로그인한 사람과 상관없이 시트 하나에 한 줄이다.
+// false로 바꾸면 댓글도 예전처럼 스크립트 잠금 하나로 줄 선다(되돌리기 스위치).
+const USE_SEPARATE_COMMENT_LOCK = true;
 const SETTINGS_CACHE_KEY = "AUTH_SETTINGS_CACHE";
 const SETTINGS_CACHE_TTL_SEC = 60;
 const USERS_CACHE_KEY = "AUTH_USERS_CACHE";
@@ -4357,6 +4362,68 @@ function withScriptLock_(fn) {
 }
 
 /**
+ * [v1.17.0] 댓글 줄(문서 잠금). 스위치가 꺼져 있거나 문서 잠금을 못 받으면 null(= 스크립트 잠금 하나로 처리).
+ */
+function getCommentLock_() {
+    if (!USE_SEPARATE_COMMENT_LOCK) return null;
+    try {
+        if (typeof LockService.getDocumentLock !== "function") return null;
+        return LockService.getDocumentLock() || null;
+    } catch (e) {
+        return null;
+    }
+}
+
+/**
+ * [v1.17.0] 학생 댓글 달기 전용. 댓글 줄만 잡는다. 이 안에서는 스크립트 잠금을 잡는 함수를 부르지 않는다.
+ * 댓글 줄을 쓸 수 없으면 예전처럼 스크립트 잠금으로 처리한다.
+ */
+function withCommentLock_(fn) {
+    const lock = getCommentLock_();
+    if (!lock) return withScriptLock_(fn);
+    if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
+        return JSONResponse_({ success: false, code: "LOCK_BUSY", message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
+    }
+    try {
+        return fn();
+    } finally {
+        try { lock.releaseLock(); } catch (e) {}
+    }
+}
+
+/**
+ * [v1.17.0] 댓글이 기대는 것(글·주제·프로젝트의 활성, 댓글 시트의 행·열)을 바꾸는 쓰기 전용.
+ * 늘 스크립트 잠금 먼저, 댓글 줄 나중(순서 고정이라 서로 기다리다 멈추지 않는다). 풀 때는 반대 순서.
+ */
+function acquireScriptAndCommentLocks_(waitMs) {
+    const scriptLock = LockService.getScriptLock();
+    if (!scriptLock.tryLock(waitMs)) return null;
+    const commentLock = getCommentLock_();
+    if (commentLock && !commentLock.tryLock(waitMs)) {
+        try { scriptLock.releaseLock(); } catch (e) {}
+        return null;
+    }
+    return {
+        release: function () {
+            if (commentLock) { try { commentLock.releaseLock(); } catch (e) {} }
+            try { scriptLock.releaseLock(); } catch (e) {}
+        }
+    };
+}
+
+function withScriptAndCommentLock_(fn) {
+    const locks = acquireScriptAndCommentLocks_(WRITE_LOCK_WAIT_MS);
+    if (!locks) {
+        return JSONResponse_({ success: false, code: "LOCK_BUSY", message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
+    }
+    try {
+        return fn();
+    } finally {
+        locks.release();
+    }
+}
+
+/**
  * 지정된 시트에서 여러 행을 효율적으로 삭제합니다.
  * rowIndices는 1-based 행 번호 배열입니다. (예: [2, 4, 5, 8, 9, 10])
  */
@@ -5689,7 +5756,7 @@ function handleDeleteTopic_(data) {
     const shareTargets = [];
     let shareActiveRefs = null;
 
-    const lockRes = withScriptLock_(function () {
+    const lockRes = withScriptAndCommentLock_(function () {
         const tSheet = getSheet_("Topics");
         const pSheet = getSheet_("Posts");
         const cSheet = getSheet_("Comments");
@@ -5867,7 +5934,7 @@ function handleAddComment_(data) {
 
     // 잠금 안에서 부모 글과 보드가 여전히 Active 및 공개 상태인지 재확인 후 추가
     // [v1.10.2] 부모 글은 Posts 전체 대신 그 행만 읽고(TextFinder), 캐시 무효화는 잠금을 푼 뒤에 한다.
-    const lockRes = withScriptLock_(function () {
+    const lockRes = withCommentLock_(function () {
         perfLap_("lockWait");
         const bSheet = prewarmedBoards || getSheet_("Boards");
         const hintRow = Number(postMeta.rowIndex) >= 2 ? Number(postMeta.rowIndex) : 0;
@@ -6006,7 +6073,7 @@ function handleDeleteComment_(data) {
     }
 
     let createdOpId = "";
-    const lockRes = withScriptLock_(function () {
+    const lockRes = withScriptAndCommentLock_(function () {
         const latestCommentMeta = findActiveCommentMetaById_(data.commentId);
         if (!latestCommentMeta || latestCommentMeta.Board_ID !== targetBoardId) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "댓글을 찾을 수 없습니다." });
@@ -6085,7 +6152,7 @@ function handleEditComment_(data) {
         return JSONResponse_(policyCheck.error);
     }
 
-    const lockRes = withScriptLock_(function () {
+    const lockRes = withScriptAndCommentLock_(function () {
         const latestCommentMeta = findActiveCommentMetaById_(data.commentId);
         if (!latestCommentMeta || latestCommentMeta.Board_ID !== targetBoardId) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "댓글을 찾을 수 없습니다." });
@@ -6158,7 +6225,7 @@ function handleDeletePost_(data) {
     let createdOpId = "";
     let shareTargets = [];
     let shareActiveRefs = null;
-    const lockRes = withScriptLock_(function () {
+    const lockRes = withScriptAndCommentLock_(function () {
         const sheet = getSheet_("Posts");
         const cSheet = getSheet_("Comments");
         const targetId = String(data.postId || "").trim();
@@ -6910,8 +6977,9 @@ function handleDeleteBoard_(data) {
     const shareTargets = [];
     let shareActiveRefs = null;
 
-    const lock = LockService.getScriptLock();
-    if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
+    // [v1.17.0] 프로젝트의 댓글도 함께 휴지통으로 가므로 댓글 줄까지 잡는다.
+    const locks = acquireScriptAndCommentLocks_(WRITE_LOCK_WAIT_MS);
+    if (!locks) {
         return JSONResponse_({ success: false, code: "LOCK_BUSY", message: "서버가 혼잡합니다. 잠시 후 다시 시도해 주세요." });
     }
     try {
@@ -7013,7 +7081,7 @@ function handleDeleteBoard_(data) {
             shareActiveRefs = judgeActiveRefsForShare_(shareTargets);
         }
     } finally {
-        try { lock.releaseLock(); } catch (e) {}
+        locks.release();
     }
 
     if (deleted) {
@@ -7522,9 +7590,10 @@ function ensureSchema_() {
         return;
     }
 
-    const lock = LockService.getScriptLock();
+    // [v1.17.0] 댓글 시트에 칸을 더할 수 있으므로 댓글 줄까지 잡는다.
     // 다른 실행이 이미 정리 중이면 그쪽에 맡기고 그냥 진행한다.
-    if (!lock.tryLock(30000)) return;
+    const locks = acquireScriptAndCommentLocks_(30000);
+    if (!locks) return;
 
     try {
         // 잠금을 기다리는 동안 다른 실행이 끝냈을 수 있으므로 다시 확인
@@ -7539,7 +7608,7 @@ function ensureSchema_() {
         // 실패하면 버전을 기록하지 않는다. 다음 요청에서 다시 시도한다.
         console.error("스키마 초기화 에러: ", err);
     } finally {
-        try { lock.releaseLock(); } catch (e) {}
+        locks.release();
     }
 }
 
@@ -8813,7 +8882,7 @@ function handleRestoreTrash_(data) {
     }
 
     const acc = createTrashRestoreAcc_();
-    const lockRes = withScriptLock_(function () {
+    const lockRes = withScriptAndCommentLock_(function () {
         const ctx = readTrashRestoreContext_();
         const checked = planTrashRestoreOp_(ctx, targetOpId);
         if (checked.error) return JSONResponse_(checked.error);
@@ -8873,7 +8942,7 @@ function handleRestoreTrashBatch_(data) {
     const acc = createTrashRestoreAcc_();
     const resultById = {};
     const restoredOpIds = [];
-    const lockRes = withScriptLock_(function () {
+    const lockRes = withScriptAndCommentLock_(function () {
         const ctx = readTrashRestoreContext_();
 
         // 상위 항목부터: 프로젝트(0) → 주제(1) → 글(2) → 댓글(3), 못 찾으면 맨 뒤(4)
@@ -8963,7 +9032,7 @@ function purgeTrashOpsInternal_(opIds) {
     const purgedPostIds = [];
     const affectedBoardIdSet = {};
 
-    const lockRes = withScriptLock_(function () {
+    const lockRes = withScriptAndCommentLock_(function () {
         const sheetConfigs = [
             { name: "Comments", isPost: false, isBoard: false },
             { name: "Posts", isPost: true, isBoard: false },
@@ -10342,12 +10411,24 @@ function appendReactionAndCount_(boardId, targetId, actorId, likedInput) {
         "Type": wantLiked ? REACTION_ON_TYPE : REACTION_OFF_TYPE,
         "Created_At": new Date().toISOString()
     };
-    rSheet.appendRow(rHeaders.map(function (h) { return rowDataObj[h] !== undefined ? rowDataObj[h] : ""; }));
+    const rowValues = rHeaders.map(function (h) { return rowDataObj[h] !== undefined ? rowDataObj[h] : ""; });
+    rSheet.appendRow(rowValues);
     SpreadsheetApp.flush();
 
     // 덧붙인 뒤에 다시 읽어 개수를 센다(그 사이 다른 학생의 기록도 반영). 캐시 세대는 덧붙인 뒤에 바꾸므로
     // 그 전에 시트를 읽던 getBoardData는 세대가 달라져 옛 내용을 캐시에 넣지 않는다.
-    const after = readReactionStateForPost_(rSheet, targetId, actorId);
+    let after = readReactionStateForPost_(rSheet, targetId, actorId);
+    // [v1.17.0] 잠금 없이 여럿이 한꺼번에 끝에 붙이면 드물게 한 줄이 사라졌다(30명 시험에서 1~3개, 잠금을 나누기 전에도 있었음).
+    // 다시 읽었을 때 내 기록이 바라던 상태가 아니면 같은 줄을 다시 붙인다(새 기록 ID, 최대 2번).
+    for (let retry = 0; retry < REACTION_APPEND_VERIFY_RETRIES && after.liked !== wantLiked; retry++) {
+        Utilities.sleep(150 + Math.floor(Math.random() * 350));
+        rowDataObj["Reaction_ID"] = "react_" + Utilities.getUuid();
+        rowDataObj["Created_At"] = new Date().toISOString();
+        rSheet.appendRow(rHeaders.map(function (h) { return rowDataObj[h] !== undefined ? rowDataObj[h] : ""; }));
+        SpreadsheetApp.flush();
+        after = readReactionStateForPost_(rSheet, targetId, actorId);
+        perfLap_("reactionRetry");
+    }
     try {
         invalidateContentWriteCaches_(boardId);
     } catch (err) {
@@ -10408,6 +10489,7 @@ function handleToggleCommentReaction_(data) {
 const REACTION_ON_TYPE = "heart";
 const REACTION_OFF_TYPE = "heart_off";
 const REACTION_COMPACT_THRESHOLD = 300;
+const REACTION_APPEND_VERIFY_RETRIES = 2;
 
 function readReactionHeaders_(rSheet) {
     const lastCol = rSheet.getLastColumn();
@@ -10691,7 +10773,7 @@ function handleBulkPostAction_(data) {
     let shareActiveRefs = null;
     let firstOpId = "";
     let renumbered = false;
-    const lockRes = withScriptLock_(function () {
+    const lockRes = withScriptAndCommentLock_(function () {
         if (findActiveRowIndex_(getSheet_("Boards"), "Board_ID", boardId) === -1) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
@@ -10904,7 +10986,7 @@ function handleApprovePost_(data) {
     let rejectedOpId = "";
     let shareTargets = [];
     let shareActiveRefs = null;
-    const lockRes = withScriptLock_(function () {
+    const lockRes = withScriptAndCommentLock_(function () {
         const postMeta = findActivePostMetaById_(targetPostId);
         if (!postMeta) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });

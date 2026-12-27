@@ -502,31 +502,38 @@ function createMockGasEnv(options) {
   };
 
   // LockService 모의 객체 (비재진입 스크립트 잠금 + 실패 주입 + 경합 훅 지원)
-  let scriptLockHeld = false;
+  // [v1.17.0] 문서 잠금(댓글 줄)은 스크립트 잠금과 따로 잡힌다. 잡은 순서는 lockStats.order에 남는다.
+  const lockHeld = { script: false, document: false };
   const lockStats = {
     tryLockCalls: 0,
     tryLockFailures: 0,
-    nestedLockAttempts: 0
+    nestedLockAttempts: 0,
+    order: []
   };
   let lockConfig = {
     failAll: false,
     failCount: 0,
+    failDocument: false,
+    documentLockNull: false,
     onBeforeTryLock: null,
     onAfterRelease: null
   };
 
-  const LockService = {
-    getScriptLock() {
+  function makeLock(kind) {
       let ownHold = false;
       return {
         tryLock(timeoutMs) {
           lockStats.tryLockCalls++;
           if (typeof lockConfig.onBeforeTryLock === "function") {
             const hook = lockConfig.onBeforeTryLock;
-            hook({ timeoutMs, callIndex: lockStats.tryLockCalls });
+            hook({ timeoutMs, callIndex: lockStats.tryLockCalls, kind });
           }
-          if (scriptLockHeld) {
+          if (lockHeld[kind]) {
             lockStats.nestedLockAttempts++;
+            lockStats.tryLockFailures++;
+            return false;
+          }
+          if (kind === "document" && lockConfig.failDocument) {
             lockStats.tryLockFailures++;
             return false;
           }
@@ -539,15 +546,18 @@ function createMockGasEnv(options) {
             lockStats.tryLockFailures++;
             return false;
           }
-          scriptLockHeld = true;
+          lockHeld[kind] = true;
           ownHold = true;
+          lockStats.order.push("+" + kind);
           return true;
         },
         releaseLock() {
           if (ownHold) {
             ownHold = false;
-            scriptLockHeld = false;
-            if (typeof lockConfig.onAfterRelease === "function") {
+            lockHeld[kind] = false;
+            lockStats.order.push("-" + kind);
+            // 잡은 잠금이 모두 풀렸을 때만 알린다(두 잠금을 잡는 쓰기는 마지막 해제 뒤).
+            if (!lockHeld.script && !lockHeld.document && typeof lockConfig.onAfterRelease === "function") {
               const hook = lockConfig.onAfterRelease;
               hook({ tryLockCalls: lockStats.tryLockCalls });
             }
@@ -557,12 +567,17 @@ function createMockGasEnv(options) {
           return ownHold;
         }
       };
-    }
+  }
+
+  const LockService = {
+    getScriptLock() { return makeLock("script"); },
+    getDocumentLock() { return lockConfig.documentLockNull ? null : makeLock("document"); }
   };
 
   // Utilities 모의 객체 (GAS signed byte[] 및 Byte[]/String 오버로드 엄격 재현)
   const Utilities = {
     DigestAlgorithm: { SHA_256: "SHA_256" },
+    sleep() {},
     Charset: { UTF_8: "UTF_8" },
     // 날짜 서식(yyyy MM dd HH mm만). 시간대는 Asia/Seoul(+9)만 지원한다.
     formatDate(date, tz, pattern) {
@@ -968,7 +983,7 @@ function createMockGasEnv(options) {
     propsCounters,
     lockStats,
     setLockConfig(cfg) {
-      lockConfig = Object.assign({ failAll: false, failCount: 0, onBeforeTryLock: null, onAfterRelease: null }, cfg || {});
+      lockConfig = Object.assign({ failAll: false, failCount: 0, failDocument: false, documentLockNull: false, onBeforeTryLock: null, onAfterRelease: null }, cfg || {});
     },
     setCacheConfig(cfg) {
       cacheConfig = Object.assign({ onBeforePut: null }, cfg || {});
