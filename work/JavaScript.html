@@ -9076,19 +9076,19 @@
       }
       return `<div class="student-view-detail" aria-live="polite">
           <button type="button" class="student-view-back" data-action="student-view-back">${renderIcon('chevron-left', { size: 18 })}<span>학생 목록</span></button>
-          <div class="student-view-head"><span class="student-view-avatar is-large" aria-hidden="true">${entry.isRoster ? studentViewInitial(entry.name) : '?'}</span>
-            <div><h2 class="student-view-title">${escapeHtml(entry.name)}</h2><p class="student-view-sub">${escapeHtml(sub)}</p></div></div>
-          <div class="student-view-stats">${stat(entry.posts.length, '올린 글')}${stat(entry.comments.length, '쓴 댓글')}${stat(entry.likes, '받은 하트')}${stat(entry.received, '받은 댓글')}</div>
-          ${model.topics.length ? `<div class="student-view-topics"><span class="student-view-topics-label">주제별 제출</span>${topicChips}</div>` : ''}
-          <h3 class="student-view-section-title">올린 글 ${entry.posts.length}개</h3>${postsHtml}
-          <h3 class="student-view-section-title">쓴 댓글 ${entry.comments.length}개</h3>${commentsHtml}
-          <div class="student-view-actions">
+          <div class="student-view-actions" role="group" aria-label="학생 넘기기와 인쇄">
             <button type="button" class="board-header-pill-btn" data-action="student-view-step" data-dir="-1" ${index <= 0 ? 'disabled' : ''}>${renderIcon('chevron-left', { size: 16 })}<span>이전 학생</span></button>
             <button type="button" class="board-header-pill-btn" data-action="student-view-step" data-dir="1" ${index >= model.order.length - 1 ? 'disabled' : ''}><span>다음 학생</span>${renderIcon('chevron-right', { size: 16 })}</button>
             <span class="student-view-actions-gap"></span>
             <button type="button" class="board-header-pill-btn student-view-print-btn" data-action="student-view-print" ${entry.posts.length || entry.comments.length ? '' : 'disabled'}>${renderIcon('printer', { size: 16 })}<span>이 학생 인쇄</span></button>
             ${pdfHtml}
           </div>
+          <div class="student-view-head"><span class="student-view-avatar is-large" aria-hidden="true">${entry.isRoster ? studentViewInitial(entry.name) : '?'}</span>
+            <div><h2 class="student-view-title">${escapeHtml(entry.name)}</h2><p class="student-view-sub">${escapeHtml(sub)}</p></div></div>
+          <div class="student-view-stats">${stat(entry.posts.length, '올린 글')}${stat(entry.comments.length, '쓴 댓글')}${stat(entry.likes, '받은 하트')}${stat(entry.received, '받은 댓글')}</div>
+          ${model.topics.length ? `<div class="student-view-topics"><span class="student-view-topics-label">주제별 제출</span>${topicChips}</div>` : ''}
+          <h3 class="student-view-section-title">올린 글 ${entry.posts.length}개</h3>${postsHtml}
+          <h3 class="student-view-section-title">쓴 댓글 ${entry.comments.length}개</h3>${commentsHtml}
         </div>`;
     }
 

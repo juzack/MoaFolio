@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.20.0";
+const APP_VERSION = "1.20.1";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -3058,6 +3058,7 @@ function buildActivePostMeta_(headers, row, rowIndex, targetId) {
 }
 
 function findActivePostMetaById_(postId, boardId) {
+    // [v1.20.1 실측] 행 찾기 도구(TextFinder)로 바꿔 보니 30명 부하에서 1.3초로 전체 읽기(약 0.4초)보다 느렸다 → 전체 읽기 유지.
     return matchContentBoard_(findActivePostMetaByIdIn_(postId, boardId), boardId);
 }
 
@@ -4325,21 +4326,21 @@ function invalidateContentWriteCaches_(boardId, opts) {
     const id = String(boardId || "").trim();
     if (!id) return;
     const withPostsMeta = !!(opts && opts.postsMeta);
+    // [v1.20.1] 승인된 새 글은 승인 대기 목록을 바꾸지 않는다 → 그 목록은 지우지 않는다(로비 집계만 새로).
+    const withPendingMeta = withPostsMeta && !(opts && opts.pendingUnchanged);
     try {
         const cache = CacheService.getScriptCache();
         const values = {};
         values[BOARD_DATA_GEN_PREFIX + id] = Utilities.getUuid();
         values[VER_BOARD_PREFIX + id] = Utilities.getUuid();
-        if (withPostsMeta) {
-            values[POSTS_META_EPOCH_KEY] = Utilities.getUuid();
-            values[LOBBY_COUNTS_EPOCH_KEY] = Utilities.getUuid();
-        }
+        if (withPendingMeta) values[POSTS_META_EPOCH_KEY] = Utilities.getUuid();
+        if (withPostsMeta) values[LOBBY_COUNTS_EPOCH_KEY] = Utilities.getUuid();
         cache.putAll(values, SESSION_TTL_SEC);
-        if (withPostsMeta) cache.removeAll([POSTS_META_CACHE_KEY, LOBBY_COUNTS_CACHE_KEY]);
+        if (withPostsMeta) cache.removeAll(withPendingMeta ? [POSTS_META_CACHE_KEY, LOBBY_COUNTS_CACHE_KEY] : [LOBBY_COUNTS_CACHE_KEY]);
     } catch (err) {
         console.error("캐시 묶음 무효화 실패, 하나씩 다시 함 (" + id + "): ", err);
         runBestEffortCacheSteps_("쓰기 후 캐시·버전 갱신(대체)", [
-            function () { if (withPostsMeta) invalidatePostsMetaCache_(); },
+            function () { if (withPendingMeta) invalidatePostsMetaCache_(); },
             function () { clearCache_({ skipFlush: true, boardId: id, lobbyCounts: withPostsMeta }); },
             function () { bumpBoardVersion_(id); }
         ]);
@@ -5651,7 +5652,7 @@ function handleAddPost_(data) {
     // [v1.10.0] 캐시 무효화·버전 올리기는 잠금을 푼 뒤에 한다(다른 학생의 대기 시간을 줄임).
     if (committed) {
         try {
-            invalidateContentWriteCaches_(verifiedBoardId, { postsMeta: true });
+            invalidateContentWriteCaches_(verifiedBoardId, { postsMeta: true, pendingUnchanged: finalApproval !== "Pending" });
         } catch (err) {
             console.error("addPost 캐시 무효화 실패 (응답 성공 유지): ", err);
         }
@@ -5986,7 +5987,9 @@ function handleAddComment_(data) {
 
     // 댓글의 대상 보드는 소속 글(Post_ID)의 활성 시트 행에서 찾는다. [v1.14.0] Posts 전체 대신 그 글의 행만(결과는 같음).
     const targetPostId = String((data && data.postId) || "").trim();
+    perfLap_("auth");
     const postMeta = findActivePostMetaByIdFast_(targetPostId, requestBoardId_(data));
+    perfLap_("postFindTF");
     if (!postMeta) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
     }
@@ -10493,7 +10496,9 @@ function handleToggleReaction_(data) {
     }
 
     const targetPostId = String((data && data.postId) || "").trim();
+    perfLap_("auth");
     const postMeta = findActivePostMetaById_(targetPostId, requestBoardId_(data));
+    perfLap_("postFind");
     if (!postMeta) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
     }
@@ -10531,6 +10536,7 @@ function handleToggleReaction_(data) {
         return JSONResponse_({ success: false, code: "FORBIDDEN", message: "사용자 세션을 확인할 수 없습니다." });
     }
 
+    perfLap_("boardCheck");
     const after = appendReactionAndCount_(targetBoardId, targetPostId, actorId, data && data.liked);
     return JSONResponse_({ success: true, liked: after.liked, likeCount: after.likeCount });
 }
@@ -10561,10 +10567,12 @@ function appendReactionAndCount_(boardId, targetId, actorId, likedInput) {
     };
     const rowValues = rHeaders.map(function (h) { return rowDataObj[h] !== undefined ? rowDataObj[h] : ""; });
     appendReactionRow_(rSheet, rowValues);
+    perfLap_("reactionAppend");
 
     // 덧붙인 뒤에 다시 읽어 개수를 센다(그 사이 다른 학생의 기록도 반영). 캐시 세대는 덧붙인 뒤에 바꾸므로
     // 그 전에 시트를 읽던 getBoardData는 세대가 달라져 옛 내용을 캐시에 넣지 않는다.
     let after = readReactionStateForPost_(rSheet, targetId, actorId);
+    perfLap_("reactionRead");
     // [v1.17.0] 잠금 없이 여럿이 한꺼번에 끝에 붙이면 드물게 한 줄이 사라졌다(30명 시험에서 1~3개, 잠금을 나누기 전에도 있었음).
     // 다시 읽었을 때 내 기록이 바라던 상태가 아니면 같은 줄을 다시 붙인다(새 기록 ID, 최대 2번).
     for (let retry = 0; retry < REACTION_APPEND_VERIFY_RETRIES && after.liked !== wantLiked; retry++) {
