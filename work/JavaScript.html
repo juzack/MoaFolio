@@ -23,6 +23,8 @@
     let cloneCreatedBoardId = '';
     let cloneCreatedBoardName = '';
     let cloneRequestInProgress = false;
+    /* [v1.19.0] 복제하는 동안 창을 닫으면 true. 끝나면 알림으로 알려 준다. */
+    let cloneDetached = false;
     let studentRoster = [];
     let portfolioSearchTerm = '';
     let portfolioExportInProgress = false;
@@ -120,6 +122,12 @@
     let pendingRequests = 0;
     // 저장(쓰기) 요청만 센다. 이탈 경고에 쓴다.
     let pendingWriteRequests = 0;
+    /* [v1.19.0] 글 올리기(addPost)는 '올리는 중' 카드를 따로 두므로 기다리는 동안에도 자동 새로고침을 막지 않는다. */
+    let pendingNonBlockingRequests = 0;
+    const REFRESH_NON_BLOCKING_ACTIONS = new Set(['addPost']);
+    function refreshBlockedByPendingWrites() {
+      return pendingRequests - pendingNonBlockingRequests > 0;
+    }
     let lastWriteTime = 0;
     let lastDataHash = "";
     // [v1.18.0] 받은 내용으로 마지막에 그린 보드의 지문. 다른 까닭으로 다시 그리면(renderBoard) 비운다.
@@ -1745,12 +1753,19 @@
      */
     async function pollForUpdates() {
       if (document.hidden || isCheckingVersion || activeAuthTransitions > 0 || !sessionToken) return;
+      // [v1.19.0] 하트·댓글 같은 쓰기가 진행 중이면 받아도 버리게 되므로 버전 확인도 쉰다(서버 여유).
+      if (refreshBlockedByPendingWrites() || Date.now() - lastWriteTime < 5000) return;
       isCheckingVersion = true;
 
       try {
         const boardId = currentBoardId;
         const request = { action: 'checkVersion' };
         if (boardId !== null) request.boardId = boardId;
+        // [v1.19.0] 아는 버전을 보내면, 프로젝트 내용이 바뀌었을 때 서버가 내용까지 한 번에 돌려준다.
+        if (boardId !== null && lastVersionSnapshot && lastVersionSnapshot.boardId === boardId && lastVersionSnapshot.boardVersion != null) {
+          request.knownBoardVersion = lastVersionSnapshot.boardVersion;
+          request.knownLobbyVersion = lastVersionSnapshot.lobbyVersion;
+        }
         const result = await sendGASRequest(request);
         if (document.hidden || activeAuthTransitions > 0) return;
 
@@ -1780,7 +1795,10 @@
           return;
         }
 
-        const loaded = await loadData(false, true);
+        const boardData = (boardId !== null && result.boardData && result.boardData.success === true
+          && result.boardData.board && String(result.boardData.board.Board_ID) === String(boardId))
+          ? result.boardData : null;
+        const loaded = await loadData(false, true, true, false, boardData ? { boardId: boardId, data: boardData } : null);
         if (loaded === true) {
           lastVersionSnapshot = snapshot;
           pollConsecutiveFailures = 0;
@@ -3075,7 +3093,52 @@
       return `${baseName}.jpg`;
     }
 
+    /* [v1.19.0] 사진은 고르는 순간 뒤에서 줄여 두고, [올리기] 때는 그 결과를 쓴다(같은 파일은 한 번만 줄임). */
+    const compressedImageCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+
     function compressImageToDataUrl(file) {
+      if (!file || !file.type || !file.type.startsWith('image/')) return Promise.resolve(null);
+      if (compressedImageCache && compressedImageCache.has(file)) return compressedImageCache.get(file);
+      const job = compressImageBitmapToDataUrl(file)
+        .catch(() => null)
+        .then(result => result || compressImageWithReader(file));
+      if (compressedImageCache) {
+        compressedImageCache.set(file, job);
+        job.catch(() => compressedImageCache.delete(file));
+      }
+      return job;
+    }
+
+    function precompressSelectedImage(file) {
+      if (!file || !(file.type || '').startsWith('image/')) return;
+      compressImageToDataUrl(file).catch(() => {});
+    }
+
+    /* 파일에서 바로 그림을 만든다(글자로 바꿨다 되돌리는 단계 없음). 사진 방향(EXIF)은 그대로 따른다. */
+    function compressImageBitmapToDataUrl(file) {
+      if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return Promise.resolve(null);
+      return createImageBitmap(file, { imageOrientation: 'from-image' }).then(bitmap => {
+        let width = bitmap.width;
+        let height = bitmap.height;
+        const MAX_WIDTH = 1200;
+        if (width > MAX_WIDTH) {
+          height = Math.round((height * MAX_WIDTH) / width);
+          width = MAX_WIDTH;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext('2d').drawImage(bitmap, 0, 0, width, height);
+        if (typeof bitmap.close === 'function') bitmap.close();
+        return {
+          dataUrl: canvas.toDataURL('image/jpeg', 0.7),
+          fileName: jpegFileName(file.name),
+          mimeType: 'image/jpeg'
+        };
+      });
+    }
+
+    function compressImageWithReader(file) {
       return new Promise((resolve, reject) => {
         if (!file || !file.type || !file.type.startsWith('image/')) return resolve(null);
         const reader = new FileReader();
@@ -3166,6 +3229,7 @@
         img.src = fileUrl;
         img.className = 'file-preview-image';
         previewContent.appendChild(img);
+        precompressSelectedImage(file);
       } else if (mimeType.startsWith('video/') || fileName.match(/\.(mp4|webm|ogg|mov|avi|mkv|wmv)$/i)) {
         const video = document.createElement('video');
         video.src = fileUrl;
@@ -3272,6 +3336,7 @@
       editSelectedFile = file;
       editFileRemoved = false;
       renderEditAttachmentState();
+      precompressSelectedImage(file);
     }
 
     function renderEditAttachmentState() {
@@ -5077,9 +5142,12 @@
       const myAuthSeq = authTransition ? authTransition.seq : null;
       pendingRequests++;
       const countsAsWrite = isWriteAction && requestPayload.action !== 'touchBoard';
+      const refreshNonBlocking = REFRESH_NON_BLOCKING_ACTIONS.has(requestPayload.action);
+      if (refreshNonBlocking) pendingNonBlockingRequests++;
       if (countsAsWrite) pendingWriteRequests++;
       // [v1.18.0] 접속 기록(touchBoard)은 쓰기로 치지 않는다(들어온 직후 5초 동안 새로고침이 멈추지 않게).
-      if (countsAsWrite) lastWriteTime = Date.now();
+      // [v1.19.0] 글 올리기는 끝났을 때만 쓰기 시각을 남긴다(보내는 동안 친구 글이 계속 보이게).
+      if (countsAsWrite && !refreshNonBlocking) lastWriteTime = Date.now();
       updateSyncIndicator();
 
       try {
@@ -5259,6 +5327,7 @@
       } finally {
         if (authTransition) authTransition.end();
         pendingRequests--;
+        if (refreshNonBlocking) pendingNonBlockingRequests--;
         if (countsAsWrite) pendingWriteRequests--;
         updateSyncIndicator();
       }
@@ -5736,6 +5805,21 @@
       return removed;
     }
 
+    /* [v1.19.0] 보내는 중인 내 글과 같은 글(같은 주제·제목·내용·이름, 보낸 뒤 시각)이 서버 목록에 있으면 true */
+    function isInflightUploadListed(entry, posts) {
+      if (!entry || entry.state !== 'sending' || !entry.post) return false;
+      const mine = entry.post;
+      const sentAt = Date.parse(mine.Timestamp) || 0;
+      const same = (a, b) => String(a == null ? '' : a).trim() === String(b == null ? '' : b).trim();
+      return (posts || []).some(post => post && post.isMine === true
+        && !post.isOfflinePending
+        && same(post.Topic, mine.Topic)
+        && same(post.Name, mine.Name)
+        && same(post.Content, mine.Content)
+        && same(post.Author_Name, mine.Author_Name)
+        && (Date.parse(post.Timestamp) || 0) >= sentAt - 120000);
+    }
+
     function dropForeignInflightUpload(uploadId, entry) {
       inflightUploads.delete(uploadId);
       if (currentBoardId === entry.boardId) renderBoard();
@@ -6130,8 +6214,8 @@
     /**
      * 현재 화면에 필요한 로비 또는 보드 데이터만 요청합니다.
      */
-    async function loadData(forceRefresh = false, isSilent = false, retryAfterBoardUnlock = true, bypassWriteCooldown = false) {
-      if (!forceRefresh && (pendingRequests > 0 || (!bypassWriteCooldown && Date.now() - lastWriteTime < 5000))) return;
+    async function loadData(forceRefresh = false, isSilent = false, retryAfterBoardUnlock = true, bypassWriteCooldown = false, prefetchedBoardData = null) {
+      if (!forceRefresh && (refreshBlockedByPendingWrites() || (!bypassWriteCooldown && Date.now() - lastWriteTime < 5000))) return;
 
       const isEditing = document.querySelector('.inline-edit-input') !== null;
       if (!forceRefresh && isEditing) return;
@@ -6233,9 +6317,13 @@
         const useEarly = earlyBoardRequest && earlyBoardRequest.boardId === requestedBoardId && earlyBoardRequest.authSeq === requestedAuthSeq;
         const data = requestedBoardId === null
           ? (prefetched || await sendGASRequest({ action: 'getLobbyData' }))
-          : (useEarly ? await earlyBoardRequest.promise : await sendGASRequest({ action: 'getBoardData', boardId: requestedBoardId }));
+          : (useEarly
+            ? await earlyBoardRequest.promise
+            : ((prefetchedBoardData && prefetchedBoardData.boardId === requestedBoardId && !lobbyNeedsRefresh)
+              ? prefetchedBoardData.data
+              : await sendGASRequest({ action: 'getBoardData', boardId: requestedBoardId })));
 
-        if (!forceRefresh && (pendingRequests > 0 || (!bypassWriteCooldown && Date.now() - lastWriteTime < 5000))) return;
+        if (!forceRefresh && (refreshBlockedByPendingWrites() || (!bypassWriteCooldown && Date.now() - lastWriteTime < 5000))) return;
 
         // [버그 수정] 응답을 기다리는 사이 화면이 바뀌었으면(예: 프로젝트를 열다가 바로 로비로 나옴) 늦게 온 응답은 버린다.
         // 버리지 않으면 프로젝트 응답이 로비 목록을 덮어써 "아직 공개된 프로젝트가 없어요"가 뜬다.
@@ -6362,8 +6450,13 @@
           if (typeof refineBoardEntryView === 'function') refineBoardEntryView(requestedBoardId);
           /* [v1.18.0] 받은 내용이 지난번과 같고 그 내용으로 이미 그렸으면 다시 그리지 않는다(느린 기기 버벅임 줄이기). */
           if (!(dataUnchanged && lastRenderedBoardHash === currentDataHash)) {
-            applySorting(true);
-            lastRenderedBoardHash = currentDataHash;
+            /* [v1.19.0] 보드 안 입력칸(카드 댓글 등)에 쓰는 중이면 자동 다시 그리기를 잠깐(최대 4초) 미룬다(한글 입력 끊김 방지). */
+            if (isSilent && isTypingInsideBoard()) {
+              deferBoardRenderWhileTyping(currentDataHash);
+            } else {
+              applySorting(true);
+              lastRenderedBoardHash = currentDataHash;
+            }
           } else {
             refreshCardTimeLabels();
           }
@@ -6387,9 +6480,9 @@
     }
 
     function syncState() {
-      if (pendingRequests === 0) {
+      if (!refreshBlockedByPendingWrites()) {
         setTimeout(() => {
-          if (pendingRequests === 0) {
+          if (!refreshBlockedByPendingWrites()) {
             // forceRefresh = false로 호출하고, syncState에서는 5초 쓰기 유예만 건너뛴다.
             loadData(false, true, true, true);
           }
@@ -8405,7 +8498,30 @@
       const actionBoardId = currentBoardId;
       const actionVisit = captureBoardVisit();
       tableBulkInProgress = true;
-      renderBoard();
+      /* [v1.19.0] 승인·고정·고정 풀기는 화면에 먼저 반영하고, 처리하지 못한 글만 되돌린다. */
+      const optimistic = op === 'approve' || op === 'pin' || op === 'unpin';
+      const before = new Map();
+      if (optimistic) {
+        const idSet = new Set(ids);
+        const nowIso = new Date().toISOString();
+        allPosts.forEach(post => {
+          const id = String(post.Post_ID);
+          if (!idSet.has(id)) return;
+          before.set(id, { approval: post.approval, isPinned: post.isPinned, pinnedAt: post.pinnedAt });
+          if (op === 'approve') post.approval = 'Approved';
+          else {
+            if (Boolean(post.isPinned) !== (op === 'pin')) post.pinnedAt = op === 'pin' ? nowIso : '';
+            post.isPinned = op === 'pin';
+          }
+        });
+        if (op === 'approve') {
+          const board = getCurrentBoard();
+          if (board) board.pendingCount = allPosts.filter(p => p.Board_ID === currentBoardId && p.approval === 'Pending').length;
+        }
+        applySorting(true);
+      } else {
+        renderBoard();
+      }
       const results = [];
       let fatal = null;
       let driveResult = null;
@@ -8424,6 +8540,14 @@
       }
       if (!isSameBoardVisit(actionVisit)) return;
       const okIds = new Set(results.filter(item => item.success).map(item => String(item.postId)));
+      before.forEach((prev, id) => {
+        if (okIds.has(id)) return;
+        const post = allPosts.find(p => String(p.Post_ID) === id);
+        if (!post) return;
+        post.approval = prev.approval;
+        post.isPinned = prev.isPinned;
+        post.pinnedAt = prev.pinnedAt;
+      });
       if (op === 'trash') {
         allPosts = allPosts.filter(post => !okIds.has(String(post.Post_ID)));
         allComments = allComments.filter(comment => !okIds.has(String(comment.Post_ID)));
@@ -9083,6 +9207,11 @@
 
     function renderBoard() {
       lastRenderedBoardHash = '';
+      // [v1.19.0] 지금 그리면 미뤄 둔 다시 그리기는 필요 없다.
+      if (typeof deferredBoardRender !== 'undefined' && deferredBoardRender) {
+        clearTimeout(deferredBoardRender.timer);
+        deferredBoardRender = null;
+      }
       syncBoardSnapshotNotice();
       if (currentBoardId === null) return;
       /* [v1.15.0] 학생별 보기는 교사만. 교사 모드가 풀리면 표 보기로. */
@@ -9140,7 +9269,10 @@
       renderMineFilterChip(boardPosts);
       // [v1.6.6 UX-14] '올리는 중'·'올리지 못함' 카드는 검색·승인 대기 거르기와 상관없이 그 모둠 끝에 보인다.
       inflightUploads.forEach(entry => {
-        if (entry.boardId === currentBoardId && entry.post) currentPosts.push(entry.post);
+        if (entry.boardId !== currentBoardId || !entry.post) return;
+        // [v1.19.0] 응답보다 새로고침이 먼저 와 진짜 글이 이미 보이면 '올리는 중' 카드는 숨긴다(두 장 보이지 않게).
+        if (isInflightUploadListed(entry, boardPosts)) return;
+        currentPosts.push(entry.post);
       });
 
       // 담벼락/타임라인 뷰인 경우 선택한 주제 필터 적용
@@ -9570,7 +9702,61 @@
     }
 
     /* [v1.18.0] 멈춘 느낌 줄이기에 필요한 것들을 앱 시작 때 한 번 건다. */
+    /* ===== [v1.19.0] 쓰는 중에는 자동 다시 그리기 미루기 ===== */
+    const TYPING_IDLE_MS = 1500;
+    const TYPING_DEFER_MAX_MS = 4000;
+    let lastBoardTypingAt = 0;
+    let boardTypingComposing = false;
+    let deferredBoardRender = null;
+
+    function isBoardTextField(el) {
+      if (!el || typeof el.closest !== 'function') return false;
+      const board = el.closest('#board');
+      if (!board) return false;
+      const tag = String(el.tagName || '').toUpperCase();
+      return tag === 'TEXTAREA' || (tag === 'INPUT' && !/^(checkbox|radio|button|submit|file|range|color)$/i.test(el.type || '')) || el.isContentEditable === true;
+    }
+
+    function isTypingInsideBoard() {
+      const el = typeof document !== 'undefined' ? document.activeElement : null;
+      if (!isBoardTextField(el)) return false;
+      return boardTypingComposing || Date.now() - lastBoardTypingAt < TYPING_IDLE_MS;
+    }
+
+    function deferBoardRenderWhileTyping(hash) {
+      if (deferredBoardRender) {
+        deferredBoardRender.hash = hash;
+        return;
+      }
+      const boardId = currentBoardId;
+      deferredBoardRender = { hash: hash, boardId: boardId, startedAt: Date.now(), timer: null };
+      const tick = () => {
+        const job = deferredBoardRender;
+        if (!job) return;
+        if (currentBoardId !== job.boardId) { deferredBoardRender = null; return; }
+        if (isTypingInsideBoard() && Date.now() - job.startedAt < TYPING_DEFER_MAX_MS) {
+          job.timer = setTimeout(tick, 400);
+          return;
+        }
+        deferredBoardRender = null;
+        if (lastRenderedBoardHash === job.hash) return;
+        applySorting(true);
+        lastRenderedBoardHash = job.hash;
+      };
+      deferredBoardRender.timer = setTimeout(tick, 400);
+    }
+
     function initPerceivedPerformanceHooks() {
+      document.addEventListener('input', (event) => {
+        if (isBoardTextField(event.target)) lastBoardTypingAt = Date.now();
+      }, true);
+      document.addEventListener('compositionstart', (event) => {
+        if (isBoardTextField(event.target)) boardTypingComposing = true;
+      }, true);
+      document.addEventListener('compositionend', () => {
+        boardTypingComposing = false;
+        lastBoardTypingAt = Date.now();
+      }, true);
       // 외부 도구(끌기·화면 맞추기)가 늦게 도착하면 보고 있던 보드를 한 번 다시 그려 끌기를 켠다.
       window.moafolioLibLoaded = function () {
         if (currentBoardId !== null && hasLoadedInitialData) renderBoard();
@@ -12028,7 +12214,12 @@
           }, 0);
         }
       }
-      if (modalId === 'cloneBoardModal' && cloneRequestInProgress) return;
+      // [v1.19.0] 복제 중에도 창은 닫을 수 있다. 복제는 계속되고, 끝나면 알림으로 알린다.
+      if (modalId === 'cloneBoardModal' && cloneRequestInProgress) {
+        cloneDetached = true;
+        modal.style.display = 'none';
+        return;
+      }
       if (modalId === 'activityCloseModal' && activityCloseInProgress) return;
       modal.style.display = 'none';
       if (modalId === 'postModal' && !(options && options.keepPostDraftId)) clearPostDraftRequestId();
@@ -16605,6 +16796,7 @@ var qrcode = function() {
       cloneCreatedBoardId = '';
       cloneCreatedBoardName = '';
       cloneRequestInProgress = false;
+      cloneDetached = false;
       const form = document.getElementById('cloneBoardForm');
       const complete = document.getElementById('cloneBoardComplete');
       const nameInput = document.getElementById('cloneBoardName');
@@ -16638,6 +16830,23 @@ var qrcode = function() {
       document.getElementById('cloneBoardName').focus();
     }
 
+    /* [v1.19.0] 복제하는 동안 보여 줄 안내: 지금 보고 있는 프로젝트면 첨부 수를 세어 알려 준다. */
+    function describeCloneWait(sourceBoardId, copyPosts) {
+      const closeNote = ' 창을 닫아도 복제는 계속되고, 끝나면 알려 드려요.';
+      if (copyPosts === 'none') return '프로젝트와 주제를 복제하고 있어요.' + closeNote;
+      if (String(currentBoardId) === String(sourceBoardId)) {
+        const files = allPosts.filter(post => String(post.Board_ID) === String(sourceBoardId)
+          && String(post.Status) !== 'Deleted'
+          && post.File_ID
+          && post.approval !== 'Pending'
+          && (copyPosts !== 'teacher' || post.isMine === true)).length;
+        if (files === 0) return '프로젝트와 글을 복제하고 있어요.' + closeNote;
+        const minutes = files > 40 ? '몇 분' : '1분쯤';
+        return `첨부 ${files}개를 함께 복사해요. ${minutes} 걸릴 수 있어요.` + closeNote;
+      }
+      return '프로젝트와 글을 복제하고 있어요. 사진·파일이 많으면 1분쯤 걸릴 수 있어요.' + closeNote;
+    }
+
     async function submitCloneBoard() {
       if (!isTeacherMode || cloneRequestInProgress || !cloneSourceBoardId) return;
       const nameInput = document.getElementById('cloneBoardName');
@@ -16650,11 +16859,10 @@ var qrcode = function() {
       }
 
       const submitButton = document.querySelector('#cloneBoardModal [data-action="submit-clone-board"]');
-      const closeButtons = document.querySelectorAll('#cloneBoardModal [data-action="close-modal"]');
       cloneRequestInProgress = true;
+      cloneDetached = false;
       setButtonBusy(submitButton, true, '복제하는 중…');
-      closeButtons.forEach(button => { button.disabled = true; });
-      setM6Status('cloneBoardStatus', '프로젝트와 선택한 자료를 복제하고 있습니다.');
+      setM6Status('cloneBoardStatus', describeCloneWait(cloneSourceBoardId, copyPosts));
 
       try {
         const result = await sendGASRequest({
@@ -16665,27 +16873,42 @@ var qrcode = function() {
           copyPermissions: document.getElementById('cloneCopyPermissions').checked
         });
         if (!result.success) {
+          if (cloneDetached) showToastNotification(result.message || `'${newName}' 프로젝트를 복제하지 못했어요.`, 'error');
           setM6Status('cloneBoardStatus', result.message || '프로젝트를 복제하지 못했습니다.', 'error');
           return;
         }
         if (!result.boardId || !result.copied) {
+          if (cloneDetached) showToastNotification('복제 결과를 확인하지 못했어요. 로비를 새로고침해 주세요.', 'error');
           setM6Status('cloneBoardStatus', '서버 응답 형식이 올바르지 않습니다. 목록을 새로고침해 주세요.', 'error');
           return;
         }
 
-        cloneCreatedBoardId = String(result.boardId);
+        const createdId = String(result.boardId);
+        cloneCreatedBoardId = createdId;
         cloneCreatedBoardName = newName;
         const copied = result.copied;
-        const refreshed = await loadData(true, true);
-        renderLobby();
         document.getElementById('cloneBoardForm').hidden = true;
         document.getElementById('cloneBoardComplete').hidden = false;
         const summary = document.getElementById('cloneBoardSummary');
-        summary.textContent = `주제 ${Number(copied.topics) || 0}개, 글 ${Number(copied.posts) || 0}개, 첨부 ${Number(copied.files) || 0}개, 권한 ${Number(copied.permissions) || 0}개를 복사했습니다.${refreshed ? '' : ' 로비 목록을 새로고침하지 못했지만, 복제는 완료되었습니다.'}`;
+        summary.textContent = `주제 ${Number(copied.topics) || 0}개, 글 ${Number(copied.posts) || 0}개, 첨부 ${Number(copied.files) || 0}개, 권한 ${Number(copied.permissions) || 0}개를 복사했습니다.`;
+        if (cloneDetached) {
+          showToastNotification(`'${newName}' 프로젝트를 복제했어요.`, 'success', {
+            actionLabel: '열기',
+            onAction: () => enterBoard(createdId, newName)
+          });
+        }
+        // [v1.19.0] 로비 목록은 기다리지 않고 뒤에서 새로 받는다(프로젝트 안에서 복제했으면 로비 목록도 함께).
+        if (currentBoardId !== null) lobbyNeedsRefresh = true;
+        loadData(true, true).then(refreshed => {
+          if (currentBoardId === null) renderLobby();
+          if (!refreshed && !cloneDetached && summary.textContent.indexOf('로비 목록') < 0) {
+            summary.textContent += ' 로비 목록을 새로고침하지 못했지만, 복제는 완료되었습니다.';
+          }
+        });
       } finally {
         cloneRequestInProgress = false;
         setButtonBusy(submitButton, false);
-        closeButtons.forEach(button => { button.disabled = false; });
+        if (cloneDetached) resetCloneBoardModal();
         if (!document.getElementById('cloneBoardComplete').hidden) {
           submitButton.disabled = true;
         } else {

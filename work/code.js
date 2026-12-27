@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.18.0";
+const APP_VERSION = "1.19.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -2313,7 +2313,7 @@ function handleStartSession_(data) {
                     session: newToken,
                     boardId: targetBoardId,
                     joinKey: data.joinKey.trim()
-                });
+                }, { freshSessionToken: newToken });
                 const parsedVerify = (verifyRes && typeof verifyRes.getContent === "function")
                     ? JSON.parse(verifyRes.getContent())
                     : verifyRes;
@@ -3548,7 +3548,12 @@ function handleVerifyBoardPassword_(data) {
  * 열쇠 교체 직후 반 전체가 막히지 않도록 시도 제한은 두지 않는다.
  * 성공 시 세션에 grants.join[boardId] = 현재 세대 번호 추가 (최대 50개, 오래된 것부터 제거).
  */
-function handleVerifyJoinKey_(data) {
+/**
+ * [v1.19.0] internal.freshSessionToken: startSession이 같은 요청 안에서 방금 만든 세션(아직 아무도 번호를 모름)이면
+ * 로그아웃·로그인과 섞일 일이 없으므로 글 차례 줄(스크립트 잠금)을 기다리지 않고 권한을 적는다.
+ * 이 두 번째 인자는 서버 안에서만 넘긴다(화면 요청은 dispatchAction_이 data 하나만 넘긴다).
+ */
+function handleVerifyJoinKey_(data, internal) {
     const auth = resolveWriteSession_(data && data.session);
     if (!auth.ok) {
         return JSONResponse_(auth.error);
@@ -3592,8 +3597,10 @@ function handleVerifyJoinKey_(data) {
     }
 
     let resultPayload = null;
-    const lockRes = withScriptLock_(function () {
-        const liveEntry = findActiveRowObject_(getSheet_("Boards"), "Board_ID", boardId);
+    const freshSession = Boolean(internal && internal.freshSessionToken
+        && String(internal.freshSessionToken) === String((data && data.session) || ""));
+    const applyJoinGrant = function () {
+        const liveEntry = freshSession ? preEntry : findActiveRowObject_(getSheet_("Boards"), "Board_ID", boardId);
         if (!liveEntry) {
             resultPayload = { success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." };
             return null;
@@ -3666,7 +3673,13 @@ function handleVerifyJoinKey_(data) {
         saveSession_(String(data.session).trim(), latestSess);
         resultPayload = { success: true, valid: true, required: true };
         return null;
-    });
+    };
+    if (freshSession) {
+        perfNote_("joinNoLock", 1);
+        applyJoinGrant();
+        return JSONResponse_(resultPayload);
+    }
+    const lockRes = withScriptLock_(applyJoinGrant);
     if (lockRes) return lockRes;
     return JSONResponse_(resultPayload);
 }
@@ -8457,17 +8470,44 @@ function handleCheckVersion_(data) {
                 }
             });
         }
-        return JSONResponse_({
+        const versionResponse = {
             success: true,
             lobbyVersion: getOrInitVersion_(VER_LOBBY_KEY),
             boardVersion: getOrInitVersion_(VER_BOARD_PREFIX + boardId)
-        });
+        };
+        // [v1.19.0] 화면이 아는 프로젝트 버전과 다르면 내용까지 한 번에 돌려준다(확인 → 받기 두 번 왕복을 한 번으로).
+        // 로비 버전도 바뀌었으면 화면이 따로 받으므로 내용은 붙이지 않는다.
+        const knownBoardVersion = data && data.knownBoardVersion != null ? String(data.knownBoardVersion) : "";
+        const knownLobbyVersion = data && data.knownLobbyVersion != null ? String(data.knownLobbyVersion) : "";
+        if (knownBoardVersion
+            && String(versionResponse.boardVersion) !== knownBoardVersion
+            && String(versionResponse.lobbyVersion) === knownLobbyVersion) {
+            const boardData = buildCheckVersionBoardData_(data, boardId);
+            if (boardData) versionResponse.boardData = boardData;
+        }
+        return JSONResponse_(versionResponse);
     }
 
     return JSONResponse_({
         success: true,
         lobbyVersion: getOrInitVersion_(VER_LOBBY_KEY)
     });
+}
+
+/** [v1.19.0] checkVersion에 붙여 줄 프로젝트 내용. getBoardData와 같은 함수(권한 확인 포함)를 그대로 쓰고, 실패하면 붙이지 않는다. */
+function buildCheckVersionBoardData_(data, boardId) {
+    try {
+        // checkVersion은 스키마 확인을 건너뛰므로 내용을 읽기 전에 여기서 한다.
+        ensureSchema_();
+        const response = handleGetBoardData_({ session: data && data.session, boardId: boardId });
+        const result = response && typeof response.getContent === "function" ? JSON.parse(response.getContent()) : response;
+        if (!result || result.success !== true || result.locked) return null;
+        perfNote_("checkVersionData", 1);
+        return result;
+    } catch (e) {
+        console.warn("버전 확인에 내용 붙이기 실패(화면이 따로 받음): ", e);
+        return null;
+    }
 }
 
 /** [v1.7.4] 휴지통 카드 미리보기 글자 수 */
