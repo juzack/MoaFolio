@@ -124,6 +124,26 @@
     let pendingWriteRequests = 0;
     /* [v1.19.0] 글 올리기(addPost)는 '올리는 중' 카드를 따로 두므로 기다리는 동안에도 자동 새로고침을 막지 않는다. */
     let pendingNonBlockingRequests = 0;
+
+    /* [v1.20.0] 글·댓글 번호만 보내던 요청에 그 글의 프로젝트 번호를 함께 보낸다. 서버는 그 프로젝트에서만 찾는다.
+       글에 Board_ID가 없으면 지금 연 프로젝트를 쓰고, 화면에 없는 글이면 보내지 않는다(서버가 전처럼 찾음). */
+    function boardIdForPost(postId) {
+      const key = String(postId);
+      const post = (allPosts || []).find(p => String(p.Post_ID) === key);
+      if (!post) return undefined;
+      return String(post.Board_ID || currentBoardId || '') || undefined;
+    }
+
+    function boardIdForComment(commentId) {
+      const key = String(commentId);
+      const comment = (allComments || []).find(c => String(c.Comment_ID) === key);
+      if (!comment) return undefined;
+      if (comment.Post_ID) {
+        const fromPost = boardIdForPost(comment.Post_ID);
+        if (fromPost) return fromPost;
+      }
+      return String(comment.Board_ID || currentBoardId || '') || undefined;
+    }
     const REFRESH_NON_BLOCKING_ACTIONS = new Set(['addPost']);
     function refreshBlockedByPendingWrites() {
       return pendingRequests - pendingNonBlockingRequests > 0;
@@ -4706,8 +4726,8 @@
         intent.tries++;
         intent.sending = true;
         const payload = kind === 'p'
-          ? { action: 'toggleReaction', postId: id, liked: intent.liked }
-          : { action: 'toggleCommentReaction', commentId: id, liked: intent.liked };
+          ? { action: 'toggleReaction', postId: id, boardId: boardIdForPost(id), liked: intent.liked }
+          : { action: 'toggleCommentReaction', commentId: id, boardId: boardIdForComment(id), liked: intent.liked };
         sendGASRequest(payload).then(result => {
           intent.sending = false;
           if (!result || !result.success || currentBoardId !== intent.boardId) return;
@@ -4734,7 +4754,7 @@
       comment.likeCount = Math.max(0, previousCount + (comment.likedByMe ? 1 : -1));
       updateCommentReactionControls(comment);
 
-      const result = await sendGASRequest({ action: 'toggleCommentReaction', commentId: key, liked: comment.likedByMe });
+      const result = await sendGASRequest({ action: 'toggleCommentReaction', commentId: key, boardId: boardIdForComment(key), liked: comment.likedByMe });
       pendingCommentReactions.delete(key);
       if (!result.success) {
         if (isSameBoardVisit(actionVisit)) {
@@ -4798,7 +4818,7 @@
       updateReactionControls(post);
       animateReactionControls(post);
 
-      const result = await sendGASRequest({ action: 'toggleReaction', postId: postId, liked: post.likedByMe });
+      const result = await sendGASRequest({ action: 'toggleReaction', postId: postId, boardId: boardIdForPost(postId), liked: post.likedByMe });
       pendingReactionPosts.delete(key);
       if (!result.success) {
         if (isSameBoardVisit(actionVisit)) {
@@ -4835,6 +4855,7 @@
       const result = await sendGASRequest({
         action: 'pinPost',
         postId: postId,
+        boardId: boardIdForPost(postId),
         pinned: post.isPinned
       });
       pendingPostPinIds.delete(key);
@@ -4867,6 +4888,7 @@
       const result = await sendGASRequest({
         action: 'setPostColor',
         postId: postId,
+        boardId: boardIdForPost(postId),
         color: color
       });
       pendingPostColorIds.delete(key);
@@ -4907,6 +4929,7 @@
       const result = await sendGASRequest({
         action: 'approvePost',
         postId: postId,
+        boardId: boardIdForPost(postId),
         decision: decision
       });
       pendingModerationPostIds.delete(String(postId));
@@ -11771,6 +11794,7 @@
         const request = {
           action: 'editPost',
           postId,
+          boardId: boardIdForPost(postId),
           name: newName,
           content: newContent,
           link: newLink
@@ -12680,7 +12704,8 @@
         
         const res = await sendGASRequest({ 
           action: 'deleteComment', 
-          commentId: commentId
+          commentId: commentId,
+          boardId: boardIdForComment(commentId)
         });
         if (!res.success) {
           alert("삭제 실패: " + res.message);
@@ -13568,6 +13593,7 @@
           const res = await sendGASRequest({ 
             action: 'editComment', 
             commentId: commentId, 
+            boardId: boardIdForComment(commentId),
             newContent: newContent
           });
           if (!res.success) {

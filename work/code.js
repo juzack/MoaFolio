@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.19.3";
+const APP_VERSION = "1.20.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -1064,7 +1064,7 @@ function listEligibleBoardCoverPhotos_(boardId) {
         }
     }
 
-    const pSheet = getSheet_("Posts");
+    const pSheet = contentSheet_("Posts", targetBid);
     if (!pSheet || pSheet.getLastRow() <= 1) return [];
     const values = pSheet.getDataRange().getValues();
     if (values.length <= 1) return [];
@@ -1368,7 +1368,7 @@ function readLobbyBoardCounts_(optBoardsMeta) {
         }
     }
 
-    const pSheet = getSheet_("Posts");
+    const pSheet = contentSheet_("Posts", CONTENT_ALL_BOARDS_);
     if (pSheet && pSheet.getLastRow() > 1) {
         const values = pSheet.getDataRange().getValues();
         perfLap_("countsPostsRead");
@@ -1475,7 +1475,7 @@ function readPendingPostIdSet_() {
         }
     }
 
-    const pSheet = getSheet_("Posts");
+    const pSheet = contentSheet_("Posts", CONTENT_ALL_BOARDS_);
     const pending = {};
     if (pSheet) {
         const rawRows = getSheetDataAsObjects_(pSheet);
@@ -2922,11 +2922,12 @@ function readBoardContentRaw_(boardId) {
 
     const allTopics = getSheetDataAsObjects_(getSheet_("Topics"));
     perfLap_("readTopics");
-    const allPosts = getSheetDataAsObjects_(getSheet_("Posts"));
+    // [v1.20.0] 이 프로젝트와 예열할 다른 프로젝트들(boardIds)의 줄. 지금은 공용 탭을 한 번 읽는다.
+    const allPosts = readContentRows_("Posts", boardIds);
     perfLap_("readPosts");
-    const allComments = getSheetDataAsObjects_(getSheet_("Comments"));
+    const allComments = readContentRows_("Comments", boardIds);
     perfLap_("readComments");
-    const allReactions = effectiveReactionRows_(getSheetDataAsObjects_(getSheet_("Reactions")));
+    const allReactions = effectiveReactionRows_(readContentRows_("Reactions", boardIds));
     perfLap_("readReactions");
 
     const byBoard = splitBoardContentBySheets_(allTopics, allPosts, allComments, allReactions, boardIds);
@@ -2981,12 +2982,26 @@ function readBoardContentRaw_(boardId) {
  * [v1.10.2] 잠금 안에서 쓰는 빠른 글 찾기: Posts 전체를 읽지 않고 Post_ID 열에서 TextFinder로 행을 찾아 그 행만 읽는다.
  * 결과는 findActivePostMetaById_와 같다(활성 행만). TextFinder를 못 쓰면 원래 방식으로 읽는다.
  */
-function findActivePostMetaByIdFast_(postId) {
+/**
+ * [v1.20.0 0단계] 글·댓글 찾기는 프로젝트 번호를 함께 받을 수 있다. 받으면 그 프로젝트 탭에서만 찾고,
+ * 찾은 글이 다른 프로젝트 것이면 없는 것으로 본다(다른 프로젝트 글을 건드리는 길을 막음).
+ */
+function matchContentBoard_(meta, boardId) {
+    const bid = String(boardId || "").trim();
+    if (!meta || !bid) return meta || null;
+    return String(meta.Board_ID || "").trim() === bid ? meta : null;
+}
+
+function findActivePostMetaByIdFast_(postId, boardId) {
+    return matchContentBoard_(findActivePostMetaByIdFastIn_(postId, boardId), boardId);
+}
+
+function findActivePostMetaByIdFastIn_(postId, boardId) {
     const targetId = String(postId || "").trim();
     if (!targetId) return null;
-    const sheet = getSheet_("Posts");
+    const sheet = contentSheet_("Posts", String(boardId || "").trim() || CONTENT_ALL_BOARDS_);
     if (!sheet) return null;
-    if (typeof sheet.getLastRow !== "function" || typeof sheet.getLastColumn !== "function") return findActivePostMetaById_(targetId);
+    if (typeof sheet.getLastRow !== "function" || typeof sheet.getLastColumn !== "function") return findActivePostMetaById_(targetId, boardId);
     const lastRow = sheet.getLastRow();
     const lastCol = sheet.getLastColumn();
     if (lastRow <= 1 || lastCol <= 0) return null;
@@ -2994,7 +3009,7 @@ function findActivePostMetaByIdFast_(postId) {
     const idIdx = headers.indexOf("Post_ID");
     if (idIdx === -1) return null;
     const idRange = sheet.getRange(2, idIdx + 1, lastRow - 1, 1);
-    if (typeof idRange.createTextFinder !== "function") return findActivePostMetaById_(targetId);
+    if (typeof idRange.createTextFinder !== "function") return findActivePostMetaById_(targetId, boardId);
     const matches = idRange.createTextFinder(targetId).matchCase(true).matchEntireCell(true).findAll();
     for (let m = 0; m < matches.length; m++) {
         const rowIndex = matches[m].getRow();
@@ -3042,10 +3057,14 @@ function buildActivePostMeta_(headers, row, rowIndex, targetId) {
     };
 }
 
-function findActivePostMetaById_(postId) {
+function findActivePostMetaById_(postId, boardId) {
+    return matchContentBoard_(findActivePostMetaByIdIn_(postId, boardId), boardId);
+}
+
+function findActivePostMetaByIdIn_(postId, boardId) {
     const targetId = String(postId || "").trim();
     if (!targetId) return null;
-    const sheet = getSheet_("Posts");
+    const sheet = contentSheet_("Posts", String(boardId || "").trim() || CONTENT_ALL_BOARDS_);
     if (!sheet) return null;
     const values = sheet.getDataRange().getValues();
     if (values.length <= 1) return null;
@@ -3080,10 +3099,14 @@ function findActivePostMetaById_(postId) {
 /**
  * 시트의 Comments 행에서 활성(Active) Comment_ID와 활성 부모 게시글 메타를 함께 읽는다.
  */
-function findActiveCommentMetaById_(commentId) {
+function findActiveCommentMetaById_(commentId, boardId) {
+    return matchContentBoard_(findActiveCommentMetaByIdIn_(commentId, boardId), boardId);
+}
+
+function findActiveCommentMetaByIdIn_(commentId, boardId) {
     const targetId = String(commentId || "").trim();
     if (!targetId) return null;
-    const sheet = getSheet_("Comments");
+    const sheet = contentSheet_("Comments", String(boardId || "").trim() || CONTENT_ALL_BOARDS_);
     if (!sheet) return null;
     const values = sheet.getDataRange().getValues();
     if (values.length <= 1) return null;
@@ -3098,7 +3121,7 @@ function findActiveCommentMetaById_(commentId) {
         if (String(values[i][idIdx]).trim() === targetId) {
             const postId = postIdx !== -1 ? String(values[i][postIdx]).trim() : "";
             if (postId) {
-                const postMeta = findActivePostMetaById_(postId);
+                const postMeta = findActivePostMetaById_(postId, boardId);
                 if (!postMeta) return null;
                 return {
                     rowIndex: i + 1,
@@ -3256,7 +3279,7 @@ function isAllowedTopicForBoard_(boardId, topicName, postsValues, isAdmin) {
     // 2. Posts 시트에서 해당 보드 활성 글들이 현재 쓰는 Topic 값 확인 (빈 값 포함)
     let pValues = Array.isArray(postsValues) ? postsValues : null;
     if (!pValues) {
-        const pSheet = getSheet_("Posts");
+        const pSheet = contentSheet_("Posts", targetBoard);
         if (pSheet) {
             pValues = pSheet.getDataRange().getValues();
         }
@@ -3960,7 +3983,7 @@ function lastRowFromColumnValues_(colValues) {
 function sheetsApiAppendRow_(ssId, sheetName, row, lastRow) {
     const anchor = Math.max(1, Number(lastRow) || 1);
     try {
-        Sheets.Spreadsheets.Values.append({ values: [row] }, ssId, sheetName + "!A" + anchor + ":A" + anchor, {
+        Sheets.Spreadsheets.Values.append({ values: [row] }, ssId, a1SheetName_(sheetName) + "!A" + anchor + ":A" + anchor, {
             valueInputOption: "USER_ENTERED",
             insertDataOption: "INSERT_ROWS"
         });
@@ -3978,6 +4001,65 @@ function sheetsApiAppendRow_(ssId, sheetName, row, lastRow) {
 
 function getSheet_(name) {
     return getSpreadsheet_().getSheetByName(name);
+}
+
+/**
+ * [v1.20.0 0단계] 글·댓글·하트 탭은 모두 이 함수로 연다(주제·프로젝트·설정 탭은 그대로 getSheet_).
+ * 지금은 모든 프로젝트가 함께 쓰는 공용 탭을 돌려준다. 프로젝트마다 탭을 나누게 되면 이 함수와
+ * readContentRows_만 바꾸면 되도록, 부르는 쪽은 프로젝트 번호를 넘긴다.
+ * - boardId: 그 프로젝트 하나만 다룰 때의 프로젝트 번호
+ * - CONTENT_ALL_BOARDS_: 여러 프로젝트를 함께 다루는 곳(로비 글 수, 학생 목록, 휴지통, 첨부 정리 등). 나눌 때 다시 손볼 곳.
+ */
+const CONTENT_ALL_BOARDS_ = "*all*";
+const CONTENT_SHEET_KINDS_ = ["Posts", "Comments", "Reactions"];
+
+function contentSheetName_(kind, boardId) {
+    if (CONTENT_SHEET_KINDS_.indexOf(kind) === -1) throw new Error("내용 탭 종류가 아님: " + kind);
+    return kind;
+}
+
+function contentSheet_(kind, boardId) {
+    return getSheet_(contentSheetName_(kind, boardId));
+}
+
+/** 요청에 실린 프로젝트 번호(없으면 ""). 글·댓글 찾기에 넘겨 다른 프로젝트 글은 없는 것으로 본다. */
+function requestBoardId_(data) {
+    return String((data && data.boardId) || "").trim();
+}
+
+/** 여러 프로젝트에 걸친 정리 작업용: 그 종류의 내용 탭을 모두 돌려준다(지금은 공용 탭 하나). */
+function allContentSheets_(kind) {
+    const sh = contentSheet_(kind, CONTENT_ALL_BOARDS_);
+    return sh ? [sh] : [];
+}
+
+/**
+ * 그 종류의 줄을 객체로 읽는다. boardIds가 배열이면 그 프로젝트들만 필요하다는 뜻이고, 없으면 전체.
+ * 지금은 공용 탭 전체를 돌려주므로 부르는 쪽이 지금처럼 Board_ID로 거른다.
+ */
+function readContentRows_(kind, boardIds) {
+    const sheets = allContentSheets_(kind);
+    if (sheets.length === 1) return getSheetDataAsObjects_(sheets[0]);
+    let rows = [];
+    sheets.forEach(function (sh) { rows = rows.concat(getSheetDataAsObjects_(sh)); });
+    return rows;
+}
+
+/** Sheets API 범위용: 탭 이름에 영문·숫자·밑줄 말고 다른 글자가 있으면 작은따옴표로 감싼다. */
+function a1SheetName_(name) {
+    const n = String(name || "");
+    return /^[A-Za-z0-9_]+$/.test(n) ? n : "'" + n.replace(/'/g, "''") + "'";
+}
+
+/** 내용 탭의 Sheets API 범위. 예: contentRange_("Posts", boardId, "1:1") */
+function contentRange_(kind, boardId, a1) {
+    return a1SheetName_(contentSheetName_(kind, boardId)) + "!" + a1;
+}
+
+/** onEdit 등에서 탭 이름이 어느 내용 탭인지 알아낸다. 아니면 "". */
+function contentKindOfSheetName_(sheetName) {
+    const name = String(sheetName || "");
+    return CONTENT_SHEET_KINDS_.indexOf(name) !== -1 ? name : "";
 }
 
 /**
@@ -4106,9 +4188,9 @@ function ensureSheetWithHeaders_(ss, sheetName, baseHeaders) {
 /**
  * Reactions 시트가 없으면 생성하고 헤더를 보장한다.
  */
-function ensureReactionsSheet_() {
+function ensureReactionsSheet_(boardId) {
     const ss = getSpreadsheet_();
-    return ensureSheetWithHeaders_(ss, "Reactions", REACTIONS_HEADERS).sheet;
+    return ensureSheetWithHeaders_(ss, contentSheetName_("Reactions", String(boardId || "").trim() || CONTENT_ALL_BOARDS_), REACTIONS_HEADERS).sheet;
 }
 
 /**
@@ -5421,7 +5503,7 @@ function handleAddPost_(data) {
 
     // [v1.14.0] 시트 열기(첫 호출 비용)는 줄에 서기 전에 해 둔다. 값은 잠금 안에서 새로 읽는다.
     const prewarmedBoards = getSheet_("Boards");
-    const prewarmedPosts = getSheet_("Posts");
+    const prewarmedPosts = contentSheet_("Posts", verifiedBoardId);
     const apiSsId = sheetsApiAvailable_() ? getSpreadsheet_().getId() : "";
     perfLap_("openSheets");
 
@@ -5440,7 +5522,7 @@ function handleAddPost_(data) {
     let dedupeResponse = null;
     try {
         const bSheet = prewarmedBoards || getSheet_("Boards");
-        const apiVals = apiSsId ? sheetsApiBatchGet_(apiSsId, ["Boards", "Posts!1:1", "Posts!A:A"]) : null;
+        const apiVals = apiSsId ? sheetsApiBatchGet_(apiSsId, ["Boards", contentRange_("Posts", verifiedBoardId, "1:1"), contentRange_("Posts", verifiedBoardId, "A:A")]) : null;
         const liveBoardEntry = apiVals ? rowsToActiveRowObject_(apiVals[0], "Board_ID", verifiedBoardId) : findActiveRowObject_(bSheet, "Board_ID", verifiedBoardId);
         const apiPostsHdr = apiVals ? trimHeaderRow_((apiVals[1] || [])[0]) : null;
         const apiPostsLastRow = apiVals ? lastRowFromColumnValues_(apiVals[2]) : 0;
@@ -5470,7 +5552,7 @@ function handleAddPost_(data) {
                 const requireApprovalNow = extractBoardPolicy_(liveBoardObj).requireApproval;
                 finalApproval = (!writeAuth.isAdmin && requireApprovalNow) ? "Pending" : "Approved";
 
-                const sheet = prewarmedPosts || getSheet_("Posts");
+                const sheet = prewarmedPosts || contentSheet_("Posts", verifiedBoardId);
                 // [v1.10.0] 잠금 안에서 Posts 전체를 읽지 않는다(주제는 메타 캐시, 순서는 시각으로).
                 const topicOk = isAllowedTopicForBoardFast_(verifiedBoardId, cleanTopic, writeAuth.isAdmin);
                 perfLap_("topicCheck");
@@ -5525,7 +5607,7 @@ function handleAddPost_(data) {
                     const newRow = headers.map(h => rowDataObj[h] !== undefined ? rowDataObj[h] : "");
                     // [v1.14.1] 열을 새로 만들었으면(머리글이 바뀜) 원래 방식으로 쓴다.
                     const headersUnchanged = apiPostsHdr && headers.length === liveHdr.length;
-                    if (apiSsId && headersUnchanged && sheetsApiAppendRow_(apiSsId, "Posts", newRow, apiPostsLastRow)) {
+                    if (apiSsId && headersUnchanged && sheetsApiAppendRow_(apiSsId, contentSheetName_("Posts", verifiedBoardId), newRow, apiPostsLastRow)) {
                         perfLap_("appendRow");
                     } else {
                         sheet.appendRow(newRow);
@@ -5790,8 +5872,8 @@ function handleDeleteTopic_(data) {
 
     const lockRes = withScriptAndCommentLock_(function () {
         const tSheet = getSheet_("Topics");
-        const pSheet = getSheet_("Posts");
-        const cSheet = getSheet_("Comments");
+        const pSheet = contentSheet_("Posts", currentBoardId);
+        const cSheet = contentSheet_("Comments", currentBoardId);
 
         const tValues = tSheet.getDataRange().getValues();
         const tHeaders = tValues[0] || [];
@@ -5904,7 +5986,7 @@ function handleAddComment_(data) {
 
     // 댓글의 대상 보드는 소속 글(Post_ID)의 활성 시트 행에서 찾는다. [v1.14.0] Posts 전체 대신 그 글의 행만(결과는 같음).
     const targetPostId = String((data && data.postId) || "").trim();
-    const postMeta = findActivePostMetaByIdFast_(targetPostId);
+    const postMeta = findActivePostMetaByIdFast_(targetPostId, requestBoardId_(data));
     if (!postMeta) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
     }
@@ -5959,8 +6041,8 @@ function handleAddComment_(data) {
 
     // [v1.14.0] 시트 열기는 줄에 서기 전에. 값은 잠금 안에서 새로 읽는다.
     const prewarmedBoards = getSheet_("Boards");
-    const prewarmedPosts = getSheet_("Posts");
-    const prewarmedComments = getSheet_("Comments");
+    const prewarmedPosts = contentSheet_("Posts", targetBoardId);
+    const prewarmedComments = contentSheet_("Comments", targetBoardId);
     const apiSsId = sheetsApiAvailable_() ? getSpreadsheet_().getId() : "";
     perfLap_("checks");
 
@@ -5970,7 +6052,7 @@ function handleAddComment_(data) {
         perfLap_("lockWait");
         const bSheet = prewarmedBoards || getSheet_("Boards");
         const hintRow = Number(postMeta.rowIndex) >= 2 ? Number(postMeta.rowIndex) : 0;
-        const apiVals = (apiSsId && hintRow) ? sheetsApiBatchGet_(apiSsId, ["Boards", "Posts!1:1", "Posts!" + hintRow + ":" + hintRow, "Comments!1:1", "Comments!A:A"]) : null;
+        const apiVals = (apiSsId && hintRow) ? sheetsApiBatchGet_(apiSsId, ["Boards", contentRange_("Posts", targetBoardId, "1:1"), contentRange_("Posts", targetBoardId, hintRow + ":" + hintRow), contentRange_("Comments", targetBoardId, "1:1"), contentRange_("Comments", targetBoardId, "A:A")]) : null;
         const liveBoardEntry = apiVals ? rowsToActiveRowObject_(apiVals[0], "Board_ID", targetBoardId) : findActiveRowObject_(bSheet, "Board_ID", targetBoardId);
         if (!liveBoardEntry) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
@@ -5988,7 +6070,7 @@ function handleAddComment_(data) {
         // [v1.14.0] 잠금 밖에서 찾은 행 번호를 먼저 확인한다(머리글+그 행, 시트 호출 2번). 행이 밀렸거나 다르면 원래 방식으로 다시 찾는다.
         const latestPostMeta = apiPostMeta
             || (apiVals ? null : readActivePostMetaAtRow_(prewarmedPosts, postMeta.rowIndex, targetPostId))
-            || findActivePostMetaByIdFast_(targetPostId);
+            || findActivePostMetaByIdFast_(targetPostId, requestBoardId_(data));
         perfLap_("postRecheck");
         if (!latestPostMeta) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
@@ -6015,7 +6097,7 @@ function handleAddComment_(data) {
         }
 
         perfLap_("policy");
-        const sheet = prewarmedComments || getSheet_("Comments");
+        const sheet = prewarmedComments || contentSheet_("Comments", targetBoardId);
         const cLiveHdr = (apiCommentsHdr && apiCommentsHdr.length) ? apiCommentsHdr : readHeaderRow_(sheet);
         const headers = ensureSoftDeleteColumns_(sheet, cLiveHdr);
         perfLap_("headers");
@@ -6035,7 +6117,7 @@ function handleAddComment_(data) {
         };
 
         const newRow = headers.map(h => rowDataObj[h] !== undefined ? rowDataObj[h] : "");
-        if (apiSsId && apiCommentsHdr && headers.length === cLiveHdr.length && sheetsApiAppendRow_(apiSsId, "Comments", newRow, apiCommentsLastRow)) {
+        if (apiSsId && apiCommentsHdr && headers.length === cLiveHdr.length && sheetsApiAppendRow_(apiSsId, contentSheetName_("Comments", targetBoardId), newRow, apiCommentsLastRow)) {
             perfLap_("appendRow");
         } else {
             sheet.appendRow(newRow);
@@ -6080,7 +6162,7 @@ function handleDeleteComment_(data) {
         return JSONResponse_(writeAuth.error);
     }
 
-    const commentMeta = findActiveCommentMetaById_(data.commentId);
+    const commentMeta = findActiveCommentMetaById_(data.commentId, requestBoardId_(data));
     if (!commentMeta) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "댓글을 찾을 수 없습니다." });
     }
@@ -6106,7 +6188,7 @@ function handleDeleteComment_(data) {
 
     let createdOpId = "";
     const lockRes = withScriptAndCommentLock_(function () {
-        const latestCommentMeta = findActiveCommentMetaById_(data.commentId);
+        const latestCommentMeta = findActiveCommentMetaById_(data.commentId, requestBoardId_(data));
         if (!latestCommentMeta || latestCommentMeta.Board_ID !== targetBoardId) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "댓글을 찾을 수 없습니다." });
         }
@@ -6125,7 +6207,7 @@ function handleDeleteComment_(data) {
         if (!latestPolicy.ok) {
             return JSONResponse_(latestPolicy.error);
         }
-        const sheet = getSheet_("Comments");
+        const sheet = contentSheet_("Comments", targetBoardId);
         const rowIndex = latestCommentMeta.rowIndex;
         if (!verifyOwnership_(sheet, "Comment_ID", data.commentId, writeAuth.session)) {
             return JSONResponse_({ success: false, code: "FORBIDDEN", message: "이 댓글을 삭제할 권한이 없습니다." });
@@ -6160,7 +6242,7 @@ function handleEditComment_(data) {
         return JSONResponse_(writeAuth.error);
     }
 
-    const commentMeta = findActiveCommentMetaById_(data.commentId);
+    const commentMeta = findActiveCommentMetaById_(data.commentId, requestBoardId_(data));
     if (!commentMeta) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "댓글을 찾을 수 없습니다." });
     }
@@ -6185,7 +6267,7 @@ function handleEditComment_(data) {
     }
 
     const lockRes = withScriptAndCommentLock_(function () {
-        const latestCommentMeta = findActiveCommentMetaById_(data.commentId);
+        const latestCommentMeta = findActiveCommentMetaById_(data.commentId, requestBoardId_(data));
         if (!latestCommentMeta || latestCommentMeta.Board_ID !== targetBoardId) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "댓글을 찾을 수 없습니다." });
         }
@@ -6204,7 +6286,7 @@ function handleEditComment_(data) {
         if (!latestPolicy.ok) {
             return JSONResponse_(latestPolicy.error);
         }
-        const sheet = getSheet_("Comments");
+        const sheet = contentSheet_("Comments", targetBoardId);
         const rowIndex = latestCommentMeta.rowIndex;
         if (!verifyOwnership_(sheet, "Comment_ID", data.commentId, writeAuth.session)) {
             return JSONResponse_({ success: false, code: "FORBIDDEN", message: "이 댓글을 수정할 권한이 없습니다." });
@@ -6232,7 +6314,7 @@ function handleDeletePost_(data) {
         return JSONResponse_(writeAuth.error);
     }
 
-    const postMeta = findActivePostMetaById_(data.postId);
+    const postMeta = findActivePostMetaById_(data.postId, requestBoardId_(data));
     if (!postMeta) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
     }
@@ -6258,10 +6340,10 @@ function handleDeletePost_(data) {
     let shareTargets = [];
     let shareActiveRefs = null;
     const lockRes = withScriptAndCommentLock_(function () {
-        const sheet = getSheet_("Posts");
-        const cSheet = getSheet_("Comments");
+        const sheet = contentSheet_("Posts", targetBoardId);
+        const cSheet = contentSheet_("Comments", targetBoardId);
         const targetId = String(data.postId || "").trim();
-        const latestPostMeta = findActivePostMetaById_(targetId);
+        const latestPostMeta = findActivePostMetaById_(targetId, requestBoardId_(data));
         if (!latestPostMeta || latestPostMeta.Board_ID !== targetBoardId) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
         }
@@ -6347,7 +6429,7 @@ function handleEditPost_(data) {
     }
 
     const targetPostId = String((data && data.postId) || "").trim();
-    const postMeta = findActivePostMetaById_(targetPostId);
+    const postMeta = findActivePostMetaById_(targetPostId, requestBoardId_(data));
     if (!postMeta) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
     }
@@ -6370,7 +6452,7 @@ function handleEditPost_(data) {
     }
 
     // 잠금 밖 외부 호출(링크 미리보기·새 파일 업로드) 전에 소유권을 1차 확인한다(잠금 내 재검증 유지).
-    if (!verifyOwnership_(getSheet_("Posts"), "Post_ID", targetPostId, writeAuth.session)) {
+    if (!verifyOwnership_(contentSheet_("Posts", targetBoardId), "Post_ID", targetPostId, writeAuth.session)) {
         return JSONResponse_({ success: false, code: "FORBIDDEN", message: "이 게시글을 수정할 권한이 없습니다." });
     }
 
@@ -6449,8 +6531,8 @@ function handleEditPost_(data) {
     let shareTargets = [];
     let shareActiveRefs = null;
     try {
-        const sheet = getSheet_("Posts");
-        const latestPostMeta = findActivePostMetaById_(targetPostId);
+        const sheet = contentSheet_("Posts", targetBoardId);
+        const latestPostMeta = findActivePostMetaById_(targetPostId, requestBoardId_(data));
         if (!latestPostMeta || latestPostMeta.Board_ID !== targetBoardId) {
             trashDriveFileSafe_(uploadedFileId);
             lockErrorResponse = JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
@@ -6597,7 +6679,7 @@ function handleMovePost_(data) {
         return JSONResponse_(writeAuth.error);
     }
 
-    const postMeta = findActivePostMetaById_(data.postId);
+    const postMeta = findActivePostMetaById_(data.postId, requestBoardId_(data));
     if (!postMeta) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
     }
@@ -6631,7 +6713,7 @@ function handleMovePost_(data) {
     }
 
     try {
-        const sheet = getSheet_("Posts");
+        const sheet = contentSheet_("Posts", targetBoardId);
         const values = sheet.getDataRange().getValues();
         const headers = values[0];
         const idIdx = headers.indexOf("Post_ID");
@@ -6810,7 +6892,7 @@ function handleEditTopic_(data) {
 
     const lockRes = withScriptLock_(function () {
         const tSheet = getSheet_("Topics");
-        const pSheet = getSheet_("Posts");
+        const pSheet = contentSheet_("Posts", currentBoardId);
 
         const tValues = tSheet.getDataRange().getValues();
         const tHeaders = tValues[0] || [];
@@ -7057,7 +7139,7 @@ function handleDeleteBoard_(data) {
                 markRowsSoftDeleted_(tSheet, tRows, { deletedAt: deletedAt, deletedBy: deletedBy, opId: opId, rootRowSet: {} });
             }
 
-            const pSheet = getSheet_("Posts");
+            const pSheet = contentSheet_("Posts", targetId);
             if (pSheet && pSheet.getLastRow() > 1) {
                 const pValues = pSheet.getDataRange().getValues();
                 const pHeaders = pValues[0] || [];
@@ -7080,7 +7162,7 @@ function handleDeleteBoard_(data) {
                 markRowsSoftDeleted_(pSheet, pRows, { deletedAt: deletedAt, deletedBy: deletedBy, opId: opId, rootRowSet: {} });
             }
 
-            const cSheet = getSheet_("Comments");
+            const cSheet = contentSheet_("Comments", targetId);
             if (cSheet && cSheet.getLastRow() > 1) {
                 const cValues = cSheet.getDataRange().getValues();
                 const cHeaders = cValues[0] || [];
@@ -7758,8 +7840,8 @@ function checkAndInitSchema_() {
     ensureSheetWithHeaders_(ss, "Board_Permissions", BOARD_PERMS_BASE_HEADERS);
     const boardsInit = ensureSheetWithHeaders_(ss, "Boards", BOARDS_BASE_HEADERS);
     const topicsInit = ensureSheetWithHeaders_(ss, "Topics", TOPICS_BASE_HEADERS);
-    const postsInit = ensureSheetWithHeaders_(ss, "Posts", POSTS_BASE_HEADERS);
-    const commentsInit = ensureSheetWithHeaders_(ss, "Comments", COMMENTS_BASE_HEADERS);
+    const postsInit = ensureSheetWithHeaders_(ss, contentSheetName_("Posts", CONTENT_ALL_BOARDS_), POSTS_BASE_HEADERS);
+    const commentsInit = ensureSheetWithHeaders_(ss, contentSheetName_("Comments", CONTENT_ALL_BOARDS_), COMMENTS_BASE_HEADERS);
 
     const boardsSheet = boardsInit.skipColumnMigration ? null : boardsInit.sheet;
     const topicsSheet = topicsInit.skipColumnMigration ? null : topicsInit.sheet;
@@ -8564,8 +8646,8 @@ function handleListTrash_(data) {
     const filterBoardId = String((data && data.boardId) || "").trim();
     const bRows = getSheetDataAsObjects_(getSheet_("Boards"));
     const tRows = getSheetDataAsObjects_(getSheet_("Topics"));
-    const pRows = getSheetDataAsObjects_(getSheet_("Posts"));
-    const cRows = getSheetDataAsObjects_(getSheet_("Comments"));
+    const pRows = readContentRows_("Posts");
+    const cRows = readContentRows_("Comments");
 
     const boardNameMap = {};
     for (let i = 0; i < bRows.length; i++) {
@@ -8703,8 +8785,8 @@ function readTrashRestoreContext_() {
     return {
         b: readSheet(getSheet_("Boards")),
         t: readSheet(getSheet_("Topics")),
-        p: readSheet(getSheet_("Posts")),
-        c: readSheet(getSheet_("Comments"))
+        p: readSheet(contentSheet_("Posts", CONTENT_ALL_BOARDS_)),
+        c: readSheet(contentSheet_("Comments", CONTENT_ALL_BOARDS_))
     };
 }
 
@@ -9108,7 +9190,7 @@ function purgeTrashOpsInternal_(opIds) {
 
         for (let s = 0; s < sheetConfigs.length; s++) {
             const cfg = sheetConfigs[s];
-            const sheet = getSheet_(cfg.name);
+            const sheet = contentKindOfSheetName_(cfg.name) ? contentSheet_(cfg.name, CONTENT_ALL_BOARDS_) : getSheet_(cfg.name);
             if (!sheet || sheet.getLastRow() <= 1) continue;
             const values = sheet.getDataRange().getValues();
             const headers = values[0] || [];
@@ -9177,7 +9259,7 @@ function purgeTrashOpsInternal_(opIds) {
 
         // 영구 삭제된 글·댓글·보드의 Reactions 행 정리(글 좋아요와 댓글 하트)
         if (purgedPostIds.length > 0 || purgedBoardIds.length > 0) {
-            const rSheet = getSheet_("Reactions");
+            const rSheet = contentSheet_("Reactions", CONTENT_ALL_BOARDS_);
             if (rSheet && rSheet.getLastRow() > 1) {
                 const purgedPostSet = {};
                 for (let i = 0; i < purgedPostIds.length; i++) purgedPostSet[purgedPostIds[i]] = true;
@@ -9354,7 +9436,7 @@ function collectTrashOpIdsForPurge_(filterBoardId, cutoffMs, maxOps) {
     const sheetNames = ["Boards", "Topics", "Posts", "Comments"];
     const opCandidates = {};
     for (let s = 0; s < sheetNames.length; s++) {
-        const rows = getSheetDataAsObjects_(getSheet_(sheetNames[s]));
+        const rows = contentKindOfSheetName_(sheetNames[s]) ? readContentRows_(sheetNames[s]) : getSheetDataAsObjects_(getSheet_(sheetNames[s]));
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
             if (!isRowDeleted_(row.Status)) continue;
@@ -9531,7 +9613,7 @@ function collectActiveFileIdRefs_() {
         const id = normalizeShareFileId_(raw);
         if (id) refs[id] = true;
     };
-    const pSheet = getSheet_("Posts");
+    const pSheet = contentSheet_("Posts", CONTENT_ALL_BOARDS_);
     if (pSheet && pSheet.getLastRow() > 1) {
         const values = pSheet.getDataRange().getValues();
         const headers = values[0] || [];
@@ -10411,7 +10493,7 @@ function handleToggleReaction_(data) {
     }
 
     const targetPostId = String((data && data.postId) || "").trim();
-    const postMeta = findActivePostMetaById_(targetPostId);
+    const postMeta = findActivePostMetaById_(targetPostId, requestBoardId_(data));
     if (!postMeta) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
     }
@@ -10459,7 +10541,7 @@ function handleToggleReaction_(data) {
  * 새 앱은 원하는 상태(liked: true/false)를 보낸다. 같은 요청이 두 번 와도 결과가 같다. 값이 없으면 지금 상태를 뒤집는다.
  */
 function appendReactionAndCount_(boardId, targetId, actorId, likedInput) {
-    const rSheet = ensureReactionsSheet_();
+    const rSheet = ensureReactionsSheet_(boardId);
     let wantLiked;
     if (typeof likedInput === "boolean") {
         wantLiked = likedInput;
@@ -10518,7 +10600,7 @@ function handleToggleCommentReaction_(data) {
         return JSONResponse_(writeAuth.error);
     }
     const targetCommentId = String((data && data.commentId) || "").trim();
-    const commentMeta = findActiveCommentMetaById_(targetCommentId);
+    const commentMeta = findActiveCommentMetaById_(targetCommentId, requestBoardId_(data));
     if (!commentMeta || !commentMeta.postMeta) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "댓글을 찾을 수 없습니다." });
     }
@@ -10656,7 +10738,8 @@ function compactReactionsIfIdle_() {
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(0)) return { skipped: true, deleted: 0 };
     try {
-        const rSheet = getSheet_("Reactions");
+        // [v1.20.0] 여러 프로젝트에 걸친 정리. 탭을 나누면 프로젝트 탭마다 돈다.
+        const rSheet = contentSheet_("Reactions", CONTENT_ALL_BOARDS_);
         if (!rSheet || rSheet.getLastRow() <= 2) return { skipped: false, deleted: 0 };
         const values = rSheet.getDataRange().getValues();
         const headers = values[0] || [];
@@ -10704,7 +10787,7 @@ function handlePinPost_(data) {
     let pinnedAtVal = "";
 
     const lockRes = withScriptLock_(function () {
-        const postMeta = findActivePostMetaById_(targetPostId);
+        const postMeta = findActivePostMetaById_(targetPostId, requestBoardId_(data));
         if (!postMeta) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
         }
@@ -10713,7 +10796,7 @@ function handlePinPost_(data) {
         }
         targetBoardId = postMeta.Board_ID;
 
-        const sheet = getSheet_("Posts");
+        const sheet = contentSheet_("Posts", targetBoardId);
         const headers = ensureColumns_(sheet, POST_M4_COLUMNS);
         const pinIdx = headers.indexOf("Is_Pinned");
         const pinAtIdx = headers.indexOf("Pinned_At");
@@ -10744,7 +10827,7 @@ function handleSetPostColor_(data) {
     }
 
     const targetPostId = String((data && data.postId) || "").trim();
-    const postMeta = findActivePostMetaById_(targetPostId);
+    const postMeta = findActivePostMetaById_(targetPostId, requestBoardId_(data));
     if (!postMeta) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
     }
@@ -10775,8 +10858,8 @@ function handleSetPostColor_(data) {
     }
 
     const lockRes = withScriptLock_(function () {
-        const sheet = getSheet_("Posts");
-        const latestPostMeta = findActivePostMetaById_(targetPostId);
+        const sheet = contentSheet_("Posts", targetBoardId);
+        const latestPostMeta = findActivePostMetaById_(targetPostId, requestBoardId_(data));
         if (!latestPostMeta || latestPostMeta.Board_ID !== targetBoardId) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
         }
@@ -10866,7 +10949,7 @@ function handleBulkPostAction_(data) {
         if (findActiveRowIndex_(getSheet_("Boards"), "Board_ID", boardId) === -1) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
-        const sheet = getSheet_("Posts");
+        const sheet = contentSheet_("Posts", boardId);
         if (op === "approve" || op === "pin" || op === "unpin") ensureColumns_(sheet, POST_M4_COLUMNS);
         const values = sheet.getDataRange().getValues();
         const headers = values[0] || [];
@@ -11002,7 +11085,7 @@ function handleBulkPostAction_(data) {
                 if (fileIdx !== -1) files.push(normalizeSheetText_(values[targets[k].row - 1][fileIdx]));
             }
             markRowsSoftDeleted_(sheet, rows, { deletedAt: deletedAt, deletedBy: "teacher_admin", opId: firstOpId, opIdByRow: opIdByRow, rootRowSet: rootSet, values: values });
-            const cSheet = getSheet_("Comments");
+            const cSheet = contentSheet_("Comments", boardId);
             if (cSheet && cSheet.getLastRow() > 1) {
                 const cValues = cSheet.getDataRange().getValues();
                 const cHeaders = cValues[0] || [];
@@ -11076,7 +11159,7 @@ function handleApprovePost_(data) {
     let shareTargets = [];
     let shareActiveRefs = null;
     const lockRes = withScriptAndCommentLock_(function () {
-        const postMeta = findActivePostMetaById_(targetPostId);
+        const postMeta = findActivePostMetaById_(targetPostId, requestBoardId_(data));
         if (!postMeta) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
         }
@@ -11085,7 +11168,7 @@ function handleApprovePost_(data) {
         }
         targetBoardId = postMeta.Board_ID;
 
-        const sheet = getSheet_("Posts");
+        const sheet = contentSheet_("Posts", targetBoardId);
         if (decision === "approve") {
             const headers = ensureColumns_(sheet, POST_M4_COLUMNS);
             const approvalIdx = headers.indexOf("Approval");
@@ -11105,7 +11188,7 @@ function handleApprovePost_(data) {
                 rootRowSet: rootSet
             });
 
-            const cSheet = getSheet_("Comments");
+            const cSheet = contentSheet_("Comments", targetBoardId);
             if (cSheet && cSheet.getLastRow() > 1) {
                 const cValues = cSheet.getDataRange().getValues();
                 const cHeaders = cValues[0] || [];
@@ -12238,7 +12321,7 @@ function handleListStudents_(data) {
     }
 
     const postCountByUser = {};
-    const posts = getSheetDataAsObjects_(getSheet_("Posts"));
+    const posts = readContentRows_("Posts");
     for (let i = 0; i < posts.length; i++) {
         const p = posts[i];
         if (!isRowActive_(p.Status)) continue;
@@ -12322,7 +12405,7 @@ function handleCloneBoard_(data) {
     const candidateFileIdByPostId = {};
     let fileCopyCandidates = 0;
     if (copyPostsRaw !== "none") {
-        const allPostsPre = getSheetDataAsObjects_(getSheet_("Posts"));
+        const allPostsPre = getSheetDataAsObjects_(contentSheet_("Posts", sourceBoardId));
         for (let i = 0; i < allPostsPre.length; i++) {
             const p = allPostsPre[i];
             if (!isRowActive_(p.Status)) continue;
@@ -12429,7 +12512,9 @@ function handleCloneBoard_(data) {
             lockErrorResponse = JSONResponse_({ success: false, code: "NOT_FOUND", message: "원본 프로젝트를 찾을 수 없습니다." });
         } else {
             // 시트에 어떤 행도 쓰기 전에 먼저 Posts 스냅샷 일관성(원본 File_ID 변경 여부)을 전수 검증한다.
-            const pSheet = copyPostsRaw !== "none" ? getSheet_("Posts") : null;
+            // [v1.20.0] 원본 글은 원본 프로젝트 탭에서 읽고, 새 글은 새 프로젝트 탭에 쓴다(지금은 같은 공용 탭).
+            const pSrcSheet = copyPostsRaw !== "none" ? contentSheet_("Posts", sourceBoardId) : null;
+            const pSheet = copyPostsRaw !== "none" ? contentSheet_("Posts", newBoardId) : null;
             let pHeaders = null;
             const pRowsToAppend = [];
             const usedCopiedFileSet = {};
@@ -12440,7 +12525,7 @@ function handleCloneBoard_(data) {
                 ensureSoftDeleteColumns_(pSheet);
                 ensureColumns_(pSheet, POST_M4_COLUMNS);
                 pHeaders = ensureColumns_(pSheet, POST_M5_COLUMNS);
-                const pObjs = getSheetDataAsObjects_(pSheet);
+                const pObjs = getSheetDataAsObjects_(pSrcSheet || pSheet);
 
                 for (let i = 0; i < pObjs.length; i++) {
                     const p = pObjs[i];
@@ -12916,7 +13001,7 @@ function handleExportStudentPortfolio_(data) {
     }
 
     // 해당 학생의 활성 글 전부 수집 (숨김 주제·승인 대기 포함, Deleted 글·Deleted 보드 제외)
-    const allPosts = getSheetDataAsObjects_(getSheet_("Posts"));
+    const allPosts = readContentRows_("Posts");
     const postsByBoard = {};
     const postIdSet = {};
     let totalPostCount = 0;
@@ -12935,7 +13020,7 @@ function handleExportStudentPortfolio_(data) {
 
     // 좋아요 수 집계
     const likeCountByPost = {};
-    const allReactions = effectiveReactionRows_(getSheetDataAsObjects_(getSheet_("Reactions")));
+    const allReactions = effectiveReactionRows_(readContentRows_("Reactions"));
     for (let i = 0; i < allReactions.length; i++) {
         const pid = String(allReactions[i].Post_ID || "").trim();
         if (!pid || !postIdSet[pid]) continue;
@@ -12945,7 +13030,7 @@ function handleExportStudentPortfolio_(data) {
     // 댓글 집계 (선택)
     const commentsByPost = {};
     if (includeComments && totalPostCount > 0) {
-        const allComments = getSheetDataAsObjects_(getSheet_("Comments"));
+        const allComments = readContentRows_("Comments");
         for (let i = 0; i < allComments.length; i++) {
             const c = allComments[i];
             if (!isRowActive_(c.Status)) continue;
@@ -13140,7 +13225,7 @@ function handleExportBoardCsv_(data) {
         });
     }
 
-    const allPosts = getSheetDataAsObjects_(getSheet_("Posts"));
+    const allPosts = getSheetDataAsObjects_(contentSheet_("Posts", boardId));
     const boardPosts = [];
     const postIdSet = {};
     for (let i = 0; i < allPosts.length; i++) {
@@ -13153,7 +13238,7 @@ function handleExportBoardCsv_(data) {
     }
 
     const likeCountByPost = {};
-    const allReactions = effectiveReactionRows_(getSheetDataAsObjects_(getSheet_("Reactions")));
+    const allReactions = effectiveReactionRows_(getSheetDataAsObjects_(contentSheet_("Reactions", boardId)));
     for (let i = 0; i < allReactions.length; i++) {
         const pid = String(allReactions[i].Post_ID || "").trim();
         if (!pid || !postIdSet[pid]) continue;
@@ -13161,7 +13246,7 @@ function handleExportBoardCsv_(data) {
     }
 
     const commentCountByPost = {};
-    const allComments = getSheetDataAsObjects_(getSheet_("Comments"));
+    const allComments = getSheetDataAsObjects_(contentSheet_("Comments", boardId));
     for (let i = 0; i < allComments.length; i++) {
         const c = allComments[i];
         if (!isRowActive_(c.Status)) continue;
@@ -14146,12 +14231,13 @@ function onEdit(e) {
             }
         } else if (sheetName === "Users") {
             invalidateUsersCache_();
-        } else if (sheetName === "Board_Permissions" || sheetName === "Posts" || sheetName === "Topics" || sheetName === "Comments" || sheetName === "Reactions") {
+        } else if (sheetName === "Board_Permissions" || sheetName === "Topics" || contentKindOfSheetName_(sheetName)) {
+            // [v1.20.0] 글·댓글·하트 탭은 이름 규칙(contentKindOfSheetName_)으로 알아본다.
             if (sheetName === "Board_Permissions") {
                 invalidateBoardPermissionsCache_();
             } else if (sheetName === "Topics") {
                 invalidateTopicsMetaCache_();
-            } else if (sheetName === "Posts") {
+            } else if (contentKindOfSheetName_(sheetName) === "Posts") {
                 invalidatePostsMetaCache_();
             }
             clearCache_();
@@ -15154,7 +15240,7 @@ function collectDriveFileRefs_() {
         if (postId && ref.postIds.indexOf(postId) === -1) ref.postIds.push(postId);
     }
 
-    const posts = getSheetDataAsObjects_(getSheet_("Posts"));
+    const posts = readContentRows_("Posts");
     for (let i = 0; i < posts.length; i++) {
         const row = posts[i];
         const bid = String(row.Board_ID || "").trim();
