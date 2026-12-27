@@ -122,6 +122,8 @@
     let pendingWriteRequests = 0;
     let lastWriteTime = 0;
     let lastDataHash = "";
+    // [v1.18.0] 받은 내용으로 마지막에 그린 보드의 지문. 다른 까닭으로 다시 그리면(renderBoard) 비운다.
+    let lastRenderedBoardHash = "";
     let lobbyNeedsRefresh = true;
     let offlineQueue = [];
     let hasVerifiedIdentity = false;
@@ -1394,7 +1396,7 @@
       if (coverPreview) coverPreview.setAttribute('data-board-theme', normalized);
     }
 
-    /* [v1.9.0 UX-10] 프로젝트 설정 창의 처음 보이는 방식·처음 정렬 고르기(저장은 [설정 저장]에서 함께). */
+    /* [v1.9.0 UX-10] 프로젝트 설정 창의 처음 보이는 방식·처음 정렬 고르기(저장은 [저장]에서 함께). */
     let editBoardDefaultView = 'kanban';
     let editBoardDefaultSort = 'asc';
     let editBoardCardComments = 'show';
@@ -1705,6 +1707,7 @@
         allPosts = data.posts || [];
         allTopics = data.topics || [];
         allComments = data.comments || [];
+        healReactionIntents();
       }
       applyEffectiveTheme();
       saveCacheToLocalStorage();
@@ -2123,6 +2126,7 @@
     }
 
     document.addEventListener("DOMContentLoaded", () => {
+      initPerceivedPerformanceHooks();
       updateTeacherAuthUI();
       /* [v1.9.0 UX-17] 화면 폭이 좁아지거나 넓어지면 카드 댓글 단추 동작·이름을 맞춘다. */
       bindCommentToggleMediaWatch();
@@ -2154,7 +2158,7 @@
         postModalForDraft.addEventListener('change', schedulePostDraftSave);
       }
       window.addEventListener('pagehide', savePostDraftNow);
-      // [v1.7.1 L-1] 키보드가 올라와도 글쓰기 시트의 [게시하기]가 가려지지 않게.
+      // [v1.7.1 L-1] 키보드가 올라와도 글쓰기 시트의 [올리기]가 가려지지 않게.
       if (window.visualViewport) {
         window.visualViewport.addEventListener('resize', syncVisualViewportVars);
         window.visualViewport.addEventListener('scroll', syncVisualViewportVars);
@@ -3744,10 +3748,15 @@
           }
           google.script.run
             .withSuccessHandler(finish)
-            .withFailureHandler((error) => finish({
-              success: false,
-              message: error && error.message ? error.message : String(error)
-            }))
+            .withFailureHandler((error) => {
+              const failMessage = error && error.message ? error.message : String(error);
+              // [v1.18.0] '동시에 너무 많은 스크립트' 거절은 실행 전에 막힌 것이라 아무것도 쓰이지 않았다. 혼잡으로 알려 다시 보내게 한다.
+              if (/too many (scripts|simultaneous)|simultaneous(ly)? .*invocations|동시에 실행/i.test(failMessage)) {
+                finish({ success: false, code: 'LOCK_BUSY', message: '서버가 혼잡합니다. 잠시 후 다시 시도해 주세요.' });
+                return;
+              }
+              finish({ success: false, message: failMessage });
+            })
             .processClientRequest(payload);
         });
         recordPerf(perfAction, performance.now() - perfStartedAt, result);
@@ -4594,6 +4603,59 @@
       });
     }
 
+    /* [v1.18.0] 하트 바로잡기: 30명이 한꺼번에 누르면 드물게(하트 120개 중 1~2개) 서버 기록이 빠졌다.
+       저장에 성공한 하트는 이 기기가 10분 동안 기억해 두고, 그 뒤 받은 보드에서 내 하트가 다르게 보이면
+       같은 상태를 조용히 다시 보낸다(같은 요청은 두 번 와도 결과가 같다). 방금 누른 것(4초 안)은 옛 응답일 수 있어 건너뛴다. */
+    const REACTION_INTENT_MAX_AGE_MS = 10 * 60 * 1000;
+    const REACTION_INTENT_SETTLE_MS = 4000;
+    const REACTION_INTENT_MAX_TRIES = 2;
+    const reactionIntents = new Map();
+
+    function rememberReactionIntent(kind, id, liked) {
+      reactionIntents.set(kind + ':' + String(id), { boardId: currentBoardId, liked: liked === true, at: Date.now(), tries: 0, sending: false });
+    }
+
+    function findReactionTarget(kind, id) {
+      return kind === 'p'
+        ? allPosts.find(item => String(item.Post_ID) === id)
+        : allComments.find(item => String(item.Comment_ID) === id);
+    }
+
+    function healReactionIntents() {
+      if (!reactionIntents.size || currentBoardId === null) return;
+      if (typeof showingBoardSnapshot !== 'undefined' && showingBoardSnapshot === currentBoardId) return;
+      const now = Date.now();
+      reactionIntents.forEach((intent, key) => {
+        if (now - intent.at > REACTION_INTENT_MAX_AGE_MS) {
+          reactionIntents.delete(key);
+          return;
+        }
+        if (intent.boardId !== currentBoardId || intent.sending || now - intent.at < REACTION_INTENT_SETTLE_MS) return;
+        const kind = key.slice(0, 1);
+        const id = key.slice(2);
+        const pendingSet = kind === 'p' ? pendingReactionPosts : pendingCommentReactions;
+        if (pendingSet.has(id)) return;
+        const target = findReactionTarget(kind, id);
+        if (!target || (target.likedByMe === true) === intent.liked) return;
+        if (intent.tries >= REACTION_INTENT_MAX_TRIES) return;
+        intent.tries++;
+        intent.sending = true;
+        const payload = kind === 'p'
+          ? { action: 'toggleReaction', postId: id, liked: intent.liked }
+          : { action: 'toggleCommentReaction', commentId: id, liked: intent.liked };
+        sendGASRequest(payload).then(result => {
+          intent.sending = false;
+          if (!result || !result.success || currentBoardId !== intent.boardId) return;
+          const current = findReactionTarget(kind, id);
+          if (!current) return;
+          current.likedByMe = result.liked === true;
+          current.likeCount = Math.max(0, Number(result.likeCount) || 0);
+          if (kind === 'p') updateReactionControls(current);
+          else updateCommentReactionControls(current);
+        }).catch(() => { intent.sending = false; });
+      });
+    }
+
     async function toggleCommentReaction(commentId) {
       const key = String(commentId || '');
       const comment = allComments.find(item => String(item.Comment_ID) === key);
@@ -4618,6 +4680,7 @@
         }
         return;
       }
+      rememberReactionIntent('c', key, result.liked === true);
       if (!isSameBoardVisit(actionVisit)) return;
       comment.likedByMe = result.liked === true;
       comment.likeCount = Math.max(0, Number(result.likeCount) || 0);
@@ -4682,6 +4745,7 @@
         return;
       }
 
+      rememberReactionIntent('p', key, result.liked === true);
       if (!isSameBoardVisit(actionVisit)) return;
       post.likedByMe = result.liked === true;
       post.likeCount = Math.max(0, Number(result.likeCount) || 0);
@@ -4994,7 +5058,8 @@
     }
 
     async function sendGASRequest(payload, options = {}) {
-      /* [v1.9.7] 혼잡 자동 재시도: 학생이 몰려 쓰는 동작만. 잠금을 못 잡은(LOCK_BUSY) 응답이라 서버에는 아무것도 쓰이지 않았다. */
+      /* [v1.9.7] 혼잡 자동 재시도: 잠금을 못 잡은(LOCK_BUSY) 응답이라 서버에는 아무것도 쓰이지 않았다.
+         [v1.18.0] 교사 작업(승인·설정 저장·복제 등) 쓰기도 혼잡이면 다시 보낸다. 동시 실행 한도 거절도 혼잡으로 본다. */
       const BUSY_RETRY_ACTIONS = ['addPost', 'addComment', 'toggleReaction', 'editPost', 'editComment', 'deleteComment', 'deletePost', 'movePost', 'setPostColor'];
       const BUSY_RETRY_MAX = 4;
       const isServerBusyResponse = (res) => !!res && res.success === false && res.code === 'LOCK_BUSY';
@@ -5013,7 +5078,8 @@
       pendingRequests++;
       const countsAsWrite = isWriteAction && requestPayload.action !== 'touchBoard';
       if (countsAsWrite) pendingWriteRequests++;
-      if (isWriteAction) lastWriteTime = Date.now();
+      // [v1.18.0] 접속 기록(touchBoard)은 쓰기로 치지 않는다(들어온 직후 5초 동안 새로고침이 멈추지 않게).
+      if (countsAsWrite) lastWriteTime = Date.now();
       updateSyncIndicator();
 
       try {
@@ -5051,7 +5117,7 @@
         /* [v1.9.7] 서버 쓰기 잠금이 혼잡(LOCK_BUSY)하면 아무것도 쓰지 않은 상태라 그대로 다시 보내도 안전하다.
            반 전체가 한꺼번에 올릴 때 다 같이 실패하지 않게 0.4~2초 무작위로 기다렸다가 몇 번 더 보낸다(v1.15.1). */
         for (let attempt = 0; attempt < BUSY_RETRY_MAX
-          && BUSY_RETRY_ACTIONS.includes(requestPayload.action)
+          && (BUSY_RETRY_ACTIONS.includes(requestPayload.action) || (WRITE_ACTIONS.has(requestPayload.action) && requestPayload.action !== 'touchBoard'))
           && isServerBusyResponse(result)
           && sessionToken === usedToken; attempt++) {
           await new Promise(resolve => setTimeout(resolve, getBusyRetryDelayMs(attempt)));
@@ -5184,7 +5250,7 @@
         }
 
         if (result.code) result.message = apiErrorMessage(result);
-        if (isWriteAction) lastWriteTime = Date.now();
+        if (countsAsWrite) lastWriteTime = Date.now();
         return result;
       } catch (error) {
         console.error('서버 요청 실패:', error);
@@ -5677,7 +5743,7 @@
 
     // ===== [v1.7.1 UX-16] 글쓰기 임시 보관 =====
     // 쓰는 중인 글자(모둠·이름·제목·내용·링크)만 보드·사용자별로 기기(localStorage)에 남긴다. 첨부 파일은 남기지 않는다.
-    // [게시하기]를 누르면 '보내는 중'(submitted)으로 표시해 다시 열 때 묻지 않고, 성공하면 지우고, 실패하면 다시 이어 쓸 수 있게 둔다.
+    // [올리기]를 누르면 '보내는 중'(submitted)으로 표시해 다시 열 때 묻지 않고, 성공하면 지우고, 실패하면 다시 이어 쓸 수 있게 둔다.
     // 로그아웃·다른 사람 로그인 때는 다른 사람의 임시 글을 지운다(clearForeignPostDrafts).
     const POST_DRAFT_KEY_PREFIX = 'moafolio_post_draft_v1|';
     let postDraftSaveTimer = null;
@@ -5858,6 +5924,10 @@
       if (!allPosts.some(post => String(post.Post_ID) === String(result.postId))) {
         allPosts.push(newPost);
       }
+      /* [v1.18.0] Drive 미리보기가 실제로 뜰 때까지 내 기기 사진을 계속 보여 준다(빈칸·깨진 그림 방지). */
+      if (newPost.File_ID && String(newPost.File_MimeType).startsWith('image/') && local.Local_File_Data) {
+        keepLocalPhotoUntilDriveReady(newPost.File_ID, local.Local_File_Data);
+      }
       if (currentBoardId !== entry.boardId) return;
       if (currentTopicFilter !== 'All' && String(local.Topic).trim() !== String(currentTopicFilter).trim()) {
         currentTopicFilter = local.Topic;
@@ -6007,8 +6077,7 @@
             return;
           }
           busy = true;
-          okBtn.disabled = true;
-          okBtn.textContent = '확인 중...';
+          setButtonBusy(okBtn, true, '확인 중…');
           errorEl.hidden = true;
           let result;
           try {
@@ -6017,8 +6086,7 @@
             result = { success: false, message: '확인하지 못했어요. 잠시 후 다시 시도해 주세요.' };
           }
           busy = false;
-          okBtn.disabled = false;
-          okBtn.textContent = '확인';
+          setButtonBusy(okBtn, false);
           if (result && result.success) {
             finish(result);
             return;
@@ -6078,11 +6146,14 @@
         turnedOnByMe = true;
       }
 
+      // [v1.18.0] 프로젝트 안에서 로비 목록도 새로 받아야 하면, 프로젝트 내용 요청을 같이 보내 두 번 차례로 기다리지 않는다.
+      let earlyBoardRequest = null;
       try {
         if (currentBoardId !== null && lobbyNeedsRefresh) {
           const lobbyForBoardId = currentBoardId;
           const lobbyAuthSeq = authTransitionSeq;
           const lobbyOwner = lobbySnapshotOwner(currentIdentity);
+          earlyBoardRequest = { boardId: currentBoardId, authSeq: authTransitionSeq, promise: sendGASRequest({ action: 'getBoardData', boardId: currentBoardId }) };
           const lobbyData = await sendGASRequest({ action: 'getLobbyData' });
           if (currentBoardId !== lobbyForBoardId) return false;
           if (authTransitionSeq !== lobbyAuthSeq || lobbySnapshotOwner(currentIdentity) !== lobbyOwner) return false;
@@ -6159,9 +6230,10 @@
         const requestedAuthSeq = authTransitionSeq;
         const requestedOwner = lobbySnapshotOwner(currentIdentity);
         const prefetched = requestedBoardId === null ? takePrefetchedLobby() : null;
+        const useEarly = earlyBoardRequest && earlyBoardRequest.boardId === requestedBoardId && earlyBoardRequest.authSeq === requestedAuthSeq;
         const data = requestedBoardId === null
           ? (prefetched || await sendGASRequest({ action: 'getLobbyData' }))
-          : await sendGASRequest({ action: 'getBoardData', boardId: requestedBoardId });
+          : (useEarly ? await earlyBoardRequest.promise : await sendGASRequest({ action: 'getBoardData', boardId: requestedBoardId }));
 
         if (!forceRefresh && (pendingRequests > 0 || (!bypassWriteCooldown && Date.now() - lastWriteTime < 5000))) return;
 
@@ -6256,9 +6328,10 @@
         const { _t: _ignoredTiming, versions: _ignoredVersions, ...comparableData } = data;
         const currentDataHash = JSON.stringify({ boardId: requestedBoardId, data: comparableData });
         if (requestedBoardId !== null && currentBoardId === requestedBoardId) {
-          saveBoardSnapshot(requestedBoardId, comparableData);
+          if (currentDataHash !== lastDataHash) saveBoardSnapshot(requestedBoardId, comparableData);
           if (showingBoardSnapshot === requestedBoardId) showingBoardSnapshot = null;
         }
+        const dataUnchanged = currentDataHash === lastDataHash;
         if (currentDataHash !== lastDataHash) {
           updateLocalState(data);
           if (requestedBoardId === null) {
@@ -6287,7 +6360,13 @@
           }
         } else {
           if (typeof refineBoardEntryView === 'function') refineBoardEntryView(requestedBoardId);
-          applySorting(true);
+          /* [v1.18.0] 받은 내용이 지난번과 같고 그 내용으로 이미 그렸으면 다시 그리지 않는다(느린 기기 버벅임 줄이기). */
+          if (!(dataUnchanged && lastRenderedBoardHash === currentDataHash)) {
+            applySorting(true);
+            lastRenderedBoardHash = currentDataHash;
+          } else {
+            refreshCardTimeLabels();
+          }
         }
         lastFullRefreshAt = Date.now();
         return true;
@@ -7872,7 +7951,7 @@
       if (filtering) return { title: '조건에 맞는 작품이 없어요.', desc: '' };
       return {
         title: '아직 작품이 없어요.',
-        desc: canWrite ? '아래 [작품 추가하기]를 눌러 첫 작품을 올려 보세요.' : ''
+        desc: canWrite ? '아래 [작품 올리기]를 눌러 첫 작품을 올려 보세요.' : ''
       };
     }
 
@@ -9003,6 +9082,7 @@
     }
 
     function renderBoard() {
+      lastRenderedBoardHash = '';
       syncBoardSnapshotNotice();
       if (currentBoardId === null) return;
       /* [v1.15.0] 학생별 보기는 교사만. 교사 모드가 풀리면 표 보기로. */
@@ -9151,44 +9231,15 @@
           colDiv.appendChild(createKanbanColumnEmptyHint(canWrite));
           colDiv.appendChild(listDiv);
           
-          if (typeof Sortable !== 'undefined') {
-            Sortable.create(listDiv, {
-              group: 'kanban-board',
-              animation: 200,
-              disabled: !canWrite || isBoardFilteringActive(),
-              draggable: '.draggable-card',
-              ghostClass: 'sortable-ghost',
-              delay: 150,
-              delayOnTouchOnly: false,
-              filter: 'input, textarea, select, button, a, svg, .icon-btn, .comment-send-btn, .comments-section',
-              preventOnFilter: false,
-              onChoose: function (evt) {
-                evt.item.classList.add('pressing');
-              },
-              onUnchoose: function (evt) {
-                evt.item.classList.remove('pressing');
-              },
-              onEnd: function (evt) {
-                const itemEl = evt.item;
-                const postId = itemEl.getAttribute('data-post-id');
-                const newCol = evt.to.closest('.column');
-                const newTopic = newCol.getAttribute('data-topic');
-                const nextEl = itemEl.nextElementSibling;
-                let nextPostId = nextEl ? nextEl.getAttribute('data-post-id') : null;
-                
-                if (evt.from !== evt.to || evt.oldIndex !== evt.newIndex) {
-                  movePostToNewTopic(postId, newTopic, nextPostId);
-                }
-              }
-            });
-          }
-          
+          /* [v1.18.0] 끌기 도구는 그린 뒤 실제 화면의 목록에만 만든다(attachKanbanListSortables). */
+          listDiv.dataset.kanbanList = '1';
+
           if (canWrite) {
             const addBtn = document.createElement('button');
             addBtn.className = 'add-post-btn-col';
             addBtn.dataset.action = 'open-post-modal';
             addBtn.dataset.topicName = topic.Topic_Name;
-            addBtn.innerHTML = renderIcon('plus', { size: 18 }) + '<span>작품 추가하기</span>';
+            addBtn.innerHTML = renderIcon('plus', { size: 18 }) + '<span>작품 올리기</span>';
             colDiv.appendChild(addBtn);
             colDiv.classList.add('has-add-post-btn');
           }
@@ -9378,8 +9429,16 @@
       newBoard.appendChild(fragment);
 
       if (typeof morphdom !== 'undefined') {
+        assignBoardMorphKeys(newBoard);
         morphdom(board, newBoard, {
+          /* [v1.18.0] 카드마다 고정 이름표(글 ID)로 맞춘다. 새 글이 맨 위에 와도 다른 카드를 다시 만들지 않는다. */
+          getNodeKey: function (node) {
+            if (!node || node.nodeType !== 1) return null;
+            return node.getAttribute('data-morph-key') || node.id || null;
+          },
           onBeforeElUpdated: function (fromEl, toEl) {
+            /* [v1.18.0] 바뀐 것이 없는 부분은 안쪽까지 비교하지 않고 건너뛴다. */
+            if (fromEl.isEqualNode(toEl)) return false;
             if (fromEl.tagName === 'INPUT' || fromEl.tagName === 'TEXTAREA') {
               if (document.activeElement === fromEl) {
                 return false;
@@ -9396,6 +9455,7 @@
       }
 
       packWallMasonry();
+      attachKanbanListSortables(canWrite);
 
       if (currentView === 'kanban' && typeof Sortable !== 'undefined') {
         window.boardSortable = Sortable.create(board, {
@@ -9507,6 +9567,159 @@
         window.addEventListener('resize', scheduleKanbanJumpUpdate);
       }
       if (currentView === 'kanban') updateKanbanJumpChips();
+    }
+
+    /* [v1.18.0] 멈춘 느낌 줄이기에 필요한 것들을 앱 시작 때 한 번 건다. */
+    function initPerceivedPerformanceHooks() {
+      // 외부 도구(끌기·화면 맞추기)가 늦게 도착하면 보고 있던 보드를 한 번 다시 그려 끌기를 켠다.
+      window.moafolioLibLoaded = function () {
+        if (currentBoardId !== null && hasLoadedInitialData) renderBoard();
+      };
+      if (typeof Sortable !== 'undefined' || typeof morphdom !== 'undefined') window.moafolioLibLoaded();
+      // QR·직접 링크로 들어오면 첫 표시를 '프로젝트를 여는 중'으로
+      const bootText = document.getElementById('lobbyBootText');
+      if (bootText && initialRequestedBoardId) bootText.textContent = '프로젝트를 여는 중…';
+      // 카드 사진이 안 뜨면 다시 불러오기, 뜨면 '준비 중' 걷기
+      document.addEventListener('error', (event) => {
+        const target = event.target;
+        if (target && target.tagName === 'IMG' && target.classList.contains('card-media-img')) handleCardPhotoError(target);
+      }, true);
+      document.addEventListener('load', (event) => {
+        const target = event.target;
+        if (target && target.tagName === 'IMG' && target.classList.contains('card-media-img')) {
+          const media = target.closest('.card-media');
+          if (media) media.classList.remove('is-photo-retry');
+        }
+      }, true);
+      // 다시 그리지 않아도 '방금 / n분 전' 글자는 1분마다 고친다
+      setInterval(refreshCardTimeLabels, 60000);
+    }
+
+    /* [v1.18.0] 방금 올린 사진: Drive가 미리보기를 만들 때까지 내 기기 사진을 보여 준다.
+       Drive 그림을 뒤에서 미리 받아 보고, 뜨면 바꾼다. 안 뜨면 3초·6초·12초 뒤 다시 본다. */
+    const localPhotoByFileId = new Map();
+    const LOCAL_PHOTO_RETRY_MS = [3000, 6000, 12000];
+
+    function keepLocalPhotoUntilDriveReady(fileId, localDataUrl) {
+      const key = String(fileId);
+      localPhotoByFileId.set(key, localDataUrl);
+      let attempt = 0;
+      const tryDrive = () => {
+        const probe = new Image();
+        probe.onload = () => {
+          if (!localPhotoByFileId.has(key)) return;
+          localPhotoByFileId.delete(key);
+          document.querySelectorAll('#board .card-media-img').forEach(img => {
+            if (img.getAttribute('src') === localDataUrl) img.setAttribute('src', probe.src);
+          });
+        };
+        probe.onerror = () => {
+          if (attempt >= LOCAL_PHOTO_RETRY_MS.length) {
+            localPhotoByFileId.delete(key);
+            return;
+          }
+          setTimeout(tryDrive, LOCAL_PHOTO_RETRY_MS[attempt++]);
+        };
+        probe.src = "https:\/\/drive.google.com/thumbnail?id=" + encodeURIComponent(key) + "&sz=w640";
+      };
+      tryDrive();
+    }
+
+    /* [v1.18.0] 카드 사진이 안 뜨면(새 사진이라 Drive가 아직 준비 중이거나 잠깐 거절) '사진 준비 중'을 보여 주고
+       3초·6초·12초 뒤 다시 불러온다. 세 번 다 안 되면 그대로 둔다. */
+    function handleCardPhotoError(img) {
+      const tries = Number(img.dataset.photoRetry || 0);
+      const media = img.closest('.card-media');
+      if (tries >= LOCAL_PHOTO_RETRY_MS.length) {
+        if (media) media.classList.remove('is-photo-retry');
+        return;
+      }
+      if (media) media.classList.add('is-photo-retry');
+      img.dataset.photoRetry = String(tries + 1);
+      setTimeout(() => {
+        if (!document.contains(img)) return;
+        const base = String(img.getAttribute('src') || '').replace(/&r=\d+$/, '');
+        if (!/^https:\/\/drive\.google\.com\/thumbnail\?/.test(base)) return;
+        img.setAttribute('src', base + '&r=' + (tries + 1));
+      }, LOCAL_PHOTO_RETRY_MS[tries]);
+    }
+
+    /* [v1.18.0] 카드 고정 이름표: 한 화면에 한 번만 나오는 카드에만 단다(같은 글이 두 번 나오면 이름표 없이 예전처럼). */
+    function assignBoardMorphKeys(root) {
+      const cards = root.querySelectorAll('.post-card[data-post-id]');
+      const counts = new Map();
+      cards.forEach(card => {
+        const id = card.getAttribute('data-post-id');
+        counts.set(id, (counts.get(id) || 0) + 1);
+      });
+      cards.forEach(card => {
+        const id = card.getAttribute('data-post-id');
+        if (counts.get(id) === 1) card.setAttribute('data-morph-key', 'post:' + id);
+      });
+    }
+
+    /* [v1.18.0] 칸반 목록 끌기 도구: 화면에 붙은 목록마다 한 번만 만들고, 그 뒤로는 켜고 끄기만 한다.
+       화면에서 빠진 목록의 도구는 정리한다(라이브러리가 만든 것을 모아 두므로 쌓이지 않게). */
+    const kanbanListSortables = new Set();
+
+    function kanbanListSortableOptions(canWrite) {
+      return {
+        group: 'kanban-board',
+        animation: 200,
+        disabled: !canWrite || isBoardFilteringActive(),
+        draggable: '.draggable-card',
+        ghostClass: 'sortable-ghost',
+        delay: 150,
+        delayOnTouchOnly: false,
+        filter: 'input, textarea, select, button, a, svg, .icon-btn, .comment-send-btn, .comments-section',
+        preventOnFilter: false,
+        onChoose: function (evt) {
+          evt.item.classList.add('pressing');
+        },
+        onUnchoose: function (evt) {
+          evt.item.classList.remove('pressing');
+        },
+        onEnd: function (evt) {
+          const itemEl = evt.item;
+          const postId = itemEl.getAttribute('data-post-id');
+          const newCol = evt.to.closest('.column');
+          const newTopic = newCol.getAttribute('data-topic');
+          const nextEl = itemEl.nextElementSibling;
+          const nextPostId = nextEl ? nextEl.getAttribute('data-post-id') : null;
+          if (evt.from !== evt.to || evt.oldIndex !== evt.newIndex) {
+            movePostToNewTopic(postId, newTopic, nextPostId);
+          }
+        }
+      };
+    }
+
+    function attachKanbanListSortables(canWrite) {
+      kanbanListSortables.forEach(instance => {
+        if (!instance.el || !document.contains(instance.el)) {
+          try { instance.destroy(); } catch (e) {}
+          kanbanListSortables.delete(instance);
+        }
+      });
+      if (currentView !== 'kanban' || typeof Sortable === 'undefined') return;
+      const disabled = !canWrite || isBoardFilteringActive();
+      document.querySelectorAll('#board [data-kanban-list="1"]').forEach(listDiv => {
+        const existing = typeof Sortable.get === 'function' ? Sortable.get(listDiv) : null;
+        if (existing) {
+          existing.option('disabled', disabled);
+          return;
+        }
+        kanbanListSortables.add(Sortable.create(listDiv, kanbanListSortableOptions(canWrite)));
+      });
+    }
+
+    /* [v1.18.0] 다시 그리지 않아도 '방금 / n분 전' 글자는 1분마다 고친다. */
+    function refreshCardTimeLabels() {
+      document.querySelectorAll('#board time.card-meta[datetime]').forEach(el => {
+        const iso = el.getAttribute('datetime');
+        if (!iso) return;
+        const label = getPostCardTimeDisplay(iso).label;
+        if (el.textContent !== label) el.textContent = label;
+      });
     }
 
     /**
@@ -9769,6 +9982,10 @@
         card.classList.add('is-uploading');
         if (post.uploadState === 'failed') card.classList.add('is-upload-failed');
       }
+      if (savingPostIds.has(String(post.Post_ID))) {
+        card.classList.add('is-saving');
+        card.setAttribute('aria-busy', 'true');
+      }
       card.setAttribute('data-post-id', post.Post_ID);
       
       const isPostOwner = post.isMine === true;
@@ -9809,7 +10026,8 @@
           
           if (mime.startsWith('image/') || mime.startsWith('video/')) {
             /* [v1.12.0] 카드에는 작은 그림(w640, 카드 폭 320px의 2배). 큰 그림은 상세 창·발표에서. */
-            const imgUrl = "https:\/\/drive.google.com/thumbnail?id=" + safeFileId + "&sz=w640";
+            const localPhoto = localPhotoByFileId.get(String(fileId));
+            const imgUrl = localPhoto || ("https:\/\/drive.google.com/thumbnail?id=" + safeFileId + "&sz=w640");
             const playBadge = mime.startsWith('video/') ? '<div class="card-play-badge"><div class="card-play-icon">▶</div></div>' : '';
             // [성능] 화면에 보일 때만 받는다(학교 와이파이에서 첫 화면이 화면 밖 사진까지 기다리지 않게).
             mediaHtml = `<div class="card-media card-media--badge"><img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(String(post.Name || '게시글'))} 첨부 사진" loading="lazy" decoding="async" class="card-media-img">${playBadge}</div>`;
@@ -9979,6 +10197,8 @@
         }
       } else if (post.isOfflinePending) {
         badgeOffline = `<div class="offline-badge offline-badge--card">[업로드 대기중]</div>`;
+      } else if (savingPostIds.has(String(post.Post_ID))) {
+        badgeOffline = `<div class="offline-badge offline-badge--card upload-state-badge card-saving-badge" role="status"><span class="upload-spinner" aria-hidden="true"></span><span>${escapeHtml(savingPostIds.get(String(post.Post_ID)))}</span></div>`;
       }
       
       let html = `
@@ -11247,8 +11467,43 @@
         || Boolean(editFileRemoved);
     }
 
+    /* [v1.18.0] 멈춘 느낌 없애기: 서버를 기다리는 카드에는 '저장 중' 표시와 움직이는 띠를 붙인다. */
+    const savingPostIds = new Map();
+
+    function markPostSaving(postId, label) {
+      savingPostIds.set(String(postId), label || '저장 중');
+    }
+
+    function clearPostSaving(postId) {
+      savingPostIds.delete(String(postId));
+    }
+
+    /* [v1.18.0] 서버를 기다리는 단추: 누른 자리에서 도는 표시와 '…하는 중' 글자. 끝나면 원래대로. */
+    function setButtonBusy(button, busy, busyText) {
+      if (!button) return;
+      if (busy) {
+        if (button.dataset.busyOriginal === undefined) button.dataset.busyOriginal = button.innerHTML;
+        button.style.minWidth = button.offsetWidth ? button.offsetWidth + 'px' : '';
+        button.disabled = true;
+        button.classList.add('btn-busy');
+        button.setAttribute('aria-busy', 'true');
+        button.innerHTML = '<span class="upload-spinner" aria-hidden="true"></span><span>' + escapeHtml(busyText || '처리 중…') + '</span>';
+        return;
+      }
+      if (button.dataset.busyOriginal !== undefined) {
+        button.innerHTML = button.dataset.busyOriginal;
+        delete button.dataset.busyOriginal;
+      }
+      button.style.minWidth = '';
+      button.disabled = false;
+      button.classList.remove('btn-busy');
+      button.removeAttribute('aria-busy');
+    }
+
     /**
      * 수정한 작품 정보를 업로드하고 낙관적으로 UI를 업데이트합니다.
+     * [v1.18.0] 글자만 고치면 창을 바로 닫고 카드에 '저장 중'을 보여 준다. 실패하면 고친 내용 그대로 창을 다시 연다.
+     * 첨부를 바꾸면 창을 열어 둔 채 [저장] 단추에 '저장 중…'을 보여 준다(파일을 다시 고르지 않게).
      */
     async function submitEditPost() {
       if (!requireBoardWritePermission()) return;
@@ -11278,8 +11533,11 @@
       const localLinkData = makeLocalLinkData('edit', newLink);
       let filePayload = null;
       const submitButton = document.querySelector('#editModal [data-action="submit-edit-post"]');
+      const textOnly = !editSelectedFile && !(editFileRemoved && editOriginalHasFile);
       isSubmittingEditPost = true;
-      if (submitButton) submitButton.disabled = true;
+      setButtonBusy(submitButton, true, editSelectedFile ? '사진 올리는 중…' : '저장 중…');
+      markPostSaving(postId, '저장 중');
+      if (textOnly) closeModal('editModal');
 
       try {
         if (editSelectedFile) {
@@ -11340,8 +11598,15 @@
           post.Content = previous.content;
           if (previous.hadLink) post.link = previous.link;
           else delete post.link;
+          clearPostSaving(postId);
           renderBoard();
-          alert('수정 실패: ' + result.message);
+          if (textOnly) {
+            openEditModal(postId);
+            document.getElementById('editPostName').value = newName;
+            document.getElementById('editPostContent').value = newContent;
+            document.getElementById('editPostLink').value = newLink;
+          }
+          alert('수정 실패: ' + result.message + (textOnly ? '\n고친 내용은 창에 그대로 있어요. 다시 [저장]을 눌러 주세요.' : ''));
           return;
         }
 
@@ -11367,18 +11632,22 @@
         const fileInput = document.getElementById('editPostFile');
         if (fileInput) fileInput.value = '';
         resetLinkPreview('edit');
+        clearPostSaving(postId);
         renderBoard();
+        revealPostCard(postId, true);
         syncState();
       } catch (error) {
         post.Name = previous.name;
         post.Content = previous.content;
         if (previous.hadLink) post.link = previous.link;
         else delete post.link;
+        clearPostSaving(postId);
         renderBoard();
         showToastNotification('첨부 파일을 준비하지 못했습니다: ' + error.message, 'error');
       } finally {
         isSubmittingEditPost = false;
-        if (submitButton) submitButton.disabled = false;
+        clearPostSaving(postId);
+        setButtonBusy(submitButton, false);
       }
     }
 
@@ -11400,7 +11669,7 @@
           renderBoard();
         }
         
-        showLoading(true);
+        showLoading(true, '주제를 지우는 중…');
         const result = await sendGASRequest({
           action: 'deleteTopic',
           topicName: topicName,
@@ -11770,9 +12039,13 @@
       if (modalId === 'portfolioModal' && portfolioExportInProgress) cancelPortfolioExport();
     }
 
-    function showLoading(active) {
+    // [v1.18.0] message를 주면 지금 하는 일을 글자로 보여 준다(없으면 기본 문구).
+    const LOADING_DEFAULT_TEXT = '데이터를 동기화하는 중입니다...';
+    function showLoading(active, message) {
       const overlay = document.getElementById('loadingOverlay');
       if (!overlay) return;
+      const loadingText = overlay.querySelector('.loading-text');
+      if (loadingText) loadingText.textContent = (active && message) ? message : LOADING_DEFAULT_TEXT;
       if (active) {
         if (currentBoardId !== null && allPosts.length === 0) {
           renderSkeletonBoard();
@@ -12342,7 +12615,7 @@
       document.querySelectorAll('#boardPolicySection input[type="checkbox"]').forEach(input => {
         input.disabled = false;
       });
-      document.getElementById('boardPolicyStatus').textContent = '아래 [설정 저장]을 누르면 함께 저장됩니다.';
+      document.getElementById('boardPolicyStatus').textContent = '아래 [저장]을 누르면 함께 저장됩니다.';
       editPolicyBoardId = String(boardId);
     }
 
@@ -12828,8 +13101,8 @@
 
       const policyStatus = document.getElementById('boardPolicyStatus');
       const saveBtn = document.querySelector('[data-action="submit-edit-board"]');
-      if (saveBtn) saveBtn.disabled = true;
-      showLoading(true);
+      setButtonBusy(saveBtn, true, '저장 중…');
+      showLoading(true, '프로젝트 설정을 저장하는 중…');
 
       let settingsSaved = false;
       try {
@@ -12846,7 +13119,7 @@
           if (!editRes || !editRes.success) {
             restoreBoardCoverFields(board, oldCoverSnap);
             const msg = (policyChanged || viewDefaultsChanged)
-              ? '설정을 저장하지 못했어요. 운영 정책도 아직 저장하지 않았어요. 다시 [설정 저장]을 눌러 주세요.'
+              ? '설정을 저장하지 못했어요. 운영 정책도 아직 저장하지 않았어요. 다시 [저장]을 눌러 주세요.'
               : ('수정 실패: ' + ((editRes && editRes.message) || '오류가 발생했습니다.'));
             if (policyStatus) policyStatus.textContent = msg;
             alert(msg);
@@ -12886,8 +13159,8 @@
           if (!polRes || !polRes.success) {
             const msg = settingsSaved
               ? (policyChanged
-                ? '설정은 저장했지만 운영 정책은 저장하지 못했어요. 다시 [설정 저장]을 눌러 주세요.'
-                : '설정은 저장했지만 처음 보이는 방식은 저장하지 못했어요. 다시 [설정 저장]을 눌러 주세요.')
+                ? '설정은 저장했지만 운영 정책은 저장하지 못했어요. 다시 [저장]을 눌러 주세요.'
+                : '설정은 저장했지만 처음 보이는 방식은 저장하지 못했어요. 다시 [저장]을 눌러 주세요.')
               : ((polRes && polRes.message) || (policyChanged ? '운영 정책을 저장하지 못했어요.' : '처음 보이는 방식을 저장하지 못했어요.'));
             if (policyStatus) policyStatus.textContent = msg;
             alert(msg);
@@ -12915,10 +13188,11 @@
         renderLobby();
         if (currentBoardId === boardId) renderBoard();
         closeModal('editBoardModal');
+        showToastNotification('설정을 저장했어요.', 'success');
         syncState();
       } finally {
         showLoading(false);
-        if (saveBtn) saveBtn.disabled = false;
+        setButtonBusy(saveBtn, false);
       }
     }
 
@@ -15850,7 +16124,7 @@ var qrcode = function() {
         async () => {
           if (!isCurrentRotate()) return;
           const rotateBtn = document.getElementById('rotateJoinLinkBtn');
-          if (rotateBtn) rotateBtn.disabled = true;
+          setButtonBusy(rotateBtn, true, '만드는 중…');
           try {
             const res = await sendGASRequest({ action: 'rotateJoinKey', boardId: reqBoardId });
             if (!isCurrentRotate()) return;
@@ -15866,7 +16140,7 @@ var qrcode = function() {
             applyQrToImg(document.getElementById('joinQrCodeImage'), document.getElementById('joinQrLoading'), joinUrl, isCurrentRotate);
             showToastNotification('새 참여 링크를 만들었어요. 학생에게 다시 나눠 주세요.', 'success');
           } finally {
-            if (rotateBtn && isCurrentRotate()) rotateBtn.disabled = false;
+            if (rotateBtn && isCurrentRotate()) setButtonBusy(rotateBtn, false);
           }
         },
         null,
@@ -16229,7 +16503,7 @@ var qrcode = function() {
         return;
       }
 
-      submitButton.disabled = true;
+      setButtonBusy(submitButton, true, '등록하는 중…');
       setM6Status('bulkRegisterStatus', `${lines.length}명의 등록 결과를 확인하는 중입니다.`);
       try {
         const result = await sendGASRequest({ action: 'bulkRegisterStudents', lines });
@@ -16247,7 +16521,7 @@ var qrcode = function() {
         document.getElementById('bulkRegisterForm').hidden = true;
         document.getElementById('bulkResultsPrintRegion').hidden = false;
       } finally {
-        submitButton.disabled = false;
+        setButtonBusy(submitButton, false);
       }
     }
 
@@ -16378,7 +16652,7 @@ var qrcode = function() {
       const submitButton = document.querySelector('#cloneBoardModal [data-action="submit-clone-board"]');
       const closeButtons = document.querySelectorAll('#cloneBoardModal [data-action="close-modal"]');
       cloneRequestInProgress = true;
-      submitButton.disabled = true;
+      setButtonBusy(submitButton, true, '복제하는 중…');
       closeButtons.forEach(button => { button.disabled = true; });
       setM6Status('cloneBoardStatus', '프로젝트와 선택한 자료를 복제하고 있습니다.');
 
@@ -16410,6 +16684,7 @@ var qrcode = function() {
         summary.textContent = `주제 ${Number(copied.topics) || 0}개, 글 ${Number(copied.posts) || 0}개, 첨부 ${Number(copied.files) || 0}개, 권한 ${Number(copied.permissions) || 0}개를 복사했습니다.${refreshed ? '' : ' 로비 목록을 새로고침하지 못했지만, 복제는 완료되었습니다.'}`;
       } finally {
         cloneRequestInProgress = false;
+        setButtonBusy(submitButton, false);
         closeButtons.forEach(button => { button.disabled = false; });
         if (!document.getElementById('cloneBoardComplete').hidden) {
           submitButton.disabled = true;
@@ -16930,7 +17205,7 @@ var qrcode = function() {
       if (newAdminPassword) settings.Admin_Password = newAdminPassword;
       if (newViewPw) settings.View_Password = newViewPw;
 
-      showLoading(true);
+      showLoading(true, '설정을 저장하는 중…');
       const res = await sendGASRequest({
         action: 'updateSettings',
         settings: settings
@@ -16960,7 +17235,8 @@ var qrcode = function() {
           alert("관리자 암호가 변경되었습니다. 새 암호로 다시 로그인해 주세요.");
           return;
         }
-        alert("설정이 성공적으로 저장되었습니다.");
+        /* [v1.18.0] 프로젝트 설정과 같게: 창을 닫고 확인 창 대신 잠깐 뜨는 알림 */
+        showToastNotification('설정을 저장했어요.', 'success');
         syncState();
       } else {
         alert("설정 저장 실패: " + res.message);
@@ -17075,7 +17351,7 @@ var qrcode = function() {
       const pw = await askPasswordDialog({ title: '교사 로그인', message: '교사용 관리 암호를 입력하세요.', label: '관리 암호' });
       if (!pw) return;
       
-      showLoading(true);
+      showLoading(true, '교사 로그인 확인 중…');
       const res = await sendGASRequest({ action: 'verifyAdmin', password: pw, guestToken: guestToken });
       showLoading(false);
       
@@ -17195,7 +17471,7 @@ var qrcode = function() {
       
       if (!name || !pw) return alert("이름과 비밀번호를 모두 입력해 주세요.");
       
-      showLoading(true);
+      showLoading(true, '가입하는 중…');
       const res = await sendGASRequest({
         action: 'studentRegister',
         userName: name,
@@ -17223,7 +17499,7 @@ var qrcode = function() {
       
       if (!name || !pw) return alert("이름과 비밀번호를 입력해 주세요.");
       
-      showLoading(true);
+      showLoading(true, '로그인하는 중…');
       const res = await sendGASRequest({
         action: 'studentLogin',
         userName: name,
@@ -17362,7 +17638,7 @@ var qrcode = function() {
       }
       if (!currentBoardId) return;
       
-      showLoading(true);
+      showLoading(true, '권한을 저장하는 중…');
       const res = await sendGASRequest({
         action: 'updateBoardPermissions',
         boardId: currentBoardId,
@@ -17548,7 +17824,7 @@ var qrcode = function() {
       const password = pwInput.value.trim();
       if (!password) return alert("암호를 입력해 주세요.");
       
-      showLoading(true);
+      showLoading(true, '암호 확인 중…');
       const res = await sendGASRequest({
         action: 'verifyViewPassword',
         password: password
@@ -17575,7 +17851,7 @@ var qrcode = function() {
       const pw = await askPasswordDialog({ title: '교사 로그인', message: '교사용 관리 암호를 입력하세요.', label: '관리 암호' });
       if (!pw) return;
       
-      showLoading(true);
+      showLoading(true, '교사 로그인 확인 중…');
       const res = await sendGASRequest({ action: 'verifyAdmin', password: pw, guestToken: guestToken });
       showLoading(false);
       

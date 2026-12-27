@@ -9,9 +9,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- [성능] 기본 글꼴은 Noto Sans KR 가변 굵기 한 벌만(글꼴 정의 약 95KB, 예전 4종 13굵기 약 910KB).
        미드나이트(IBM Plex Sans KR)·팝(Gothic A1·Do Hyeon) 글꼴은 그 테마를 쓸 때만 moafolioLoadThemeFont가 받아 온다. -->
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400..900&display=swap" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.7/Sortable.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/morphdom@2.6.2/dist/morphdom-umd.min.js"></script>
+  <!-- [v1.18.0] 글꼴과 외부 도구가 화면 표시를 막지 않게: 글꼴은 미리 받아 두었다가 붙이고, 도구 둘은 async로 받아 도착하면 한 번 다시 그린다. -->
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400..900&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400..900&display=swap" rel="stylesheet"></noscript>
+  <script async src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.7/Sortable.min.js" onload="window.moafolioLibLoaded && window.moafolioLibLoaded()"></script>
+  <script async src="https://cdn.jsdelivr.net/npm/morphdom@2.6.2/dist/morphdom-umd.min.js" onload="window.moafolioLibLoaded && window.moafolioLibLoaded()"></script>
 
   <?!= include('Stylesheet'); ?>
   <script id="storage-guard">
@@ -335,7 +337,7 @@
     <section class="lobby-toolbar" aria-label="프로젝트 목록 도구">
       <div class="lobby-toolbar-heading">
         <h2 class="lobby-section-title">내 프로젝트</h2>
-        <span id="lobbyBoardCount" class="lobby-board-count" aria-live="polite">0</span>
+        <span id="lobbyBoardCount" class="lobby-board-count" aria-live="polite"></span>
       </div>
       <div class="lobby-toolbar-controls">
         <label class="lobby-search-field" for="lobbySearchInput">
@@ -354,12 +356,13 @@
       </div>
     </section>
 
-    <div id="boardGrid" class="board-grid lobby-layout-band"></div>
+    <!-- [v1.18.0] 처음 받는 동안 빈 로비 대신 뼈대 카드와 '불러오는 중'(QR로 오면 '프로젝트를 여는 중'). renderLobby가 지운다. -->
+    <div id="boardGrid" class="board-grid lobby-layout-band"><div class="lobby-boot-state" role="status"><span class="upload-spinner" aria-hidden="true"></span><span id="lobbyBootText">프로젝트를 불러오는 중…</span></div><div class="card-skeleton lobby-boot-skeleton" aria-hidden="true"><div class="skeleton-block skeleton-title"></div><div class="skeleton-block skeleton-text"></div><div class="skeleton-block skeleton-text-sub"></div></div><div class="card-skeleton lobby-boot-skeleton" aria-hidden="true"><div class="skeleton-block skeleton-title"></div><div class="skeleton-block skeleton-text"></div><div class="skeleton-block skeleton-text-sub"></div></div><div class="card-skeleton lobby-boot-skeleton" aria-hidden="true"><div class="skeleton-block skeleton-title"></div><div class="skeleton-block skeleton-text"></div><div class="skeleton-block skeleton-text-sub"></div></div></div>
 
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.17.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.18.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -463,7 +466,7 @@
 
         <div class="modal-actions">
           <button class="cancel-btn" data-action="close-modal" data-modal="boardModal">취소</button>
-          <button class="btn btn--primary" data-action="submit-board">프로젝트 생성</button>
+          <button class="btn btn--primary" data-action="submit-board">만들기</button>
         </div>
       </div>
       <div id="boardCreateClonePane" hidden>
@@ -480,8 +483,8 @@
     <div class="modal-content dialog modal-form-post modal-form-wide" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="postModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="postModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 id="postModalTitle" class="display-font">새 작품 전시하기</h2>
-        <p>당신의 창의적인 여정과 결과물을 아카이브 하세요.</p>
+        <h2 id="postModalTitle" class="display-font">작품 올리기</h2>
+        <p>고른 주제에 글·사진·파일을 올립니다.</p>
       </div>
       <div class="dialog__body">
       <input type="hidden" id="postTopic">
@@ -535,7 +538,7 @@
       </div>
       <div class="modal-actions">
         <button class="cancel-btn" data-action="close-modal" data-modal="postModal">취소</button>
-        <button class="btn btn--primary" data-action="submit-post">게시하기</button>
+        <button class="btn btn--primary" data-action="submit-post">올리기</button>
       </div>
     </div>
   </div>
@@ -560,7 +563,7 @@
     <div class="modal-content dialog modal-form-post modal-form-wide" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="editModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 id="editModalTitle" class="display-font">작품 정보 수정</h2>
+        <h2 id="editModalTitle" class="display-font">작품 고치기</h2>
         <p>등록된 작품의 제목과 설명을 수정할 수 있습니다.</p>
       </div>
       <div class="dialog__body">
@@ -600,7 +603,7 @@
       </div>
       </div>
       <div class="modal-actions"><button class="cancel-btn" data-action="close-modal" data-modal="editModal">취소</button><button
-          class="btn btn--primary" data-action="submit-edit-post">수정 내역 저장</button></div>
+          class="btn btn--primary" data-action="submit-edit-post">저장</button></div>
     </div>
   </div>
 
@@ -692,7 +695,7 @@
           <span>시트 메뉴 [MoaFolio] &gt; 1단계: 관리자 비밀번호 정하기에서 바꿔 주세요.</span>
         </div>
       </div>
-      <div class="modal-form-grid">
+      <div class="modal-form-grid modal-form-grid--three">
       <div class="modal-form-col">
       <section class="settings-group" aria-labelledby="settingsLobbyHeaderTitle">
         <h3 id="settingsLobbyHeaderTitle" class="settings-group-title">로비 머리글</h3>
@@ -702,6 +705,8 @@
         <label class="input-label" for="settingAppSubtitle">부제목 (선택)</label>
         <input type="text" id="settingAppSubtitle" maxlength="60" autocomplete="off" placeholder="예) 5학년 2반 작품 모음">
       </section>
+      </div>
+      <div class="modal-form-col">
       <!-- [v1.16.1] 암호도 묶음 상자로. 프로젝트 설정 창과 같은 모양(제목·설명·단추)으로 맞춘다. -->
       <section class="settings-group" aria-labelledby="settingsPasswordTitle">
         <h3 id="settingsPasswordTitle" class="settings-group-title">암호</h3>
@@ -712,6 +717,17 @@
         <label class="input-label" for="settingViewPw">전체 보기 암호 (선택)</label>
         <div class="password-setting-status" id="viewPasswordStatus">현재 설정 여부 확인 중</div>
         <input type="password" id="settingViewPw" autocomplete="new-password" placeholder="새 암호 (비워 두면 유지)">
+      </section>
+      <section class="settings-group" aria-labelledby="settingsFreezeTitle">
+        <h3 id="settingsFreezeTitle" class="settings-group-title">전체 마감</h3>
+        <p class="settings-group-desc">마감하면 모든 프로젝트에서 학생의 쓰기·수정·삭제가 막힙니다. 전시할 때 씁니다.</p>
+        <div class="settings-choice">
+          <div class="board-default-options" role="radiogroup" aria-labelledby="settingsFreezeTitle">
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingGlobalFreeze" data-value="FALSE" aria-checked="false">쓰기 가능</button>
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingGlobalFreeze" data-value="TRUE" aria-checked="false">모든 프로젝트 마감</button>
+          </div>
+          <select id="settingGlobalFreeze" hidden aria-hidden="true" tabindex="-1"><option value="FALSE">쓰기 가능</option><option value="TRUE">모든 프로젝트 마감</option></select>
+        </div>
       </section>
       </div>
       <div class="modal-form-col">
@@ -762,22 +778,11 @@
           </div>
         </div>
       </section>
-      <section class="settings-group" aria-labelledby="settingsFreezeTitle">
-        <h3 id="settingsFreezeTitle" class="settings-group-title">전체 마감</h3>
-        <p class="settings-group-desc">마감하면 모든 프로젝트에서 학생의 쓰기·수정·삭제가 막힙니다. 전시할 때 씁니다.</p>
-        <div class="settings-choice">
-          <div class="board-default-options" role="radiogroup" aria-labelledby="settingsFreezeTitle">
-              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingGlobalFreeze" data-value="FALSE" aria-checked="false">쓰기 가능</button>
-              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingGlobalFreeze" data-value="TRUE" aria-checked="false">모든 프로젝트 마감</button>
-          </div>
-          <select id="settingGlobalFreeze" hidden aria-hidden="true" tabindex="-1"><option value="FALSE">쓰기 가능</option><option value="TRUE">모든 프로젝트 마감</option></select>
-        </div>
-      </section>
       </div>
       </div>
       <div class="modal-actions">
-        <button class="cancel-btn" data-action="close-modal" data-modal="settingsModal">닫기</button>
-        <button class="btn btn--primary" data-action="save-settings">설정 저장</button>
+        <button class="cancel-btn" data-action="close-modal" data-modal="settingsModal">취소</button>
+        <button class="btn btn--primary" data-action="save-settings">저장</button>
       </div>
     </div>
   </div>
@@ -840,7 +845,7 @@
 
       <div class="modal-actions">
         <button class="btn btn--secondary" data-action="close-modal" data-modal="permissionModal">취소</button>
-        <button class="btn btn--primary" data-action="save-board-permissions">권한 설정 저장</button>
+        <button class="btn btn--primary" data-action="save-board-permissions">저장</button>
       </div>
     </div>
   </div>
@@ -877,7 +882,7 @@
       </div>
       <input type="hidden" id="editBoardId">
       
-      <div class="modal-form-grid">
+      <div class="modal-form-grid modal-form-grid--three">
       <div class="modal-form-col">
       <label class="input-label input-label--first">프로젝트 이름</label>
       <input type="text" id="editBoardNameInput" placeholder="예) 6학년 2반 디자인 전시회" required>
@@ -890,6 +895,41 @@
         입장 암호 해제 (누구나 들어올 수 있게)
       </label>
 
+      <section id="boardCoverSection" class="board-cover-section" aria-labelledby="boardCoverHeading">
+        <h3 id="boardCoverHeading">대표 이미지</h3>
+        <p class="board-cover-hint">로비 프로젝트 카드 위 띠에 보여 줄 이미지를 고릅니다. 사진이 없으면 테마 색 띠가 보입니다.</p>
+        <div id="boardCoverPreview" class="board-cover-preview" data-board-theme="clean" aria-hidden="true">
+          <div class="lobby-band-cols">
+            <span class="lobby-band-col is-col-1"></span>
+            <span class="lobby-band-col is-col-2"></span>
+            <span class="lobby-band-col is-col-3"></span>
+          </div>
+          <img id="boardCoverPreviewImg" class="board-cover-preview-img" alt="" hidden>
+          <span class="lobby-band-theme-rail"></span>
+        </div>
+        <p id="boardCoverStatus" class="board-cover-status" role="status" aria-live="polite"></p>
+        <div class="board-cover-options" role="radiogroup" aria-labelledby="boardCoverHeading">
+          <button type="button" role="radio" class="board-cover-option" id="btnCoverModeAuto"
+            data-action="select-board-cover-mode" data-cover-mode="auto" aria-checked="true">자동 (최근 사진)</button>
+          <button type="button" role="radio" class="board-cover-option" id="btnCoverModeUpload"
+            data-action="select-board-cover-mode" data-cover-mode="upload" aria-checked="false">이미지 올리기</button>
+          <button type="button" role="radio" class="board-cover-option" id="btnCoverModePost"
+            data-action="select-board-cover-mode" data-cover-mode="post" aria-checked="false">이 프로젝트 사진에서 고르기</button>
+          <button type="button" role="radio" class="board-cover-option" id="btnCoverModeNone"
+            data-action="select-board-cover-mode" data-cover-mode="none" aria-checked="false">사용 안 함</button>
+        </div>
+        <input type="file" id="boardCoverFileInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+        <div id="boardCoverUploadRow" class="board-cover-upload-row" hidden>
+          <button type="button" class="cancel-btn board-cover-upload-btn" id="btnTriggerBoardCoverUpload"
+            data-action="trigger-board-cover-upload">이미지 파일 선택 (JPG·PNG·WebP·GIF)</button>
+        </div>
+        <div id="boardCoverPhotoPicker" class="board-cover-photo-picker" hidden>
+          <p id="boardCoverPhotoPickerStatus" class="board-cover-picker-status" role="status" aria-live="polite"></p>
+          <div id="boardCoverPhotoGrid" class="board-cover-photo-grid" role="listbox" aria-label="프로젝트 사진 목록"></div>
+        </div>
+      </section>
+      </div>
+      <div class="modal-form-col">
       <section id="boardThemeSection" class="board-theme-section" aria-labelledby="boardThemeHeading">
         <h3 id="boardThemeHeading">보드 테마</h3>
         <p class="board-theme-hint">학생과 손님도 이 보드에서 같은 테마를 봅니다. 고르면 바로 미리 적용됩니다.</p>
@@ -953,40 +993,6 @@
 
       </div>
       <div class="modal-form-col">
-      <section id="boardCoverSection" class="board-cover-section" aria-labelledby="boardCoverHeading">
-        <h3 id="boardCoverHeading">대표 이미지</h3>
-        <p class="board-cover-hint">로비 프로젝트 카드 위 띠에 보여 줄 이미지를 고릅니다. 사진이 없으면 테마 색 띠가 보입니다.</p>
-        <div id="boardCoverPreview" class="board-cover-preview" data-board-theme="clean" aria-hidden="true">
-          <div class="lobby-band-cols">
-            <span class="lobby-band-col is-col-1"></span>
-            <span class="lobby-band-col is-col-2"></span>
-            <span class="lobby-band-col is-col-3"></span>
-          </div>
-          <img id="boardCoverPreviewImg" class="board-cover-preview-img" alt="" hidden>
-          <span class="lobby-band-theme-rail"></span>
-        </div>
-        <p id="boardCoverStatus" class="board-cover-status" role="status" aria-live="polite"></p>
-        <div class="board-cover-options" role="radiogroup" aria-labelledby="boardCoverHeading">
-          <button type="button" role="radio" class="board-cover-option" id="btnCoverModeAuto"
-            data-action="select-board-cover-mode" data-cover-mode="auto" aria-checked="true">자동 (최근 사진)</button>
-          <button type="button" role="radio" class="board-cover-option" id="btnCoverModeUpload"
-            data-action="select-board-cover-mode" data-cover-mode="upload" aria-checked="false">이미지 올리기</button>
-          <button type="button" role="radio" class="board-cover-option" id="btnCoverModePost"
-            data-action="select-board-cover-mode" data-cover-mode="post" aria-checked="false">이 프로젝트 사진에서 고르기</button>
-          <button type="button" role="radio" class="board-cover-option" id="btnCoverModeNone"
-            data-action="select-board-cover-mode" data-cover-mode="none" aria-checked="false">사용 안 함</button>
-        </div>
-        <input type="file" id="boardCoverFileInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
-        <div id="boardCoverUploadRow" class="board-cover-upload-row" hidden>
-          <button type="button" class="cancel-btn board-cover-upload-btn" id="btnTriggerBoardCoverUpload"
-            data-action="trigger-board-cover-upload">이미지 파일 선택 (JPG·PNG·WebP·GIF)</button>
-        </div>
-        <div id="boardCoverPhotoPicker" class="board-cover-photo-picker" hidden>
-          <p id="boardCoverPhotoPickerStatus" class="board-cover-picker-status" role="status" aria-live="polite"></p>
-          <div id="boardCoverPhotoGrid" class="board-cover-photo-grid" role="listbox" aria-label="프로젝트 사진 목록"></div>
-        </div>
-      </section>
-
       <section id="boardPolicySection" class="board-policy-section" aria-labelledby="boardPolicyHeading">
         <h3 id="boardPolicyHeading">프로젝트 운영 정책</h3>
         <p id="boardPolicyStatus" class="board-policy-status" role="status" aria-live="polite"></p>
@@ -1020,7 +1026,7 @@
       </div>
       <div class="modal-actions">
         <button class="btn btn--secondary" data-action="close-modal" data-modal="editBoardModal">취소</button>
-        <button class="btn btn--primary" data-action="submit-edit-board">설정 저장</button>
+        <button class="btn btn--primary" data-action="submit-edit-board">저장</button>
       </div>
     </div>
   </div>

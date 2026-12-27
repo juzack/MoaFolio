@@ -8,7 +8,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.17.0";
+const APP_VERSION = "1.18.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -36,6 +36,8 @@ const WRITE_LOCK_WAIT_MS = 40000;
 // 스크립트 잠금과는 서로 막지 않는다. 문서 잠금은 로그인한 사람과 상관없이 시트 하나에 한 줄이다.
 // false로 바꾸면 댓글도 예전처럼 스크립트 잠금 하나로 줄 선다(되돌리기 스위치).
 const USE_SEPARATE_COMMENT_LOCK = true;
+// [v1.18.0] 접속 기록(Last_Accessed)은 프로젝트마다 이 시간(초)에 한 번만 시트에 쓴다.
+const TOUCH_BOARD_THROTTLE_SEC = 300;
 const SETTINGS_CACHE_KEY = "AUTH_SETTINGS_CACHE";
 const SETTINGS_CACHE_TTL_SEC = 60;
 const USERS_CACHE_KEY = "AUTH_USERS_CACHE";
@@ -7165,6 +7167,13 @@ function handleTouchBoard_(data) {
             return JSONResponse_({ success: false, code: "LOCKED", message: "암호가 필요한 프로젝트입니다." });
         }
     }
+    // [v1.18.0] 30명이 한꺼번에 들어오면 같은 칸에 30번 쓰던 것을, 프로젝트마다 5분에 한 번만 쓴다(로비 '최근' 정렬에는 충분).
+    const touchKey = "TOUCH_BOARD_" + boardIdText;
+    const touchCache = CacheService.getScriptCache();
+    try {
+        if (touchCache.get(touchKey)) return JSONResponse_({ success: true, throttled: true });
+    } catch (e) {}
+    try { touchCache.put(touchKey, "1", TOUCH_BOARD_THROTTLE_SEC); } catch (e) {}
     const sheet = getSheet_("Boards");
     const rowIndex = findActiveRowIndex_(sheet, "Board_ID", data.boardId);
     if (rowIndex !== -1) {
@@ -10412,8 +10421,7 @@ function appendReactionAndCount_(boardId, targetId, actorId, likedInput) {
         "Created_At": new Date().toISOString()
     };
     const rowValues = rHeaders.map(function (h) { return rowDataObj[h] !== undefined ? rowDataObj[h] : ""; });
-    rSheet.appendRow(rowValues);
-    SpreadsheetApp.flush();
+    appendReactionRow_(rSheet, rowValues);
 
     // 덧붙인 뒤에 다시 읽어 개수를 센다(그 사이 다른 학생의 기록도 반영). 캐시 세대는 덧붙인 뒤에 바꾸므로
     // 그 전에 시트를 읽던 getBoardData는 세대가 달라져 옛 내용을 캐시에 넣지 않는다.
@@ -10424,8 +10432,7 @@ function appendReactionAndCount_(boardId, targetId, actorId, likedInput) {
         Utilities.sleep(150 + Math.floor(Math.random() * 350));
         rowDataObj["Reaction_ID"] = "react_" + Utilities.getUuid();
         rowDataObj["Created_At"] = new Date().toISOString();
-        rSheet.appendRow(rHeaders.map(function (h) { return rowDataObj[h] !== undefined ? rowDataObj[h] : ""; }));
-        SpreadsheetApp.flush();
+        appendReactionRow_(rSheet, rHeaders.map(function (h) { return rowDataObj[h] !== undefined ? rowDataObj[h] : ""; }));
         after = readReactionStateForPost_(rSheet, targetId, actorId);
         perfLap_("reactionRetry");
     }
@@ -10434,8 +10441,12 @@ function appendReactionAndCount_(boardId, targetId, actorId, likedInput) {
     } catch (err) {
         console.error("좋아요 캐시 무효화 실패 (응답 성공 유지): ", err);
     }
+    perfNote_("reactionStale", after.staleRows);
     if (after.staleRows >= REACTION_COMPACT_THRESHOLD) {
-        try { compactReactionsIfIdle_(); } catch (err) { console.error("좋아요 기록 정리 실패: ", err); }
+        try {
+            const compacted = compactReactionsIfIdle_();
+            if (compacted && !compacted.skipped) perfNote_("reactionCompacted", compacted.deleted);
+        } catch (err) { console.error("좋아요 기록 정리 실패: ", err); }
     }
     return after;
 }
@@ -10490,6 +10501,27 @@ const REACTION_ON_TYPE = "heart";
 const REACTION_OFF_TYPE = "heart_off";
 const REACTION_COMPACT_THRESHOLD = 300;
 const REACTION_APPEND_VERIFY_RETRIES = 2;
+
+/**
+ * [v1.18.0] 하트 기록 한 줄 붙이기. 잠금 없이 여럿이 동시에 붙이므로 시트의 appendRow 대신 Sheets API의 '줄 끼워 넣기'(INSERT_ROWS)를 쓴다.
+ * appendRow는 '마지막 줄 다음'을 각자 정해 쓰다 보니, 같은 순간 둘이 같은 줄에 써서 하나가 덮이는 일이 있었다
+ * (30명 시험 하트 90개 중 1개, 다시 확인을 통과한 뒤에 덮이면 알아챌 수 없음). 끼워 넣기는 요청마다 새 줄을 만들어 덮이지 않는다.
+ * API를 못 쓰는 사본이거나 실패하면 원래 방식으로 쓴다(하트는 같은 기록이 두 번 붙어도 결과가 같다).
+ */
+function appendReactionRow_(rSheet, rowValues) {
+    if (sheetsApiAvailable_()) {
+        try {
+            if (sheetsApiAppendRow_(getSpreadsheet_().getId(), rSheet.getName(), rowValues, rSheet.getLastRow())) {
+                perfNote_("reactionApi", 1);
+                return;
+            }
+        } catch (err) {
+            console.error("하트 기록 API 붙이기 실패(원래 방식으로): ", err);
+        }
+    }
+    rSheet.appendRow(rowValues);
+    SpreadsheetApp.flush();
+}
 
 function readReactionHeaders_(rSheet) {
     const lastCol = rSheet.getLastColumn();
