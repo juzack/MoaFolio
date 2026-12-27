@@ -3692,6 +3692,7 @@
         return;
       }
 
+      placePendingApprovalBadge();
       badge.hidden = false;
       badgeText.textContent = `승인 대기 ${pendingCount}`;
       const badgeCount = document.getElementById('pendingApprovalBadgeCount');
@@ -8054,17 +8055,45 @@
       return resolvePostFabTopic(currentTopicFilter, topicNames);
     }
 
+    /* [v1.20.7] 휴대폰(680px 이하) 칸반에서는 떠 있는 [올리기]를 숨긴다: 주제 칸마다 넓은 [+ 작품 올리기]가 있고,
+       두 단추가 겹쳐 보였다. 담벼락·타임라인·표·넓은 화면은 그대로. 화면 폭이 바뀌면 다시 맞춘다. */
+    var PHONE_LAYOUT_MQ = (typeof window !== 'undefined' && window.matchMedia) ? window.matchMedia('(max-width: 680px)') : null;
+    function isPhoneLayout() {
+      return Boolean(PHONE_LAYOUT_MQ && PHONE_LAYOUT_MQ.matches);
+    }
+
     function syncPostFab() {
       const fab = document.getElementById('postFab');
       if (!fab) return;
       const hasTopics = allTopics.some(t => t.Board_ID === currentBoardId);
-      const show = currentBoardId !== null && hasTopics && canWriteCurrentBoard();
+      const show = currentBoardId !== null && hasTopics && canWriteCurrentBoard()
+        && !(currentView === 'kanban' && isPhoneLayout());
       fab.hidden = !show;
       document.body.classList.toggle('has-post-fab', show);
     }
 
     function openPostModalFromFab() {
       openPostModal(getPostFabTopic());
+    }
+
+    /* [v1.20.7] 휴대폰에서는 '승인 대기' 표시를 도구 줄이 아닌 제목 줄 오른쪽에 둔다(도구 줄이 넘쳐 교사 메뉴가 잘렸다).
+       넓은 화면에서는 원래 자리(도구 줄 맨 앞). 같은 단추를 옮기기만 하므로 누르는 동작·읽어 주는 말은 그대로다. */
+    function placePendingApprovalBadge() {
+      const badge = document.getElementById('pendingApprovalBadge');
+      if (!badge) return;
+      const target = isPhoneLayout()
+        ? document.querySelector('.top-header .board-header-left')
+        : document.querySelector('.top-header .header-controls');
+      if (!target || badge.parentElement === target) return;
+      if (isPhoneLayout()) target.appendChild(badge);
+      else target.insertBefore(badge, target.firstChild);
+      if (typeof syncBoardHeaderHeight === 'function') syncBoardHeaderHeight();
+    }
+
+    if (PHONE_LAYOUT_MQ) {
+      const onPhoneLayoutChange = () => { placePendingApprovalBadge(); syncPostFab(); };
+      if (typeof PHONE_LAYOUT_MQ.addEventListener === 'function') PHONE_LAYOUT_MQ.addEventListener('change', onPhoneLayoutChange);
+      else if (typeof PHONE_LAYOUT_MQ.addListener === 'function') PHONE_LAYOUT_MQ.addListener(onPhoneLayoutChange);
     }
 
     function normalizeSearchText(value) {

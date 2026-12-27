@@ -13047,6 +13047,38 @@
       #boardContainer.has-kanban-jump .board.kanban {
         height: calc(100vh - var(--board-header-h, 108px) - 56px);
         height: calc(100dvh - var(--board-header-h, 108px) - 56px);
+        /* [v1.20.7] 칸 아래 빈 띠 20px → 12px(주제 칩 줄과 칸 사이 간격과 같게). 휴대폰 .board의 padding: 20px !important를 덮는다. */
+        padding-bottom: 12px !important;
+      }
+
+      /* [v1.20.7] 제목 줄 오른쪽의 '대기 3' 표시(도구 줄에서 옮겨 옴). 프로젝트 이름이 길면 이름이 먼저 줄어든다. */
+      .board-header-left > .pending-approval-badge {
+        flex: 0 0 auto;
+        margin-left: auto;
+        min-height: 28px;
+        height: 28px;
+        padding: 0 10px;
+        gap: 5px;
+        border-radius: 999px;
+        font-size: 0.76rem;
+      }
+
+      .board-header-left > .pending-approval-badge #pendingApprovalBadgeText {
+        display: none;
+      }
+
+      .board-header-left > .pending-approval-badge .pending-badge-count {
+        display: inline;
+        font-weight: 800;
+      }
+
+      .board-header-left > .pending-approval-badge .pending-badge-count::before {
+        content: "대기 ";
+        font-weight: 700;
+      }
+
+      .board-header-left .header-project-wrapper {
+        min-width: 0;
       }
 
       .header-controls .board-present-btn {
