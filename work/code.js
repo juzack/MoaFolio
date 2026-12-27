@@ -2,13 +2,14 @@
 const CACHE_GEN_KEY = "DASHBOARD_DATA_GEN";
 const BOARD_DATA_GEN_PREFIX = "BOARD_DATA_GEN_";
 const BOARD_CACHE_CHUNK_CHARS = 28000;
-const BOARD_CACHE_MAX_CHUNKS = 8;
+// [v1.19.3] 8 → 48조각(약 134만 자). 한 학기 쌓인 큰 프로젝트도 기억본을 쓴다. 한 조각 28000자 ≤ 약 84KB(한글 3바이트)로 캐시 한 칸(100KB) 안.
+const BOARD_CACHE_MAX_CHUNKS = 48;
 const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // [2026-11-28] 스키마 정리를 요청마다 돌리지 않기 위한 버전 표식.
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.19.1";
+const APP_VERSION = "1.19.3";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
