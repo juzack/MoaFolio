@@ -3037,7 +3037,11 @@
       
       const iconElement = document.createElement('span');
       iconElement.className = 'toast-icon';
-      if (icon === 'info') {
+      if (toastOptions.busy) {
+        /* [v1.20.6] 뒤에서 저장하는 동안: 도는 표시 + 글자, 끝날 때까지(다음 알림이 대신할 때까지) 남겨 둔다. */
+        toastEl.setAttribute('aria-busy', 'true');
+        iconElement.innerHTML = '<span class="upload-spinner" aria-hidden="true"></span>';
+      } else if (icon === 'info') {
         setCustomAlertIcon(iconElement, icon, 18);
       } else if (icon === '✓') {
         iconElement.innerHTML = renderIcon('check', { size: 18, strokeWidth: 2.2 });
@@ -3073,7 +3077,7 @@
       toastEl.style.opacity = "1";
       toastEl.style.transform = "translateX(-50%) translateY(0)";
       
-      setTimeout(hideToast, hasAction ? 6000 : 3000);
+      if (!toastOptions.busy) setTimeout(hideToast, hasAction ? 6000 : 3000);
     }
 
     /**
@@ -5080,7 +5084,7 @@
       'updateBoardPermissions', 'updateSettings', 'resetStudentPassword',
       'touchBoard', 'restoreTrash', 'restoreTrashBatch', 'purgeTrash', 'emptyTrash',
       'toggleReaction', 'toggleCommentReaction', 'pinPost', 'setPostColor', 'approvePost', 'bulkPostAction',
-      'setTopicHidden', 'updateBoardPolicy',
+      'setTopicHidden', 'updateBoardPolicy', 'saveBoardSettings',
       'bulkRegisterStudents', 'cloneBoard', 'exportStudentPortfolio'
     ]);
 
@@ -13197,6 +13201,10 @@
       }
       const board = allBoards.find(b => b.Board_ID === boardId);
       if (!board || board.isPending) return;
+      if (board.settingsSaving) {
+        showToastNotification('프로젝트 설정을 저장하는 중이에요. 끝나면 다시 열어 주세요.', 'info');
+        return;
+      }
       
       document.getElementById('editBoardId').value = board.Board_ID;
       document.getElementById('editBoardNameInput').value = String(board.Board_Name || "").replace(/^'/, "");
@@ -13344,101 +13352,142 @@
         if (!confirmed) return;
       }
 
-      const policyStatus = document.getElementById('boardPolicyStatus');
-      const saveBtn = document.querySelector('[data-action="submit-edit-board"]');
-      setButtonBusy(saveBtn, true, '저장 중…');
-      showLoading(true, '프로젝트 설정을 저장하는 중…');
-
-      let settingsSaved = false;
-      try {
-        if (settingsChanged || (!policyChanged && !viewDefaultsChanged)) {
-          const editRes = await sendGASRequest({
-            action: 'editBoard',
-            boardId: boardId,
-            newBoardName: newName,
-            password: clearPassword ? '' : newPassword,
-            clearPassword: clearPassword,
-            theme: selectedTheme,
-            cover: selectedCover
-          });
-          if (!editRes || !editRes.success) {
-            restoreBoardCoverFields(board, oldCoverSnap);
-            const msg = (policyChanged || viewDefaultsChanged)
-              ? '설정을 저장하지 못했어요. 운영 정책도 아직 저장하지 않았어요. 다시 [저장]을 눌러 주세요.'
-              : ('수정 실패: ' + ((editRes && editRes.message) || '오류가 발생했습니다.'));
-            if (policyStatus) policyStatus.textContent = msg;
-            alert(msg);
-            return;
-          }
-          settingsSaved = true;
-          board.Board_Name = newName;
-          board.hasPassword = clearPassword ? false : (newPassword ? true : oldHasPassword);
-          board.theme = selectedTheme;
-          if (typeof applyBoardCoverResponseToBoard === 'function') {
-            applyBoardCoverResponseToBoard(board, editRes);
-          }
-          if (currentBoardId === boardId) {
-            const headerTitleEl = document.getElementById('headerProjectTitle');
-            if (headerTitleEl) headerTitleEl.innerText = newName;
+      /* [v1.20.6] 저장은 요청 한 번(saveBoardSettings). 창은 바로 닫고 화면에 먼저 반영한 뒤 뒤에서 저장한다.
+         저장하는 동안에는 아래 알림에 도는 표시와 글자가 남아 있고, 실패하면 저장되지 않은 부분을 원래 값으로 되돌리고 알린다. */
+      const sendEdit = settingsChanged || (!policyChanged && !viewDefaultsChanged);
+      const sendPolicy = policyChanged || viewDefaultsChanged;
+      const editPart = sendEdit ? {
+        newBoardName: newName,
+        password: clearPassword ? '' : newPassword,
+        clearPassword: clearPassword,
+        theme: selectedTheme,
+        cover: selectedCover
+      } : null;
+      let policyPart = null;
+      if (sendPolicy) {
+        policyPart = {};
+        if (policyChanged) {
+          policyPart.isFrozen = nextPolicy.isFrozen;
+          policyPart.allowComments = nextPolicy.allowComments;
+          policyPart.allowReactions = nextPolicy.allowReactions;
+          policyPart.requireApproval = nextPolicy.requireApproval;
+          policyPart.theme = selectedTheme;
+          // 참여 링크 스위치는 실제로 바꾼 경우에만 보낸다(옛 화면 값으로 켜진 보호를 끄지 않게).
+          if (nextPolicy.requireJoinKey !== previousPolicy.requireJoinKey) {
+            policyPart.requireJoinKey = nextPolicy.requireJoinKey;
           }
         }
+        if (defaultViewChanged) policyPart.defaultView = nextDefaultView;
+        if (defaultSortChanged) policyPart.defaultSort = nextDefaultSort;
+        if (cardCommentsChanged) policyPart.cardComments = nextCardComments;
+        if (masonryLayoutChanged) policyPart.masonryLayout = nextMasonryLayout || 'default';
+      }
 
-        if (policyChanged || viewDefaultsChanged) {
-          const policyPayload = { action: 'updateBoardPolicy', boardId: boardId };
-          if (policyChanged) {
-            policyPayload.isFrozen = nextPolicy.isFrozen;
-            policyPayload.allowComments = nextPolicy.allowComments;
-            policyPayload.allowReactions = nextPolicy.allowReactions;
-            policyPayload.requireApproval = nextPolicy.requireApproval;
-            policyPayload.theme = selectedTheme;
-            // 참여 링크 스위치는 실제로 바꾼 경우에만 보낸다(옛 화면 값으로 켜진 보호를 끄지 않게).
-            if (nextPolicy.requireJoinKey !== previousPolicy.requireJoinKey) {
-              policyPayload.requireJoinKey = nextPolicy.requireJoinKey;
-            }
-          }
-          if (defaultViewChanged) policyPayload.defaultView = nextDefaultView;
-          if (defaultSortChanged) policyPayload.defaultSort = nextDefaultSort;
-          if (cardCommentsChanged) policyPayload.cardComments = nextCardComments;
-          if (masonryLayoutChanged) policyPayload.masonryLayout = nextMasonryLayout || 'default';
-          const polRes = await sendGASRequest(policyPayload);
-          if (!polRes || !polRes.success) {
-            const msg = settingsSaved
-              ? (policyChanged
-                ? '설정은 저장했지만 운영 정책은 저장하지 못했어요. 다시 [저장]을 눌러 주세요.'
-                : '설정은 저장했지만 처음 보이는 방식은 저장하지 못했어요. 다시 [저장]을 눌러 주세요.')
-              : ((polRes && polRes.message) || (policyChanged ? '운영 정책을 저장하지 못했어요.' : '처음 보이는 방식을 저장하지 못했어요.'));
-            if (policyStatus) policyStatus.textContent = msg;
-            alert(msg);
-            if (settingsSaved) {
-              renderLobby();
-              applyEffectiveTheme();
-            }
-            return;
-          }
-          if (policyChanged) {
-            board.policy = polRes.policy ? { ...previousPolicy, ...polRes.policy } : { ...previousPolicy, ...nextPolicy };
-            setBoardPolicyForm(boardId, board.policy);
-          } else if (polRes.policy && board.policy && typeof board.policy === 'object') {
-            board.policy = { ...board.policy, ...polRes.policy };
-          }
-          if (polRes.theme && policyChanged) board.theme = normalizeClientBoardTheme(polRes.theme);
-          board.defaultView = normalizeClientDefaultView(polRes.defaultView || nextDefaultView);
-          board.defaultSort = normalizeClientDefaultSort(polRes.defaultSort || nextDefaultSort);
-          board.cardComments = normalizeClientCardComments(polRes.cardComments || nextCardComments);
-          board.masonryLayout = normalizeClientMasonryLayout(polRes.masonryLayout !== undefined ? polRes.masonryLayout : nextMasonryLayout);
-        }
-
+      const beforeEdit = { name: board.Board_Name, hasPassword: board.hasPassword, theme: board.theme };
+      const beforeView = {
+        policy: board.policy && typeof board.policy === 'object' ? { ...board.policy } : board.policy,
+        theme: board.theme,
+        defaultView: board.defaultView,
+        defaultSort: board.defaultSort,
+        cardComments: board.cardComments,
+        masonryLayout: board.masonryLayout
+      };
+      const setHeaderTitle = (name) => {
+        if (currentBoardId !== boardId) return;
+        const headerTitleEl = document.getElementById('headerProjectTitle');
+        if (headerTitleEl) headerTitleEl.innerText = String(name || '').replace(/^'/, '');
+      };
+      const redrawAfterSettings = () => {
         previewBoardTheme = null;
         applyEffectiveTheme();
         renderLobby();
         if (currentBoardId === boardId) renderBoard();
-        closeModal('editBoardModal');
-        showToastNotification('설정을 저장했어요.', 'success');
         syncState();
-      } finally {
-        showLoading(false);
-        setButtonBusy(saveBtn, false);
+      };
+
+      // 화면에 먼저 반영
+      if (sendEdit) {
+        board.Board_Name = newName;
+        board.hasPassword = clearPassword ? false : (newPassword ? true : oldHasPassword);
+        board.theme = selectedTheme;
+        setHeaderTitle(newName);
       }
+      if (sendPolicy) {
+        if (policyChanged) {
+          board.policy = { ...previousPolicy, ...nextPolicy };
+          board.theme = selectedTheme;
+        }
+        board.defaultView = nextDefaultView;
+        board.defaultSort = nextDefaultSort;
+        board.cardComments = nextCardComments;
+        board.masonryLayout = nextMasonryLayout;
+      }
+      board.settingsSaving = true;
+      closeModal('editBoardModal');
+      redrawAfterSettings();
+      showToastNotification('프로젝트 설정을 저장하는 중…', 'info', { busy: true });
+
+      let res = null;
+      try {
+        const payload = { action: 'saveBoardSettings', boardId: boardId };
+        if (editPart) payload.edit = editPart;
+        if (policyPart) payload.policy = policyPart;
+        res = await sendGASRequest(payload);
+      } catch (err) {
+        res = { success: false, message: (err && err.message) || '' };
+      } finally {
+        board.settingsSaving = false;
+      }
+
+      const editSaved = Boolean(res && (res.success ? sendEdit : res.editSaved));
+      if (editSaved) {
+        const editRes = (res && res.edit) || {};
+        if (typeof applyBoardCoverResponseToBoard === 'function') applyBoardCoverResponseToBoard(board, editRes);
+      } else if (sendEdit) {
+        board.Board_Name = beforeEdit.name;
+        board.hasPassword = beforeEdit.hasPassword;
+        board.theme = beforeEdit.theme;
+        restoreBoardCoverFields(board, oldCoverSnap);
+        setHeaderTitle(beforeEdit.name);
+      }
+      const policySaved = Boolean(res && res.success && sendPolicy);
+      if (policySaved) {
+        const polRes = res.policy || {};
+        if (policyChanged) {
+          board.policy = polRes.policy ? { ...previousPolicy, ...polRes.policy } : { ...previousPolicy, ...nextPolicy };
+        } else if (polRes.policy && board.policy && typeof board.policy === 'object') {
+          board.policy = { ...board.policy, ...polRes.policy };
+        }
+        if (polRes.theme && policyChanged) board.theme = normalizeClientBoardTheme(polRes.theme);
+        board.defaultView = normalizeClientDefaultView(polRes.defaultView || nextDefaultView);
+        board.defaultSort = normalizeClientDefaultSort(polRes.defaultSort || nextDefaultSort);
+        board.cardComments = normalizeClientCardComments(polRes.cardComments || nextCardComments);
+        board.masonryLayout = normalizeClientMasonryLayout(polRes.masonryLayout !== undefined ? polRes.masonryLayout : nextMasonryLayout);
+      } else if (sendPolicy) {
+        board.policy = beforeView.policy;
+        if (policyChanged) board.theme = editSaved ? selectedTheme : beforeView.theme;
+        board.defaultView = beforeView.defaultView;
+        board.defaultSort = beforeView.defaultSort;
+        board.cardComments = beforeView.cardComments;
+        board.masonryLayout = beforeView.masonryLayout;
+      }
+      redrawAfterSettings();
+
+      if (res && res.success) {
+        showToastNotification('설정을 저장했어요.', 'success');
+        return;
+      }
+      const reason = (res && res.message) ? ('\n(' + res.message + ')') : '';
+      let msg;
+      if (editSaved && sendPolicy) {
+        msg = policyChanged
+          ? '이름·암호·배경은 저장했지만 운영 정책은 저장하지 못해 원래대로 두었어요. 설정 창을 다시 열어 바꿔 주세요.'
+          : '이름·암호·배경은 저장했지만 처음 보이는 방식은 저장하지 못해 원래대로 두었어요. 설정 창을 다시 열어 바꿔 주세요.';
+      } else {
+        msg = '프로젝트 설정을 저장하지 못해 원래대로 되돌렸어요. 설정 창을 다시 열어 바꿔 주세요.';
+      }
+      showToastNotification('설정을 저장하지 못했어요.', 'error');
+      alert(msg + reason);
     }
 
     /**

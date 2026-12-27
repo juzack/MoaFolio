@@ -9849,12 +9849,16 @@
         gap: var(--space-1);
       }
 
+      /* [v1.20.6] 검색·보기 설정·공유도 정렬·보기 단추와 같은 38px(위 680px 규칙의 44px 최소 높이를 덮는다) */
       .board-header-icon-btn {
         width: 38px;
         height: 38px;
+        min-height: 38px;
       }
 
-      .board-teacher-trigger {
+      .board-teacher-trigger,
+      .header-controls .board-teacher-trigger {
+        /* [v1.20.6] 뒤쪽 손가락 크기 규칙(44px)보다 앞서도록 .header-controls로 좁혀 같은 38px로 맞춘다 */
         min-height: 38px;
         height: 38px;
         padding: 0 10px;
@@ -10019,6 +10023,25 @@
         min-width: 38px;
       }
 
+      /* [v1.20.6] 휴대폰 도구 줄: 보기 단추·정렬·검색·보기 설정·공유·교사 메뉴를 모두 같은 크기의 정사각형으로.
+         교사 화면 한 줄 = 단추 10개 + 사이 20px + 좌우 여백 20px → 한 변 = (화면 폭 - 40px) / 10, 32~38px 사이.
+         (390px → 35px, 420px 이상 → 38px; 374px 이하는 아래 블록에서 사이 2px 기준으로 다시 정함). 위 두 규칙보다 뒤에 두어 덮는다. */
+      .top-header {
+        --hdr-btn: clamp(32px, calc((100vw - 40px) / 10), 38px);
+      }
+
+      .header-controls .view-seg-btn,
+      .header-controls .board-header-pill-btn,
+      .header-controls .board-header-icon-btn,
+      .header-controls .board-teacher-trigger {
+        width: var(--hdr-btn);
+        min-width: var(--hdr-btn);
+        height: var(--hdr-btn);
+        min-height: var(--hdr-btn);
+        padding: 0;
+        justify-content: center;
+      }
+
       .pending-approval-badge #pendingApprovalBadgeText {
         display: none;
       }
@@ -10060,15 +10083,9 @@
         gap: 2px !important;
       }
 
-      .header-controls .board-header-icon-btn,
-      .header-controls .board-header-pill-btn,
-      .header-controls .board-teacher-trigger {
-        width: 34px;
-        min-width: 34px;
-      }
-
-      .header-controls .view-seg-btn {
-        padding: 0 5px;
+      /* [v1.20.6] 사이가 2px로 줄므로 정사각형 한 변 = (화면 폭 - 30px) / 10 (360px → 33px) */
+      .top-header {
+        --hdr-btn: clamp(30px, calc((100vw - 30px) / 10), 38px);
       }
     }
 

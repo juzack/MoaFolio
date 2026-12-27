@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.20.4";
+const APP_VERSION = "1.20.6";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -5067,6 +5067,8 @@ const ACTION_HANDLERS_ = {
     editComment: handleEditComment_,
     addBoard: handleAddBoard_,
     editBoard: handleEditBoard_,
+    // [v1.20.6] 프로젝트 설정 창의 [저장]: 이름·암호·배경(editBoard)과 운영 정책·처음 보기(updateBoardPolicy)를 요청 한 번에
+    saveBoardSettings: handleSaveBoardSettings_,
     deleteBoard: handleDeleteBoard_,
     touchBoard: handleTouchBoard_,
     shortenUrl: handleShortenUrl_,
@@ -5252,6 +5254,60 @@ function processClientRequest(requestData) {
         console.error("processClientRequest 실행 중 에러 발생: ", error);
         return formatServerError_(error);
     }
+}
+
+/**
+ * [v1.20.6] 프로젝트 설정 저장을 요청 한 번으로. 기존 두 처리(editBoard → updateBoardPolicy)를 같은 순서로 차례로 부른다.
+ * 각 처리의 권한·검사·잠금은 그대로다. 앞 단계가 실패하면 뒤 단계는 하지 않고, 어느 단계에서 멈췄는지(stage)와
+ * 앞 단계 저장 여부(editSaved)를 돌려준다(화면이 알맞은 안내와 되돌리기를 하도록).
+ */
+function handleSaveBoardSettings_(data) {
+    const auth = requireAdmin_(data && data.session);
+    if (!auth.ok) {
+        return JSONResponse_(auth.error);
+    }
+    const boardId = String((data && data.boardId) || "").trim();
+    if (!boardId) {
+        return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
+    }
+    const unpack = function (res) {
+        return (res && typeof res.getContent === "function") ? JSON.parse(res.getContent()) : res;
+    };
+    const editPart = (data.edit && typeof data.edit === "object" && !Array.isArray(data.edit)) ? data.edit : null;
+    const policyPart = (data.policy && typeof data.policy === "object" && !Array.isArray(data.policy)) ? data.policy : null;
+    if (!editPart && !policyPart) {
+        return JSONResponse_({ success: false, code: "BAD_REQUEST", message: "저장할 내용이 없습니다." });
+    }
+    let editRes = null;
+    if (editPart) {
+        const editData = Object.assign({}, editPart, { action: "editBoard", session: data.session, boardId: boardId });
+        const limitError = validateTextLimits_("editBoard", editData);
+        if (limitError) {
+            return JSONResponse_(Object.assign({}, limitError, { stage: "edit", editSaved: false }));
+        }
+        editRes = unpack(handleEditBoard_(editData));
+        perfLap_("editBoard");
+        if (!editRes || !editRes.success) {
+            return JSONResponse_(Object.assign({}, editRes || { success: false, message: "설정을 저장하지 못했습니다." }, { success: false, stage: "edit", editSaved: false }));
+        }
+    }
+    let policyRes = null;
+    if (policyPart) {
+        const policyData = Object.assign({}, policyPart, { action: "updateBoardPolicy", session: data.session, boardId: boardId });
+        policyRes = unpack(handleUpdateBoardPolicy_(policyData));
+        perfLap_("updateBoardPolicy");
+        if (!policyRes || !policyRes.success) {
+            return JSONResponse_({
+                success: false,
+                stage: "policy",
+                editSaved: Boolean(editRes),
+                edit: editRes,
+                code: policyRes && policyRes.code,
+                message: (policyRes && policyRes.message) || "운영 정책을 저장하지 못했습니다."
+            });
+        }
+    }
+    return JSONResponse_({ success: true, edit: editRes, policy: policyRes });
 }
 
 // 프로젝트(보드) 이름 및 암호 수정 & 구글 드라이브 폴더 이름 함께 변경
@@ -6009,18 +6065,22 @@ function handleAddComment_(data) {
     // 댓글의 대상 보드는 소속 글(Post_ID)의 활성 시트 행에서 찾는다. [v1.14.0] Posts 전체 대신 그 글의 행만(결과는 같음).
     const targetPostId = String((data && data.postId) || "").trim();
     perfLap_("auth");
-    const postMeta = findActivePostMetaByIdFast_(targetPostId, requestBoardId_(data));
-    perfLap_("postFindTF");
+    // [v1.20.5 실측] 행 찾기 도구(시트 호출 5번)는 30명 부하에서 1.0~1.3초, 전체 읽기(1번)는 0.6~0.8초 → 하트와 같은 전체 읽기.
+    // 행 번호를 기억해 두고 그 행만 읽는 방법도 재 봤지만(호출 2번) 0.65초로 거의 같아 넣지 않았다.
+    const postMeta = findActivePostMetaById_(targetPostId, requestBoardId_(data));
+    perfLap_("postFind");
     if (!postMeta) {
         return JSONResponse_({ success: false, code: "NOT_FOUND", message: "게시글을 찾을 수 없습니다." });
     }
     const targetBoardId = postMeta.Board_ID;
     const accessCheck = checkBoardAccessForWrite_(writeAuth, targetBoardId);
+    perfLap_("access");
     if (!accessCheck.ok) {
         return JSONResponse_(accessCheck.error);
     }
     // 보이는 범위 검사 (숨긴 주제 또는 타인의 승인 대기 글 -> NOT_FOUND, boardId 불일치 검사보다 먼저 수행해 존재 여부 누출 차단)
     const visCheck = checkPostVisibilityForViewer_(postMeta, writeAuth);
+    perfLap_("visibility");
     if (!visCheck.ok) {
         return JSONResponse_(visCheck.error);
     }
@@ -6041,7 +6101,9 @@ function handleAddComment_(data) {
         }
     }
 
+    perfLap_("preDedupe");
     const policyCheck = checkWritePolicy_(writeAuth.session, targetBoardId, "addComment", accessCheck.board);
+    perfLap_("prePolicy");
     if (!policyCheck.ok) {
         return JSONResponse_(policyCheck.error);
     }
@@ -6103,6 +6165,7 @@ function handleAddComment_(data) {
             return JSONResponse_({ success: false, code: "FORBIDDEN", message: "요청한 프로젝트와 게시글의 프로젝트가 일치하지 않습니다." });
         }
         const latestVis = checkPostVisibilityForViewer_(latestPostMeta, writeAuth);
+        perfLap_("visRecheck");
         if (!latestVis.ok) {
             return JSONResponse_(latestVis.error);
         }
@@ -6114,13 +6177,14 @@ function handleAddComment_(data) {
         if (!writeAuth.isAdmin && latestVis.isPending) {
             return JSONResponse_({ success: false, code: "FORBIDDEN", message: "승인 대기 중인 글은 공개된 후 댓글을 남길 수 있습니다." });
         }
+        perfLap_("policy");
         const dedupeCheck = clientRequestId ? checkRequestDedupe_(targetBoardId, "addComment", clientRequestId, authorInfo.authorId) : { hit: false };
+        perfLap_("dedupeCheck");
         if (dedupeCheck.hit) {
             dedupeResponse = JSONResponse_(dedupeCheck.conflict ? dedupeCheck.error : dedupeCheck.response);
             return null;
         }
 
-        perfLap_("policy");
         const sheet = prewarmedComments || contentSheet_("Comments", targetBoardId);
         const cLiveHdr = (apiCommentsHdr && apiCommentsHdr.length) ? apiCommentsHdr : readHeaderRow_(sheet);
         const headers = ensureSoftDeleteColumns_(sheet, cLiveHdr);
@@ -6150,16 +6214,20 @@ function handleAddComment_(data) {
         }
         commentCommitted = true;
         perfLap_("flush");
-        // 중복 기록은 잠금 안에서 남긴다(같은 요청이 줄 서 있다가 들어와도 두 번 저장되지 않게).
-        if (clientRequestId) {
+        return null;
+    });
+    // [v1.20.5] 같은 요청 기록은 줄에서 나온 뒤에 남긴다(글 올리기와 같음). 다시 보내기는 응답이 끊긴 뒤 몇 초 뒤에 오므로
+    // 그 사이 틈(약 0.1초)에 같은 요청이 들어올 일은 사실상 없다. 줄 안의 확인(checkRequestDedupe_)은 그대로 둔다.
+    if (commentCommitted && clientRequestId) {
+        try {
             saveRequestDedupe_(targetBoardId, "addComment", clientRequestId, authorInfo.authorId, {
                 success: true,
                 commentId: commentId,
                 message: "댓글이 등록되었습니다."
             });
-        }
-        return null;
-    });
+        } catch (e) { console.error("addComment 같은 요청 기록 실패: ", e); }
+        perfLap_("dedupeSave");
+    }
 
     // [v1.10.2] 캐시 세대·보드 버전은 행을 붙이고 flush한 뒤라면 잠금 밖에서 바꿔도 된다.
     // getBoardData는 읽기 전후 세대를 비교해 바뀌었으면 캐시에 넣지 않고, 그 전에 넣은 옛 캐시는 세대가 바뀌어 쓰이지 않는다.
