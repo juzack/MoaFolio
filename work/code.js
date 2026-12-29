@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.20.8";
+const APP_VERSION = "1.20.9";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -13438,8 +13438,6 @@ function onOpen() {
           .addItem("첨부파일 공유 상태 점검(읽기 전용)", "auditDriveSharingMenu")
           .addItem("밀린 첨부파일 공유 정리", "processDriveSharePendingMenu")
           .addSeparator()
-          .addItem("데이터 마이그레이션", "migrateDataFromOldSheet")
-          .addSeparator()
           .addItem("새 버전 확인", "checkForUpdateMenu")
           .addToUi();
 
@@ -15073,6 +15071,8 @@ function buildGuidedDeployHtml_(scriptId, existingUrl) {
 
 /**
  * 이전 MoaFolio 시트의 데이터를 현재 시트로 마이그레이션(복사하여 추가)합니다.
+ * 시트 메뉴에서는 뺐다(다시 만들 때까지 쓰지 말 것): 열 이름이 아닌 위치로 복사하고, 좋아요를 빠뜨리며,
+ * 두 번 실행하면 중복되고, 학생 비밀번호 해시는 시트마다 다른 AUTH_SECRET을 써서 새 시트에서 로그인되지 않는다.
  */
 function migrateDataFromOldSheet() {
     const ui = requireSheetUi_();
