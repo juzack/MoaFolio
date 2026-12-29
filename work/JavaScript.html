@@ -77,7 +77,7 @@
     let presentLastRenderedPostId = '';
     let presentModeCommentsVisible = false;
     let presentModeNoticeDismissed = false;
-    let presentModePrefs = { dark: false, fontStep: 2 };
+    let presentModePrefs = { dark: false, fontStep: 2, exhibitSeconds: 10, exhibitImagesOnly: false };
     const pendingPostPinIds = new Set();
     const pendingPostColorIds = new Set();
     const pendingModerationPostIds = new Set();
@@ -2680,6 +2680,19 @@
               case 'present-topic':
                 openTopicPresentMode(control.dataset.topicName, control);
                 break;
+              case 'present-exhibit-menu':
+                setPresentExhibitMenuOpen(document.getElementById('presentExhibitMenu')?.hidden === true);
+                break;
+              case 'present-exhibit-seconds':
+              case 'present-exhibit-only':
+                setPresentExhibitOption(control);
+                break;
+              case 'present-exhibit-start':
+                startPresentExhibit();
+                break;
+              case 'present-exhibit-stop':
+                stopPresentExhibit();
+                break;
               case 'present-toggle-mode':
                 togglePresentMode();
                 break;
@@ -2740,7 +2753,7 @@
               if (!target || !target.closest('input, textarea, select, [contenteditable="true"]')) {
                 if (event.key === 'Escape') {
                   event.preventDefault();
-                  closePresentMode();
+                  if (!setPresentExhibitMenuOpen(false)) closePresentMode();
                   return;
                 }
                 if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -3713,9 +3726,9 @@
     }
 
     /* [v1.7.9 UX-13] 머리글 [내 글] 칩: 검색 패널의 '내 글만' 체크와 같은 상태(boardSearchMineOnly)를 쓴다.
-       손님(로그인 안 함)이거나 이 프로젝트에 내 글이 없으면 숨긴다. 켜져 있으면 숨기지 않아 끌 수 있게 한다. */
-    function getMineFilterChipState(mineCount, identityKind, mineOnly) {
-      const visible = Boolean(mineOnly) || (identityKind !== 'guest' && mineCount > 0);
+       이 프로젝트에 내 글이 없으면 숨긴다(손님도 이 기기에서 쓴 글이 있으면 보인다). 켜져 있으면 숨기지 않아 끌 수 있게 한다. */
+    function getMineFilterChipState(mineCount, mineOnly) {
+      const visible = Boolean(mineOnly) || mineCount > 0;
       return {
         visible,
         pressed: Boolean(mineOnly),
@@ -3727,7 +3740,7 @@
       const chip = document.getElementById('boardMineChip');
       if (!chip) return;
       const mineCount = (boardPosts || []).filter(post => post.isMine === true).length;
-      const state = getMineFilterChipState(mineCount, currentIdentity.kind, boardSearchMineOnly);
+      const state = getMineFilterChipState(mineCount, boardSearchMineOnly);
       chip.hidden = !state.visible;
       chip.setAttribute('aria-pressed', String(state.pressed));
       chip.setAttribute('aria-label', state.label);
@@ -10750,7 +10763,9 @@
           const fontStep = Number(saved.fontStep);
           presentModePrefs = {
             dark: saved.dark === true,
-            fontStep: Number.isFinite(fontStep) ? Math.max(0, Math.min(4, fontStep)) : 2
+            fontStep: Number.isFinite(fontStep) ? Math.max(0, Math.min(4, fontStep)) : 2,
+            exhibitSeconds: PRESENT_EXHIBIT_SECONDS.includes(saved.exhibitSeconds) ? saved.exhibitSeconds : 10,
+            exhibitImagesOnly: saved.exhibitImagesOnly === true
           };
         }
       } catch (error) {
@@ -10926,6 +10941,7 @@
     function closePresentMode(exitFullscreen = true) {
       const overlay = document.getElementById('presentModeOverlay');
       if (!overlay || overlay.hidden) return;
+      endPresentExhibit();
       overlay.hidden = true;
       document.documentElement.classList.remove('present-mode-open');
       document.body.classList.remove('present-mode-open');
@@ -10989,6 +11005,10 @@
       const post = allPosts.find(item => String(item.Post_ID) === postId);
       if (!overlay || !post || post.isOfflinePending) {
         closePresentMode();
+        return;
+      }
+      if (presentExhibit) {
+        renderPresentExhibit(overlay, post);
         return;
       }
       const displayData = getPostDisplayData(post);
@@ -11111,6 +11131,7 @@
               ${controlsHtml}
               ${originalLink}
               ${commentsButton}
+              <button type="button" class="present-toolbar-button" data-action="present-exhibit-menu" aria-expanded="false" aria-controls="presentExhibitMenu">전시</button>
               <button type="button" class="present-close-button" data-action="present-close" aria-label="발표 모드 닫기">닫기<span class="present-btn-long">&nbsp;(Esc)</span></button>
             </div>
           </header>
@@ -11137,6 +11158,7 @@
               <footer class="present-comments-note">발표 화면에서는 댓글을 볼 수만 있어요. 쓰기는 상세 창에서.</footer>
             </aside>
           </div>
+          ${renderPresentExhibitMenu()}
           <div id="presentFallbackNotice" class="present-fallback-notice" role="status" hidden>
             ${renderIcon('info', { size: 20 })}<span>이 기기에서는 전체 화면을 열지 못했어요. 화면을 가로로 돌리거나 다시 시도해 주세요.</span>
             <button type="button" class="present-retry-btn" data-action="present-retry-fullscreen">다시 시도</button>
@@ -11344,6 +11366,10 @@
 
     function movePresentPost(direction) {
       if (!isPresentModeOpen()) return;
+      if (presentExhibit) {
+        movePresentExhibit(direction);
+        return;
+      }
       if (direction > 0 && presentModeIndex >= presentModePostIds.length - 1 && movePresentToNextGroup()) return;
       if (direction < 0 && presentModeIndex <= 0 && movePresentToPrevGroup()) return;
       const nextIndex = presentModeIndex + direction;
@@ -11443,6 +11469,300 @@
       presentModeCaptionVisible = !presentModeCaptionVisible;
       renderPresentMode();
       document.querySelector('[data-action="present-toggle-caption"]')?.focus();
+    }
+
+    /* ===== 전시: 발표 화면을 자동으로 넘기기 =====
+       작품은 왼쪽, 이름표는 오른쪽. 끝나면 처음으로 돌아가고, 한 바퀴마다 목록을 새로 모아 새 글도 보인다.
+       사람들 앞에 저절로 떠 있는 화면이라 승인 대기 글과 숨긴 주제의 글은 교사 화면에서도 뺀다. */
+    const PRESENT_EXHIBIT_SECONDS = [5, 10, 20, 30];
+    const PRESENT_EXHIBIT_QUIET_MS = 3000;
+    const PRESENT_EXHIBIT_LINE_MS = 3200;
+    const PRESENT_EXHIBIT_MAX_SCROLL_MS = 120000;
+    const PRESENT_EXHIBIT_MEDIA_WAIT_MS = 8000;
+    let presentExhibit = null;
+
+    /* 보여 줄 글 번호만 고른다. hiddenTopics는 숨긴 주제 이름 목록. */
+    function pickExhibitPostIds(orderedIds, posts, hiddenTopics, imagesOnly) {
+      const byId = new Map((posts || []).map(post => [String(post.Post_ID), post]));
+      const hidden = new Set((hiddenTopics || []).map(name => String(name).trim()));
+      return (orderedIds || []).filter(id => {
+        const post = byId.get(String(id));
+        if (!post || post.isOfflinePending || post.approval === 'Pending') return false;
+        if (hidden.has(String(post.Topic || '').trim())) return false;
+        return !imagesOnly || Boolean(post.File_ID && String(post.File_MimeType || '').startsWith('image/'));
+      });
+    }
+
+    /* 한 작품을 보여 줄 시간. 글이 칸을 넘으면 앞뒤로 2초씩 멈추고 한 줄에 3.2초 빠르기로 올린다(최대 2분). */
+    function computeExhibitTiming(seconds, overflowPx, lineHeightPx) {
+      const base = Math.max(1, Number(seconds) || 10) * 1000;
+      if (!(overflowPx > 0) || !(lineHeightPx > 0)) return { total: base, scroll: 0, distance: 0 };
+      const full = overflowPx / lineHeightPx * PRESENT_EXHIBIT_LINE_MS;
+      const scroll = Math.min(full, PRESENT_EXHIBIT_MAX_SCROLL_MS);
+      return { total: Math.max(base, scroll + 4000), scroll, distance: overflowPx * (scroll / full) };
+    }
+
+    function describeExhibitMedia(mime) {
+      if (mime.startsWith('image/')) return '';
+      if (mime.startsWith('video/')) return '영상 작품';
+      if (mime.startsWith('audio/')) return '소리 작품';
+      if (mime === 'application/pdf') return 'PDF 작품';
+      return '파일 작품';
+    }
+
+    function collectExhibitPostIds() {
+      const board = document.getElementById('board');
+      if (!board) return [];
+      const ordered = currentView === 'kanban'
+        ? collectPresentGroups().flatMap(group => group.postIds)
+        : Array.from(board.querySelectorAll('.post-card[data-post-id], .post-row[data-post-id]'))
+          .filter(card => isPresentableCard(card, board)).map(card => card.dataset.postId);
+      const hiddenTopics = allTopics
+        .filter(topic => String(topic.Board_ID) === String(currentBoardId) && isTrueValue(topic.isHidden))
+        .map(topic => topic.Topic_Name);
+      return pickExhibitPostIds(Array.from(new Set(ordered)), allPosts, hiddenTopics, presentModePrefs.exhibitImagesOnly);
+    }
+
+    function renderPresentExhibitMenu() {
+      const option = (action, value, label, pressed) => `<button type="button" class="present-exhibit-option" data-action="${action}" data-value="${value}" aria-pressed="${pressed}">${label}</button>`;
+      return `<div class="present-exhibit-menu" id="presentExhibitMenu" role="group" aria-label="전시 설정" hidden>
+          <h2>전시</h2>
+          <p>작품이 자동으로 넘어갑니다.</p>
+          <div class="present-exhibit-label" id="presentExhibitSecondsLabel">한 작품을 보여 주는 시간</div>
+          <div class="present-exhibit-options" role="group" aria-labelledby="presentExhibitSecondsLabel">${PRESENT_EXHIBIT_SECONDS.map(sec => option('present-exhibit-seconds', sec, sec + '초', presentModePrefs.exhibitSeconds === sec)).join('')}</div>
+          <div class="present-exhibit-label" id="presentExhibitOnlyLabel">보여 줄 작품</div>
+          <div class="present-exhibit-options" role="group" aria-labelledby="presentExhibitOnlyLabel">${option('present-exhibit-only', 'all', '모두', !presentModePrefs.exhibitImagesOnly)}${option('present-exhibit-only', 'image', '사진만', presentModePrefs.exhibitImagesOnly)}</div>
+          <button type="button" class="present-exhibit-start" data-action="present-exhibit-start">전시 시작</button>
+          <p class="present-exhibit-tip">승인 대기 글과 숨긴 주제의 글은 나오지 않습니다. 오래 틀어 둘 때는 컴퓨터의 화면 꺼짐(절전)을 꺼 두세요.</p>
+        </div>`;
+    }
+
+    function setPresentExhibitMenuOpen(open) {
+      const menu = document.getElementById('presentExhibitMenu');
+      const toggle = document.querySelector('[data-action="present-exhibit-menu"]');
+      if (!menu || !toggle) return false;
+      const changed = menu.hidden === open;
+      menu.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      if (open) menu.querySelector('.present-exhibit-start')?.focus();
+      else if (changed) toggle.focus();
+      return changed;
+    }
+
+    function setPresentExhibitOption(control) {
+      if (control.dataset.action === 'present-exhibit-seconds') presentModePrefs.exhibitSeconds = Number(control.dataset.value);
+      else presentModePrefs.exhibitImagesOnly = control.dataset.value === 'image';
+      savePresentModePreferences();
+      control.parentElement.querySelectorAll('.present-exhibit-option')
+        .forEach(item => item.setAttribute('aria-pressed', String(item === control)));
+    }
+
+    function startPresentExhibit() {
+      if (!isPresentModeOpen() || presentExhibit) return;
+      const ids = collectExhibitPostIds();
+      if (!ids.length) {
+        showToastNotification(presentModePrefs.exhibitImagesOnly ? '전시할 사진 작품이 없어요.' : '전시할 작품이 없어요.', 'warning');
+        return;
+      }
+      const overlay = document.getElementById('presentModeOverlay');
+      const at = ids.indexOf(String(presentModePostIds[presentModeIndex]));
+      presentModePostIds = ids;
+      presentModeIndex = Math.max(0, at);
+      presentModeGroups = [];
+      presentModeGroupTopic = '';
+      presentExhibit = { timers: [], quietTimer: null, token: 0, wakeLock: null, lastX: null, lastY: null };
+      overlay.addEventListener('pointermove', wakePresentExhibit);
+      overlay.addEventListener('pointerdown', wakePresentExhibit);
+      document.addEventListener('keydown', wakePresentExhibit);
+      document.addEventListener('visibilitychange', keepPresentExhibitAwake);
+      keepPresentExhibitAwake();
+      renderPresentMode();
+      wakePresentExhibit();
+      overlay.focus();
+    }
+
+    /* 타이머와 듣는 것만 정리한다. 화면을 다시 그리는 일은 부른 쪽에서 한다. */
+    function endPresentExhibit() {
+      if (!presentExhibit) return false;
+      const state = presentExhibit;
+      presentExhibit = null;
+      state.timers.forEach(clearTimeout);
+      clearTimeout(state.quietTimer);
+      const overlay = document.getElementById('presentModeOverlay');
+      overlay.removeEventListener('pointermove', wakePresentExhibit);
+      overlay.removeEventListener('pointerdown', wakePresentExhibit);
+      document.removeEventListener('keydown', wakePresentExhibit);
+      document.removeEventListener('visibilitychange', keepPresentExhibitAwake);
+      overlay.classList.remove('is-exhibiting', 'is-quiet');
+      if (state.wakeLock) state.wakeLock.release().catch(() => {});
+      return true;
+    }
+
+    /* [멈춤]: 보던 작품 그대로 보통 발표 화면으로 돌아간다. */
+    function stopPresentExhibit() {
+      const postId = String(presentModePostIds[presentModeIndex]);
+      if (!endPresentExhibit()) return;
+      presentModePostIds = getPresentModePosts(postId);
+      presentModeIndex = Math.max(0, presentModePostIds.indexOf(postId));
+      const groups = collectPresentGroups();
+      const group = groups.find(item => item.postIds.includes(postId));
+      presentModeGroups = group ? groups : [];
+      presentModeGroupTopic = group ? group.topic : '';
+      renderPresentMode();
+      document.querySelector('[data-action="present-exhibit-menu"]')?.focus();
+    }
+
+    /* 화면 꺼짐 막기는 되는 기기에서만. 막힌 환경이면 조용히 넘어간다(설정 창에 절전 안내가 있음). */
+    async function keepPresentExhibitAwake() {
+      const state = presentExhibit;
+      if (!state || document.visibilityState !== 'visible' || !navigator.wakeLock) return;
+      try {
+        const lock = await navigator.wakeLock.request('screen');
+        if (presentExhibit === state) state.wakeLock = lock;
+        else lock.release().catch(() => {});
+      } catch (error) {
+        return;
+      }
+    }
+
+    /* 움직이면 단추를 보이고, 3초 동안 조용하면 다시 숨긴다. 화면이 바뀌며 생기는 가짜 움직임(같은 자리)은 무시한다. */
+    function wakePresentExhibit(event) {
+      const state = presentExhibit;
+      if (!state) return;
+      if (event && event.type === 'pointermove') {
+        const same = state.lastX === event.clientX && state.lastY === event.clientY;
+        state.lastX = event.clientX;
+        state.lastY = event.clientY;
+        if (same) return;
+      }
+      const overlay = document.getElementById('presentModeOverlay');
+      overlay.classList.remove('is-quiet');
+      clearTimeout(state.quietTimer);
+      state.quietTimer = setTimeout(() => overlay.classList.add('is-quiet'), PRESENT_EXHIBIT_QUIET_MS);
+    }
+
+    function movePresentExhibit(direction) {
+      if (!presentExhibit) return;
+      const known = new Set(allPosts.map(post => String(post.Post_ID)));
+      let index = presentModeIndex + direction;
+      while (presentModePostIds[index] && !known.has(presentModePostIds[index])) index += direction;
+      if (!presentModePostIds[index]) {
+        const fresh = collectExhibitPostIds();
+        if (!fresh.length) {
+          closePresentMode();
+          showToastNotification('전시할 작품이 없어서 전시를 마쳤어요.', 'info');
+          return;
+        }
+        presentModePostIds = fresh;
+        index = direction > 0 ? 0 : fresh.length - 1;
+      }
+      presentModeIndex = index;
+      renderPresentMode();
+    }
+
+    function renderPresentExhibit(overlay, post) {
+      const state = presentExhibit;
+      const token = ++state.token;
+      state.timers.forEach(clearTimeout);
+      state.timers = [];
+      const later = (fn, ms) => state.timers.push(setTimeout(() => {
+        if (presentExhibit === state && state.token === token) fn();
+      }, ms));
+      const displayData = getPostDisplayData(post);
+      const mime = String(post.File_MimeType || '');
+      const hasFile = Boolean(post.File_ID && mime);
+      const mediaLabel = hasFile ? describeExhibitMedia(mime) : '';
+      const byline = [String(post.Topic || '').trim(), String(post.Author_Name || '시스템')].filter(Boolean).join(' · ');
+      const textScale = [0.78, 0.9, 1, 1.12, 1.25][presentModePrefs.fontStep];
+      const label = `<h1 class="present-exhibit-title">${escapeHtml(post.Name)}</h1>
+          <div class="present-exhibit-byline">${escapeHtml(byline)}</div>
+          <div class="present-exhibit-clip"><div class="present-exhibit-body">${linkify(displayData.content)}</div></div>`;
+      const single = presentModePostIds.length < 2 ? ' disabled' : '';
+      overlay.dataset.mode = 'dark';
+      overlay.classList.add('is-exhibiting');
+      overlay.innerHTML = `
+        <div class="present-mode-content">
+          <header class="present-topbar present-exhibit-controls">
+            <div class="present-position"><span class="present-topic-chip">전시 중</span><span>${presentModeIndex + 1} / ${presentModePostIds.length}</span></div>
+            <div class="present-toolbar">
+              <button type="button" class="present-toolbar-button" data-action="present-exhibit-stop">멈춤</button>
+              <button type="button" class="present-close-button" data-action="present-close" aria-label="발표 모드 닫기">닫기<span class="present-btn-long">&nbsp;(Esc)</span></button>
+            </div>
+          </header>
+          <div class="present-media-content present-exhibit-stage${hasFile ? '' : ' is-text'}">
+            ${hasFile ? `<div class="present-exhibit-art">
+              <img class="present-exhibit-image" src="${escapeHtml("https:\/\/drive.google.com/thumbnail?id=" + encodeURIComponent(String(post.File_ID)) + "&sz=w2000")}" alt="${escapeHtml(post.Name || '작품')}" draggable="false">
+              <div class="present-exhibit-missing" hidden>${renderIcon('file-text', { size: 64 })}<span>${mediaLabel || '사진을 불러오지 못했어요'}</span></div>
+              ${mediaLabel ? `<span class="present-exhibit-badge">${mediaLabel}</span>` : ''}
+            </div>` : ''}
+            <article class="present-exhibit-label-card">${label}</article>
+          </div>
+          <button type="button" class="present-nav-button present-nav-previous present-exhibit-controls" data-action="present-previous" aria-label="이전 글"${single}>${renderIcon('chevron-left', { size: 28 })}</button>
+          <button type="button" class="present-nav-button present-nav-next present-exhibit-controls" data-action="present-next" aria-label="다음 글"${single}>${renderIcon('chevron-right', { size: 28 })}</button>
+          <div class="present-exhibit-progress" aria-hidden="true"></div>
+        </div>`;
+      overlay.querySelector('.present-exhibit-stage').style.setProperty('--present-text-scale', textScale);
+      bindPresentSwipe(overlay);
+
+      let begun = false;
+      const begin = () => {
+        if (begun || presentExhibit !== state || state.token !== token) return;
+        begun = true;
+        runPresentExhibitClock(overlay, later);
+      };
+      const image = overlay.querySelector('.present-exhibit-image');
+      if (!image) begin();
+      else {
+        const fail = () => {
+          image.hidden = true;
+          overlay.querySelector('.present-exhibit-missing').hidden = false;
+          const badge = overlay.querySelector('.present-exhibit-badge');
+          if (badge) badge.hidden = true;
+          begin();
+        };
+        image.addEventListener('load', begin);
+        image.addEventListener('error', fail);
+        if (image.complete) (image.naturalWidth ? begin : fail)();
+        later(begin, PRESENT_EXHIBIT_MEDIA_WAIT_MS);
+      }
+      preloadNextExhibitImage();
+    }
+
+    function preloadNextExhibitImage() {
+      const next = allPosts.find(post => String(post.Post_ID) === presentModePostIds[(presentModeIndex + 1) % presentModePostIds.length]);
+      if (!next || !next.File_ID || !next.File_MimeType) return;
+      new Image().src = "https:\/\/drive.google.com/thumbnail?id=" + encodeURIComponent(String(next.File_ID)) + "&sz=w2000";
+    }
+
+    /* 사진이 뜬 뒤부터 시간을 잰다. 움직임 줄이기 설정이면 미끄러지는 대신 한 화면씩 끊어 넘긴다. */
+    function runPresentExhibitClock(overlay, later) {
+      const clip = overlay.querySelector('.present-exhibit-clip');
+      const body = overlay.querySelector('.present-exhibit-body');
+      const lineHeight = parseFloat(window.getComputedStyle(body).lineHeight) || 0;
+      const overflow = body.scrollHeight - clip.clientHeight;
+      if (overflow > 2) clip.classList.add('is-long');
+      const timing = computeExhibitTiming(presentModePrefs.exhibitSeconds, overflow > 2 ? body.scrollHeight - clip.clientHeight : 0, lineHeight);
+      const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const progress = overlay.querySelector('.present-exhibit-progress');
+      if (timing.scroll > 0 && reduceMotion) {
+        const page = Math.max(lineHeight, clip.clientHeight - lineHeight * 2);
+        const pages = Math.ceil(timing.distance / page);
+        for (let n = 1; n <= pages; n++) {
+          later(() => { body.style.transform = `translateY(${-Math.min(timing.distance, page * n)}px)`; }, 2000 + timing.scroll * n / (pages + 1));
+        }
+      } else if (timing.scroll > 0) {
+        later(() => {
+          body.style.transition = `transform ${timing.scroll}ms linear`;
+          body.style.transform = `translateY(${-timing.distance}px)`;
+        }, 2000);
+      }
+      if (!reduceMotion) {
+        progress.getBoundingClientRect();
+        progress.style.transition = `transform ${timing.total}ms linear`;
+        progress.style.transform = 'scaleX(1)';
+      }
+      later(() => overlay.querySelector('.present-exhibit-stage').classList.add('is-leaving'), timing.total - 300);
+      later(() => movePresentExhibit(1), timing.total);
     }
 
     function handleCommentKeypress(event, postId) {

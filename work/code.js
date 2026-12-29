@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.20.9";
+const APP_VERSION = "1.21.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -13438,6 +13438,7 @@ function onOpen() {
           .addItem("첨부파일 공유 상태 점검(읽기 전용)", "auditDriveSharingMenu")
           .addItem("밀린 첨부파일 공유 정리", "processDriveSharePendingMenu")
           .addSeparator()
+          // "옛 시트 미리 점검"(precheckOldSheetMenu)은 옮기기 기능이 완성될 때 함께 보인다.
           .addItem("새 버전 확인", "checkForUpdateMenu")
           .addToUi();
 
@@ -15067,6 +15068,311 @@ function buildGuidedDeployHtml_(scriptId, existingUrl) {
   </script>
 </body>
 </html>`;
+}
+
+/* ===== 옛 시트 미리 점검(읽기 전용) =====
+ * 옛 MoaFolio 시트를 새 시트로 옮기기 전에 개수와 문제를 보여 준다. 옛 시트·지금 시트·Drive 어디에도 쓰지 않는다.
+ * 칸은 위치가 아니라 머리글 이름으로 찾는다(시트마다 칸 순서가 다르다). */
+const MIGRATION_DRIVE_CHECK_MS_ = 60 * 1000; // 첨부 파일 확인에 쓰는 최대 시간. 넘으면 확인한 만큼만 알린다.
+const MIGRATION_SHEETS_ = [
+    { name: "Boards", required: ["Board_ID", "Board_Name"], known: BOARDS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS, BOARD_POLICY_COLUMNS, BOARD_THEME_COLUMNS, BOARD_COVER_COLUMNS, BOARD_JOIN_COLUMNS, BOARD_VIEW_COLUMNS) },
+    { name: "Topics", required: ["Board_ID", "Topic_Name"], known: TOPICS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS, TOPIC_M4_COLUMNS) },
+    { name: "Posts", required: ["Board_ID", "Post_ID", "Topic", "Content"], known: POSTS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS, POST_M4_COLUMNS, POST_M5_COLUMNS) },
+    { name: "Comments", required: ["Post_ID", "Comment_Content"], known: COMMENTS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS) },
+    { name: "Reactions", optional: true, required: ["Post_ID", "User_ID"], known: REACTIONS_HEADERS },
+    { name: "Users", optional: true, required: ["User_ID", "User_Name"], known: USERS_BASE_HEADERS },
+    { name: "Board_Permissions", optional: true, required: ["Board_ID", "User_ID"], known: BOARD_PERMS_BASE_HEADERS }
+];
+
+/** 시트 주소나 ID에서 스프레드시트 ID만 꺼낸다. 모양이 맞지 않으면 "". */
+function parseSpreadsheetIdInput_(raw) {
+    const text = String(raw || "").trim();
+    const fromUrl = text.match(/\/spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,})/);
+    if (fromUrl) return fromUrl[1];
+    return /^[A-Za-z0-9_-]{20,}$/.test(text) ? text : "";
+}
+
+/** 탭 하나를 읽어 { exists, headers, rows }로 돌려준다. 머리글이 겹치면 첫 칸을 쓰고, 완전히 빈 줄은 뺀다. */
+function readMigrationTable_(ss, sheetName) {
+    const sheet = ss.getSheetByName(sheetName);
+    if (!sheet) return { exists: false, headers: [], rows: [] };
+    if (sheet.getLastRow() < 1 || sheet.getLastColumn() < 1) return { exists: true, headers: [], rows: [] };
+    const values = sheet.getDataRange().getValues();
+    const headers = values[0].map(function (h) { return normalizeSheetText_(h); });
+    const rows = [];
+    for (let i = 1; i < values.length; i++) {
+        const obj = {};
+        let hasValue = false;
+        for (let c = 0; c < headers.length; c++) {
+            if (!headers[c] || Object.prototype.hasOwnProperty.call(obj, headers[c])) continue;
+            obj[headers[c]] = values[i][c];
+            if (normalizeSheetText_(values[i][c]) !== "") hasValue = true;
+        }
+        if (hasValue) rows.push(obj);
+    }
+    return { exists: true, headers: headers, rows: rows };
+}
+
+/** 첨부 파일이 열리는지와 크기를 확인한다(읽기만). 시간이 다 되면 멈추고 확인한 개수를 돌려준다. */
+function checkMigrationFiles_(fileIds, maxMs) {
+    const started = Date.now();
+    const out = { total: fileIds.length, checked: 0, unavailable: 0, trashed: 0, bytes: 0 };
+    for (let i = 0; i < fileIds.length; i++) {
+        if (Date.now() - started >= maxMs) break;
+        try {
+            const file = DriveApp.getFileById(fileIds[i]);
+            if (file.isTrashed()) out.trashed++;
+            out.bytes += Number(file.getSize()) || 0;
+        } catch (e) {
+            out.unavailable++;
+        }
+        out.checked++;
+    }
+    return out;
+}
+
+/**
+ * 옛 시트(source)를 지금 시트(target)와 견주어 옮길 개수와 문제를 정리한다. 두 시트 모두 읽기만 한다.
+ * issues의 level: block(옮길 수 없음) | warn(옮긴 뒤 할 일이 있음) | info(알아 둘 것)
+ */
+function buildMigrationPrecheck_(source, target, maxDriveMs) {
+    const issues = [];
+    const add = function (level, text) { issues.push({ level: level, text: text }); };
+    const text = normalizeSheetText_;
+    const tables = {};
+
+    MIGRATION_SHEETS_.forEach(function (def) {
+        const table = readMigrationTable_(source, def.name);
+        tables[def.name] = table;
+        if (!table.exists) {
+            if (!def.optional) add("block", "'" + def.name + "' 탭이 없습니다. MoaFolio 시트가 맞는지 확인해 주세요.");
+            return;
+        }
+        // 한 번도 쓰지 않은 선택 탭은 비어 있어도 문제가 아니다.
+        if (def.optional && table.rows.length === 0) return;
+        const missing = def.required.filter(function (h) { return table.headers.indexOf(h) === -1; });
+        if (missing.length > 0) {
+            add("block", "'" + def.name + "' 탭 첫 줄에 필요한 제목이 없습니다: " + missing.join(", "));
+        }
+        const unknown = table.headers.filter(function (h, i) {
+            return h && def.known.indexOf(h) === -1 && table.headers.indexOf(h) === i;
+        });
+        if (unknown.length > 0) {
+            add("info", "'" + def.name + "' 탭의 직접 만든 칸은 옮기지 않습니다: " + unknown.join(", "));
+        }
+        const repeated = table.headers.filter(function (h, i) { return h && table.headers.indexOf(h) !== i; });
+        if (repeated.length > 0) {
+            add("warn", "'" + def.name + "' 탭에 같은 제목의 칸이 둘 이상입니다(왼쪽 칸만 씁니다): " + repeated.join(", "));
+        }
+    });
+
+    const counts = {
+        boards: 0, topics: 0, posts: 0, comments: 0, reactions: 0,
+        users: 0, permissions: 0, files: 0, trashedBoards: 0, trashedPosts: 0
+    };
+    const blocked = function () { return issues.some(function (it) { return it.level === "block"; }); };
+    if (blocked()) return { ok: false, counts: counts, boards: [], issues: issues, files: null };
+
+    // 프로젝트
+    const activeBoards = new Set();
+    const allBoards = new Set();
+    const boardNames = [];
+    const fileIds = new Set();
+    let badFileCells = 0;
+    let duplicateBoards = 0;
+    let noIdRows = 0;
+    const addFile = function (raw) {
+        const value = text(raw);
+        const lower = value.toLowerCase();
+        if (!value || lower === "local_temp" || lower === "auto" || lower === "none") return;
+        const id = normalizeShareFileId_(value);
+        if (id) fileIds.add(id); else badFileCells++;
+    };
+    const targetBoards = new Set(readMigrationTable_(target, "Boards").rows.map(function (r) { return text(r.Board_ID); }));
+    let alreadyHere = 0;
+    tables.Boards.rows.forEach(function (row) {
+        const id = text(row.Board_ID);
+        if (!id) { noIdRows++; return; }
+        if (allBoards.has(id)) { duplicateBoards++; return; }
+        allBoards.add(id);
+        if (isRowDeleted_(row.Status)) { counts.trashedBoards++; return; }
+        activeBoards.add(id);
+        counts.boards++;
+        boardNames.push(text(row.Board_Name) || "(이름 없음)");
+        if (targetBoards.has(id)) alreadyHere++;
+        // Board_Cover는 올린 표지나 이 프로젝트 글의 사진 중 하나를 가리키므로 따로 세지 않는다.
+        parseCoverUploadIdList_(row.Board_Cover_File_IDs).forEach(addFile);
+    });
+
+    // 주제
+    tables.Topics.rows.forEach(function (row) {
+        if (!isRowDeleted_(row.Status) && activeBoards.has(text(row.Board_ID))) counts.topics++;
+    });
+
+    // 글
+    const activePosts = new Set();
+    const allPosts = new Set();
+    let orphanPosts = 0;
+    let duplicatePosts = 0;
+    let guestPosts = 0;
+    tables.Posts.rows.forEach(function (row) {
+        const id = text(row.Post_ID);
+        const boardId = text(row.Board_ID);
+        if (!id) { noIdRows++; return; }
+        if (allPosts.has(id)) { duplicatePosts++; return; }
+        allPosts.add(id);
+        if (!allBoards.has(boardId)) { orphanPosts++; return; }
+        if (isRowDeleted_(row.Status) || !activeBoards.has(boardId)) { counts.trashedPosts++; return; }
+        activePosts.add(id);
+        counts.posts++;
+        if (text(row.Author_ID).indexOf("guest_") === 0) guestPosts++;
+        addFile(row.File_ID);
+    });
+
+    // 댓글·좋아요: 옮길 글에 달린 것만
+    let orphanComments = 0;
+    tables.Comments.rows.forEach(function (row) {
+        const postId = text(row.Post_ID);
+        if (!allPosts.has(postId)) { orphanComments++; return; }
+        if (!isRowDeleted_(row.Status) && activePosts.has(postId)) counts.comments++;
+    });
+    tables.Reactions.rows.forEach(function (row) {
+        if (activePosts.has(text(row.Post_ID))) counts.reactions++;
+    });
+
+    // 학생
+    const targetUserIds = new Set();
+    const targetUserNames = new Set();
+    readMigrationTable_(target, "Users").rows.forEach(function (row) {
+        targetUserIds.add(text(row.User_ID));
+        targetUserNames.add(text(row.User_Name));
+    });
+    let hashedPasswords = 0;
+    let sameStudents = 0;
+    let sameNames = 0;
+    tables.Users.rows.forEach(function (row) {
+        const id = text(row.User_ID);
+        if (!id) { noIdRows++; return; }
+        counts.users++;
+        if (targetUserIds.has(id)) { sameStudents++; return; }
+        if (targetUserNames.has(text(row.User_Name))) sameNames++;
+        if (isHashedStudentPassword_(row.Password)) hashedPasswords++;
+    });
+    tables.Board_Permissions.rows.forEach(function (row) {
+        if (activeBoards.has(text(row.Board_ID)) && text(row.User_ID)) counts.permissions++;
+    });
+
+    counts.files = fileIds.size;
+    const files = checkMigrationFiles_(Array.from(fileIds), maxDriveMs === undefined ? MIGRATION_DRIVE_CHECK_MS_ : maxDriveMs);
+
+    if (counts.boards === 0) add("block", "옮길 프로젝트가 없습니다.");
+    if (alreadyHere > 0) add("warn", "프로젝트 " + alreadyHere + "개는 이미 지금 시트에 있습니다. 또 옮기면 겹치므로 건너뛰어야 합니다.");
+    if (hashedPasswords > 0) add("warn", "학생 " + hashedPasswords + "명은 비밀번호를 그대로 옮길 수 없습니다. 새 시트에서 임시 비밀번호를 줘야 합니다.");
+    if (sameStudents > 0) add("info", "학생 " + sameStudents + "명은 이미 지금 시트에 있습니다.");
+    if (sameNames > 0) add("warn", "지금 시트의 학생과 이름이 같은 학생이 " + sameNames + "명 있습니다. 같은 사람인지 확인해야 합니다.");
+    if (files.unavailable > 0) add("warn", "첨부 파일 " + files.unavailable + "개를 열 수 없습니다. 지워졌거나 이 계정에 권한이 없습니다.");
+    if (files.trashed > 0) add("warn", "첨부 파일 " + files.trashed + "개가 Drive 휴지통에 있습니다. 완전히 지워지기 전에 복원해 주세요.");
+    if (badFileCells > 0) add("warn", "첨부 칸 " + badFileCells + "개는 파일 번호 모양이 아니어서 옮길 수 없습니다.");
+    if (files.checked < files.total) add("info", "시간이 모자라 첨부 파일 " + files.total + "개 중 " + files.checked + "개만 확인했습니다.");
+    if (duplicateBoards + duplicatePosts > 0) add("warn", "번호가 겹치는 줄이 있습니다(프로젝트 " + duplicateBoards + "개, 글 " + duplicatePosts + "개). 첫 줄만 셌습니다.");
+    if (noIdRows > 0) add("warn", "번호가 비어 있는 줄 " + noIdRows + "개는 옮길 수 없습니다.");
+    if (orphanPosts + orphanComments > 0) add("info", "주인 없는 줄은 옮기지 않습니다(프로젝트가 없는 글 " + orphanPosts + "개, 글이 없는 댓글 " + orphanComments + "개).");
+    if (guestPosts > 0) add("info", "로그인하지 않은 손님이 쓴 글 " + guestPosts + "개는 옮긴 뒤 쓴 사람이 고칠 수 없습니다. 교사는 고칠 수 있습니다.");
+    if (counts.trashedBoards + counts.trashedPosts > 0) add("info", "휴지통에 있는 프로젝트 " + counts.trashedBoards + "개와 글 " + counts.trashedPosts + "개는 옮길 개수에 넣지 않았습니다.");
+    add("info", "새 시트는 웹앱 주소가 달라서 학생에게 주소와 QR을 다시 나눠 줘야 합니다.");
+
+    return { ok: !blocked(), counts: counts, boards: boardNames, issues: issues, files: files };
+}
+
+function formatMigrationBytes_(bytes) {
+    const mb = (Number(bytes) || 0) / (1024 * 1024);
+    if (mb >= 1024) return (mb / 1024).toFixed(1) + "GB";
+    if (mb >= 1) return mb.toFixed(1) + "MB";
+    return Math.ceil((Number(bytes) || 0) / 1024) + "KB";
+}
+
+/** 점검 결과 창. 학생 이름은 넣지 않고 개수만 보여 준다. */
+function buildMigrationPrecheckHtml_(result, sourceName) {
+    const c = result.counts;
+    const f = result.files;
+    const rows = [
+        ["프로젝트", c.boards], ["주제", c.topics], ["글", c.posts], ["댓글", c.comments], ["좋아요", c.reactions],
+        ["학생", c.users], ["학생 권한", c.permissions],
+        ["첨부 파일", c.files + (f && f.checked > 0 ? " (확인한 " + f.checked + "개 " + formatMigrationBytes_(f.bytes) + ")" : "")]
+    ];
+    const section = function (level, title) {
+        const list = result.issues.filter(function (it) { return it.level === level; });
+        if (list.length === 0) return "";
+        return "<h3 class='" + level + "'>" + title + "</h3><ul>" + list.map(function (it) {
+            return "<li>" + escapeHtml_(it.text) + "</li>";
+        }).join("") + "</ul>";
+    };
+    const countsHtml = result.files
+        ? "<h3>옮길 수 있는 것</h3><table>" + rows.map(function (r) {
+            return "<tr><th>" + escapeHtml_(r[0]) + "</th><td>" + escapeHtml_(r[1]) + "</td></tr>";
+        }).join("") + "</table>"
+        : "";
+    const boardsHtml = result.boards.length > 0
+        ? "<details><summary>프로젝트 이름 보기</summary><ul>" + result.boards.map(function (n) {
+            return "<li>" + escapeHtml_(n) + "</li>";
+        }).join("") + "</ul></details>"
+        : "";
+    return "<!DOCTYPE html><html><head><base target='_top'><meta charset='utf-8'><style>"
+        + "body{font-family:sans-serif;font-size:14px;line-height:1.6;color:#1f2937;margin:0;padding:4px 8px}"
+        + "h3{font-size:15px;margin:16px 0 6px}h3.block{color:#b91c1c}h3.warn{color:#92400e}"
+        + "table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #e5e7eb;padding:5px 4px;text-align:left}th{width:40%;font-weight:600}"
+        + "ul{margin:0;padding-left:20px}li{margin:3px 0}summary{cursor:pointer;margin-top:10px}.note{color:#4b5563}"
+        + "button{margin-top:16px;min-height:40px;padding:0 20px;font-size:14px}"
+        + "</style></head><body>"
+        + "<p><b>" + escapeHtml_(sourceName) + "</b><br><span class='note'>읽기만 했습니다. 두 시트 모두 바뀐 것이 없습니다.</span></p>"
+        + section("block", "옮길 수 없는 이유")
+        + countsHtml + boardsHtml
+        + section("warn", "옮기기 전에 챙길 것")
+        + section("info", "알아 둘 것")
+        + "<button type='button' onclick='google.script.host.close()'>닫기</button>"
+        + "</body></html>";
+}
+
+/** [MoaFolio] 메뉴: 옛 시트 미리 점검(읽기 전용). */
+function precheckOldSheetMenu() {
+    const ui = requireSheetUi_();
+    const title = "옛 시트 미리 점검 (읽기 전용)";
+    const answer = ui.prompt(
+        title,
+        "예전에 쓰던 MoaFolio 시트의 주소를 붙여 넣어 주세요.\n옮길 수 있는 개수와 미리 챙길 것을 보여 줍니다. 두 시트 모두 바꾸지 않습니다.",
+        ui.ButtonSet.OK_CANCEL
+    );
+    if (answer.getSelectedButton() !== ui.Button.OK) return;
+    const sourceId = parseSpreadsheetIdInput_(answer.getResponseText());
+    if (!sourceId) {
+        ui.alert(title, "시트 주소가 아닙니다. 옛 시트를 연 뒤 주소창의 주소를 모두 복사해 붙여 넣어 주세요.", ui.ButtonSet.OK);
+        return;
+    }
+    const target = getSpreadsheet_();
+    if (sourceId === target.getId()) {
+        ui.alert(title, "지금 열려 있는 시트의 주소입니다. 예전에 쓰던 시트의 주소를 넣어 주세요.", ui.ButtonSet.OK);
+        return;
+    }
+    target.toast("옛 시트를 읽고 있습니다. 첨부 파일이 많으면 1분 넘게 걸릴 수 있습니다.", title, -1);
+    let source = null;
+    try {
+        source = SpreadsheetApp.openById(sourceId);
+    } catch (e) {
+        console.warn("옛 시트 열기 실패: ", e);
+        target.toast("옛 시트를 열지 못했습니다.", title, 3);
+        ui.alert(title, "옛 시트를 열 수 없습니다. 주소가 맞는지, 지금 계정에 그 시트를 볼 권한이 있는지 확인해 주세요.", ui.ButtonSet.OK);
+        return;
+    }
+    try {
+        const result = buildMigrationPrecheck_(source, target);
+        const html = HtmlService.createHtmlOutput(buildMigrationPrecheckHtml_(result, source.getName())).setWidth(520).setHeight(620);
+        target.toast("점검을 마쳤습니다.", title, 3);
+        ui.showModalDialog(html, title);
+    } catch (e) {
+        console.error("옛 시트 미리 점검 실패: ", e);
+        target.toast("점검하지 못했습니다.", title, 3);
+        ui.alert(title, "점검하지 못했습니다. 두 시트 모두 바뀐 것은 없습니다.\n\n" + (e && e.message ? e.message : e), ui.ButtonSet.OK);
+    }
 }
 
 /**

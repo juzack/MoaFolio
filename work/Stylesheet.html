@@ -11654,6 +11654,279 @@
       cursor: pointer;
     }
 
+    /* ===== 전시(발표 화면 자동 넘기기): 작품 왼쪽, 이름표 오른쪽 ===== */
+    .present-exhibit-menu {
+      position: absolute;
+      z-index: var(--z-raised-3);
+      top: 84px;
+      right: 24px;
+      width: min(420px, calc(100% - 24px));
+      max-height: calc(100% - 100px);
+      overflow-y: auto;
+      padding: 22px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 18px;
+      background: var(--surface-container-lowest);
+      color: var(--on-surface);
+      box-shadow: var(--shadow-modal);
+    }
+
+    .present-exhibit-menu[hidden],
+    .present-exhibit-missing[hidden],
+    .present-exhibit-image[hidden],
+    .present-exhibit-badge[hidden] {
+      display: none;
+    }
+
+    .present-exhibit-menu h2 {
+      margin: 0 0 4px;
+      color: inherit;
+      font-weight: 800;
+      font-size: 20px;
+    }
+
+    .present-exhibit-menu p {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .present-exhibit-label {
+      margin: 16px 0 8px;
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .present-exhibit-options {
+      display: flex;
+      gap: 8px;
+    }
+
+    .present-exhibit-option {
+      min-height: 44px;
+      flex: 1 1 0;
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      background: var(--surface-container-lowest);
+      color: var(--on-surface);
+      font: inherit;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .present-exhibit-option[aria-pressed="true"],
+    .present-exhibit-start {
+      border-color: var(--primary);
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+
+    .present-exhibit-start {
+      width: 100%;
+      min-height: 52px;
+      margin: 20px 0 12px;
+      border: 0;
+      border-radius: 12px;
+      font: inherit;
+      font-size: 17px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .present-exhibit-menu .present-exhibit-tip {
+      color: var(--on-surface-variant);
+      font-size: 13px;
+    }
+
+    html[data-classroom="on"] .present-exhibit-menu {
+      top: auto;
+      bottom: 84px;
+    }
+
+    .present-mode-overlay.is-exhibiting .present-topbar {
+      position: absolute;
+      top: 0;
+      right: 0;
+      left: 0;
+      border: 0;
+    }
+
+    html[data-classroom="on"] .present-mode-overlay.is-exhibiting .present-topbar {
+      top: auto;
+      bottom: 0;
+    }
+
+    .present-exhibit-controls {
+      transition: opacity 0.3s ease;
+    }
+
+    .present-mode-overlay.is-quiet,
+    .present-mode-overlay.is-quiet * {
+      cursor: none;
+    }
+
+    .present-mode-overlay.is-quiet .present-exhibit-controls {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .present-exhibit-stage {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(320px, 27%);
+      grid-template-rows: minmax(0, 1fr);
+      animation: presentExhibitIn 0.5s ease;
+    }
+
+    .present-exhibit-stage.is-leaving {
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    @keyframes presentExhibitIn {
+      from {
+        opacity: 0;
+      }
+    }
+
+    .present-exhibit-art {
+      position: relative;
+      display: flex;
+      min-width: 0;
+      min-height: 0;
+      align-items: center;
+      justify-content: center;
+      padding: 36px;
+      box-sizing: border-box;
+    }
+
+    /* 작은 그림(영상 미리보기 등)도 자리를 가득 채우되 비율은 지킨다 */
+    .present-exhibit-image {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .present-exhibit-missing {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      color: var(--surface-container-highest);
+      font-size: 24px;
+      font-weight: 700;
+    }
+
+    .present-exhibit-badge {
+      position: absolute;
+      bottom: 52px;
+      left: 50%;
+      padding: 10px 20px;
+      transform: translateX(-50%);
+      border-radius: 9999px;
+      background: var(--surface-topbar-dark);
+      color: var(--inverse-on-surface);
+      font-size: 20px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .present-exhibit-label-card {
+      display: flex;
+      min-width: 0;
+      min-height: 0;
+      flex-direction: column;
+      justify-content: center;
+      padding: 88px 48px;
+      border-left: 1px solid var(--border-dark-subtle);
+      box-sizing: border-box;
+    }
+
+    .present-exhibit-title {
+      flex: 0 0 auto;
+      margin: 0;
+      color: inherit;
+      font-size: clamp(26px, calc(42px * var(--present-text-scale)), 54px);
+      font-weight: 900;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
+    }
+
+    .present-exhibit-byline {
+      flex: 0 0 auto;
+      margin: 8px 0 18px;
+      color: var(--surface-container-highest);
+      font-size: clamp(18px, calc(25px * var(--present-text-scale)), 32px);
+    }
+
+    .present-exhibit-clip {
+      min-height: 0;
+      flex: 0 1 auto;
+      overflow: hidden;
+    }
+
+    .present-exhibit-clip.is-long {
+      -webkit-mask-image: linear-gradient(black 88%, transparent);
+      mask-image: linear-gradient(black 88%, transparent);
+    }
+
+    .present-exhibit-clip.is-long .present-exhibit-body {
+      padding-bottom: 3em;
+    }
+
+    .present-exhibit-body {
+      font-size: clamp(18px, calc(27px * var(--present-text-scale)), 36px);
+      line-height: 1.6;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .present-exhibit-body a {
+      color: var(--inverse-primary);
+    }
+
+    .present-exhibit-stage.is-text {
+      grid-template-columns: minmax(0, 1500px);
+      padding: 88px 120px;
+    }
+
+    .present-exhibit-stage.is-text .present-exhibit-label-card {
+      padding: 56px 76px;
+      border: 0;
+      border-radius: 22px;
+      background: var(--surface-container-lowest);
+      color: var(--on-surface);
+    }
+
+    .present-exhibit-stage.is-text .present-exhibit-title {
+      font-size: clamp(30px, calc(56px * var(--present-text-scale)), 72px);
+    }
+
+    .present-exhibit-stage.is-text .present-exhibit-byline {
+      color: var(--on-surface-variant);
+    }
+
+    .present-exhibit-stage.is-text .present-exhibit-body {
+      font-size: clamp(22px, calc(36px * var(--present-text-scale)), 46px);
+    }
+
+    .present-exhibit-stage.is-text .present-exhibit-body a {
+      color: var(--primary);
+    }
+
+    .present-exhibit-progress {
+      position: absolute;
+      z-index: var(--z-raised-3);
+      right: 0;
+      bottom: 0;
+      left: 0;
+      height: 6px;
+      transform: scaleX(0);
+      transform-origin: 0 50%;
+      background: var(--inverse-primary);
+      pointer-events: none;
+    }
+
     .present-key-hint {
       position: absolute;
       right: 24px;
@@ -11764,6 +12037,37 @@
         right: var(--space-3);
         width: auto;
         max-width: none;
+      }
+
+      /* 전시: 휴대폰은 작품 아래에 이름표 */
+      .present-exhibit-menu {
+        top: 68px;
+        right: 12px;
+      }
+
+      .present-exhibit-stage {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+      }
+
+      .present-exhibit-art {
+        padding: 12px;
+      }
+
+      .present-exhibit-label-card {
+        padding: 16px 20px 24px;
+        border-top: 1px solid var(--border-dark-subtle);
+        border-left: 0;
+      }
+
+      .present-exhibit-stage.is-text {
+        grid-template-rows: minmax(0, 1fr);
+        padding: 68px 12px 24px;
+      }
+
+      .present-exhibit-stage.is-text .present-exhibit-label-card {
+        padding: 24px 20px;
+        border: 0;
       }
 
       /* [v1.9.9] 휴대폰: 주제·위치와 단추를 한 줄에. 단추 글자는 줄이고(…보기, (Esc) 숨김), 그래도 넘치면 단추 줄만 옆으로 밀어 본다. */
@@ -13201,6 +13505,16 @@
         border-bottom: 0;
       }
 
+      .present-mode-overlay.is-exhibiting .present-topbar {
+        top: auto;
+        bottom: 0;
+      }
+
+      .present-exhibit-menu {
+        top: auto;
+        bottom: 84px;
+      }
+
       .present-fallback-notice {
         top: 16px;
       }
@@ -13314,11 +13628,17 @@
     }
 
     @media (max-width: 680px) {
+      /* [내 글] 칩이 보이는 학생·손님 휴대폰: 단추 사이가 한 칸 늘어난 만큼(4px, 374px 이하는 2px) 한 변을 더 줄인다. */
+      .top-header:has(.board-mine-chip:not([hidden])):has(#boardTeacherControls[hidden]) {
+        --hdr-btn: clamp(32px, calc((100vw - 44px) / 10), 38px);
+      }
+
+      /* 옆 도구 단추와 같은 크기(--hdr-btn)로 줄어야 좁은 휴대폰에서 도구 줄이 넘치지 않는다. */
       .header-controls .board-mine-chip {
-        min-height: 38px;
-        height: 38px;
-        width: 38px;
-        min-width: 38px;
+        min-height: var(--hdr-btn);
+        height: var(--hdr-btn);
+        width: var(--hdr-btn);
+        min-width: var(--hdr-btn);
         padding: 0;
       }
 
@@ -13565,10 +13885,10 @@
       }
     }
 
+    /* 위 [내 글] 칩 폭 계산의 아주 좁은 화면용(사이 2px) */
     @media (max-width: 374px) {
-      .header-controls .board-mine-chip {
-        width: 34px;
-        min-width: 34px;
+      .top-header:has(.board-mine-chip:not([hidden])):has(#boardTeacherControls[hidden]) {
+        --hdr-btn: clamp(30px, calc((100vw - 32px) / 10), 38px);
       }
     }
 
