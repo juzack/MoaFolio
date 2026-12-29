@@ -13326,8 +13326,8 @@
         display: none;
       }
 
-      /* 교사 머리글에 승인 대기 배지까지 있으면 한 줄에 다 들어가지 않아 칩을 접는다('내 글만'은 검색 패널에 그대로). */
-      .header-controls:has(> #pendingApprovalBadge:not([hidden])) > .board-mine-chip {
+      /* [v1.20.8] 교사는 도구 단추가 많아 칩까지 한 줄에 들어가지 않으므로 승인 대기와 상관없이 접는다('내 글만'은 검색 패널에 그대로). */
+      .header-controls:has(> #boardTeacherControls:not([hidden])) > .board-mine-chip {
         display: none;
       }
 
