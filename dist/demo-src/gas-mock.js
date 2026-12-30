@@ -482,7 +482,8 @@ function createMockGasEnv(options) {
   };
 
   // PropertiesService 모의 객체 (호출 횟수 추적)
-  const propsStore = new Map(Object.entries(opts.properties || {}));
+  // 시트 파일 자체는 아래 getFileById가 일부러 실패하므로, 시트를 만든 때(2025-01-01)는 저장된 값으로 준다.
+  const propsStore = new Map(Object.entries(Object.assign({ SHEET_CREATED: "mock-sheet-id|1735689600000" }, opts.properties || {})));
   const propsCounters = {
     getProperty: 0,
     setProperty: 0,
@@ -721,6 +722,7 @@ function createMockGasEnv(options) {
       return {
         getId() { return fid; },
         getName() { return "file_" + fid; },
+        getDateCreated() { return new Date("2026-01-01T00:00:00Z"); },
         getMimeType() { return "image/png"; },
         getUrl() { return "https://drive.google.com/file/d/" + fid + "/view"; },
         getBlob() {
@@ -830,8 +832,10 @@ function createMockGasEnv(options) {
     createHtmlOutput(html) {
       return { setWidth() { return this; }, setHeight() { return this; }, setTitle() { return this; }, getContent() { return html; } };
     },
-    createHtmlOutputFromFile() {
-      return { getContent() { return ""; } };
+    createHtmlOutputFromFile(name) {
+      const files = opts.htmlFiles || {};
+      const text = files[name] !== undefined ? files[name] : "MoaFolio-File: " + name + " " + (/^const APP_VERSION = "([0-9.]+)";/m.exec(source) || [])[1];
+      return { getContent() { return text; } };
     }
   };
 

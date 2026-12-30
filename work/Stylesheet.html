@@ -1,4 +1,7 @@
   <style>
+    /* 업데이트 점검용 표시. 지우지 마세요. */
+    .moafolio-file-mark { --moafolio-file: "MoaFolio-File: Stylesheet 1.22.0"; }
+
     /* 말줄임표(…)만 아래쪽에 찍히는 글꼴로 그린다. 한글 글꼴은 가운데 높이에 찍어 '...'과 어긋난다.
        긴 제목이 잘릴 때 브라우저가 붙이는 말줄임표에도 적용된다. */
     @font-face {
@@ -115,7 +118,6 @@
       --surface-media-dark: #000000;
       --surface-popover: #ffffff;
       --surface-glass-modal: rgba(255, 255, 255, 0.96);
-      --surface-glass-alert: #ffffff;
       --surface-glass-toast: #111318;
       --surface-subtle-hover: rgba(17, 19, 24, 0.05);
       --surface-scrim-dark: rgba(17, 19, 24, 0.72);
@@ -133,10 +135,8 @@
       --border-dashed-muted: rgba(91, 97, 112, 0.45);
       --border-glass: #dadde3;
       --border-glass-strong: #dadde3;
-      --border-glass-soft: #dadde3;
       --border-primary-soft: rgba(43, 77, 255, 0.25);
       --border-dark-subtle: rgba(255, 255, 255, 0.14);
-      --color-ink-strong: #111318;
       --color-ink-body: #2a2e37;
       --color-muted-text: #5b6170;
       --color-muted-text-subtle: #5b6170;
@@ -407,7 +407,6 @@
       --surface-media-dark: #000000;
       --surface-popover: rgba(255, 255, 255, 0.96);
       --surface-glass-modal: rgba(255, 255, 255, 0.75);
-      --surface-glass-alert: rgba(255, 255, 255, 0.4);
       --surface-glass-toast: rgba(255, 255, 255, 0.85);
       --surface-subtle-hover: rgba(25, 28, 33, 0.05);
       --surface-scrim-dark: rgba(25, 28, 33, 0.72);
@@ -424,10 +423,8 @@
       --border-dashed-muted: rgba(113, 119, 131, 0.35);
       --border-glass: rgba(255, 255, 255, 0.6);
       --border-glass-strong: rgba(255, 255, 255, 0.65);
-      --border-glass-soft: rgba(255, 255, 255, 0.4);
       --border-primary-soft: rgba(0, 93, 167, 0.2);
       --border-dark-subtle: rgba(255, 255, 255, 0.12);
-      --color-ink-strong: #111827;
       --color-ink-body: #4b5563;
       --color-muted-text: #5f6670;
       --color-muted-text-subtle: #6b7280;
@@ -537,7 +534,6 @@
       --inverse-primary: #1530c7;
       --surface-popover: #1a2238;
       --surface-glass-modal: rgba(22, 30, 53, 0.96);
-      --surface-glass-alert: #161e35;
       --surface-glass-toast: #1a2238;
       --surface-subtle-hover: rgba(125, 227, 255, 0.08);
       --surface-topbar-dark: #10162a;
@@ -549,10 +545,8 @@
       --border-dashed-muted: rgba(125, 227, 255, 0.4);
       --border-glass: rgba(125, 227, 255, 0.16);
       --border-glass-strong: rgba(125, 227, 255, 0.24);
-      --border-glass-soft: rgba(125, 227, 255, 0.12);
       --border-primary-soft: rgba(125, 227, 255, 0.35);
       --border-dark-subtle: rgba(125, 227, 255, 0.2);
-      --color-ink-strong: #e8ecf7;
       --color-ink-body: #c3cbe0;
       --color-muted-text: #9aa6c2;
       --color-muted-text-subtle: #9aa6c2;
@@ -734,7 +728,6 @@
       --color-danger-rose: #c91e3a;
       --color-danger-pdf: #c91e3a;
       --color-success: #1b8c4b;
-      --color-ink-strong: #1b1b1f;
       --color-ink-body: #2e2d33;
       --color-muted-text: #5e5a52;
       --color-muted-text-subtle: #5e5a52;
@@ -1081,11 +1074,6 @@
 
     .board-teacher-menu-wrap[hidden] {
       display: none;
-    }
-
-    .board-teacher-trigger {
-      min-height: 38px;
-      padding: 6px 12px;
     }
 
     .board-teacher-menu-panel {
@@ -2412,7 +2400,7 @@
     }
 
     .comment-reaction-button:disabled {
-      cursor: progress;
+      cursor: default;
     }
 
     .comment-reaction-static {
@@ -2695,8 +2683,8 @@
       align-items: center;
       justify-content: space-between;
       gap: var(--space-4);
-      padding: 10px 12px;
-      border-radius: 9999px;
+      padding: 6px 12px;
+      border-radius: var(--radius-control);
       background: var(--surface-container-lowest);
       color: var(--on-surface);
       font-size: 0.88rem;
@@ -4749,17 +4737,6 @@
         min-height: 44px;
       }
 
-      .board-teacher-trigger {
-        min-height: 44px;
-        padding: 4px 9px;
-        font-size: 0.78rem;
-        gap: var(--space-1);
-      }
-
-      .board-teacher-trigger > svg:first-child {
-        display: none;
-      }
-
       .pending-approval-badge {
         height: 32px;
         padding: 0 9px;
@@ -6088,6 +6065,24 @@
     .board-teacher-trigger svg {
       width: 20px;
       height: 20px;
+    }
+
+    /* 프로젝트 안 교사 메뉴: 네모난 도구 단추와 구분되는 동그란 아이콘. 연한 바탕이 교사 모드라는 표시다. */
+    .board-teacher-trigger {
+      width: 44px;
+      min-width: 44px;
+      padding: 0;
+      justify-content: center;
+      border-radius: 50%;
+      background: var(--primary-soft);
+      color: var(--primary);
+      box-shadow: none;
+    }
+
+    .board-teacher-trigger:hover,
+    .board-teacher-trigger[aria-expanded="true"] {
+      background: var(--primary);
+      color: var(--on-primary);
     }
 
     .lobby-menu-chevron {
@@ -9506,7 +9501,7 @@
         align-items: stretch;
       }
 
-      #editBoardModal .modal-form-col > :last-child,
+      #editBoardModal .modal-form-col > :last-child:not(.board-policy-section),
       #settingsModal .modal-form-col > :last-child {
         flex-grow: 1;
         margin-bottom: 0;
@@ -9895,9 +9890,6 @@
         /* [v1.20.6] 뒤쪽 손가락 크기 규칙(44px)보다 앞서도록 .header-controls로 좁혀 같은 38px로 맞춘다 */
         min-height: 38px;
         height: 38px;
-        padding: 0 10px;
-        font-size: 0.78rem;
-        gap: var(--space-1);
       }
 
       .pending-approval-badge {
@@ -10094,21 +10086,6 @@
         display: none;
       }
 
-      .board-teacher-trigger .board-teacher-label,
-      .board-teacher-trigger .lobby-menu-chevron {
-        display: none;
-      }
-
-      .board-teacher-trigger > svg:first-child {
-        display: inline-block;
-      }
-
-      .board-teacher-trigger {
-        width: 38px;
-        min-width: 38px;
-        padding: 0;
-        justify-content: center;
-      }
     }
 
     /* v1.6.4: 360px 같은 아주 좁은 폰에서도 머리글 도구가 한 줄에 들어가게 */
@@ -12327,16 +12304,9 @@
       border-radius: 24px;
     }
 
+    /* 모서리·여백·바탕은 다른 창과 같은 .modal-content 값을 그대로 쓴다. */
     #customAlertModal > .modal-content {
-      max-width: 400px;
-      padding: 2.2rem;
-      border: 1px solid var(--border-glass-soft);
-      border-radius: 24px;
-      background: var(--surface-glass-alert);
-      box-shadow: var(--shadow-glass-modal);
-      text-align: center;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      max-width: 440px;
     }
 
     /* 창 머리(제목·설명) */
@@ -12391,6 +12361,13 @@
       margin: 0;
       justify-content: flex-end;
       gap: var(--space-2);
+    }
+
+    /* 넓은 창: 위 상자가 단추 줄의 선에 붙지 않게 띄운다(세로가 낮은 화면은 아래 규칙에서 14px) */
+    @media (min-width: 1100px) {
+      #editBoardModal .modal-actions {
+        margin-top: var(--space-5);
+      }
     }
 
     #studentManageModal .modal-actions {
@@ -12451,8 +12428,25 @@
       text-align: center;
     }
 
+    /* 운영 정책: 줄마다 상자를 두르지 않고 얇은 선으로 나눈 목록. 설명은 그 스위치 바로 아래 붙인다. */
+    #editBoardModal .board-policy-section {
+      gap: 0;
+      align-content: start; /* 상자가 옆 칸 높이에 맞춰 늘어나도 줄 사이는 벌어지지 않게 */
+    }
+
+    #editBoardModal .board-policy-section .policy-switch {
+      padding: 4px 0;
+      border-top: 1px solid var(--border-subtle);
+      border-radius: 0;
+      background: transparent;
+    }
+
+    #editBoardModal .board-policy-status {
+      margin-bottom: 8px;
+    }
+
     #editBoardModal .policy-switch-note {
-      margin: -2px 0 8px;
+      margin: -4px 0 10px;
       font-size: 0.8rem;
       color: var(--on-surface-variant);
     }
@@ -12703,23 +12697,22 @@
       margin-top: 20px;
     }
 
-    /* 알림·확인 창 */
-    #customAlertIcon {
-      display: flex;
-      justify-content: center;
-      margin-bottom: 12px;
-      color: var(--primary);
+    #topicModal .modal-header-text {
+      margin-bottom: 4px;
     }
 
+    /* 알림·확인 창 */
     #customAlertTitle {
-      margin: 0 0 10px 0;
-      font-size: 1.5rem;
+      margin: 0 0 8px 0;
+      font-size: 1.6rem;
       font-weight: 800;
-      color: var(--color-ink-strong);
+      line-height: 1.35;
+      word-break: keep-all;
+      color: var(--on-surface);
     }
 
     #customAlertMessage {
-      margin: 0 0 24px 0;
+      margin: 0;
       font-size: 0.95rem;
       font-weight: 500;
       line-height: 1.6;
@@ -12729,24 +12722,10 @@
 
     #customAlertButtons {
       display: flex;
-      justify-content: center;
+      flex-wrap: wrap;
+      justify-content: flex-end;
       gap: var(--space-3);
-      margin-top: 20px;
-    }
-
-    /* 알림·확인 창 버튼은 예전 크기(위아래 12px, 굵기 800)를 지킨다. 버튼 하나뿐인 알림은 좌우를 더 넓게. */
-    #customAlertButtons .btn {
-      padding: 12px 24px;
-      font-weight: 800;
-      line-height: normal;
-    }
-
-    #customAlertButtons .btn:only-child {
-      padding-inline: 32px;
-    }
-
-    #customAlertButtons .btn--secondary {
-      font-weight: 700;
+      margin-top: 32px;
     }
 
     /* JS가 만드는 HTML */
@@ -14303,8 +14282,7 @@
 
     @media (min-width: 681px) and (max-width: 1239px) {
       .header-controls .board-mine-chip-label,
-      .header-controls .board-present-label,
-      .header-controls .board-teacher-label {
+      .header-controls .board-present-label {
         display: none;
       }
 
@@ -14523,20 +14501,6 @@
         min-height: 40px;
         padding-top: 4px;
         padding-bottom: 4px;
-      }
-
-      /* 상자가 옆 칸 높이에 맞춰 늘어나도 스위치 사이는 벌어지지 않게 */
-      #editBoardModal .board-policy-section {
-        align-content: start;
-        gap: 6px;
-      }
-
-      #editBoardModal .policy-switch {
-        padding: 7px 12px;
-      }
-
-      #editBoardModal .policy-switch-note {
-        margin: 0 0 4px;
       }
 
       #editBoardModal .modal-actions,

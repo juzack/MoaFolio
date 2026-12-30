@@ -3,6 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
+  <meta name="moafolio-file" content="MoaFolio-File: Index 1.22.0">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Moafolio 대시보드</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -263,10 +264,8 @@
       <div id="boardTeacherControls" class="lobby-menu board-teacher-menu-wrap" hidden>
         <button type="button" id="boardTeacherMenuTrigger" class="lobby-menu-trigger board-teacher-trigger"
           data-action="toggle-board-teacher-menu" aria-haspopup="menu" aria-expanded="false"
-          aria-controls="boardTeacherMenu" aria-label="교사 메뉴">
+          aria-controls="boardTeacherMenu" aria-label="교사 메뉴" title="교사 메뉴">
           <span class="ui-icon" data-icon="teacher"></span>
-          <span class="board-teacher-label">교사</span>
-          <span class="ui-icon" data-icon="chevron-down" data-class="lobby-menu-chevron"></span>
         </button>
         <div id="boardTeacherMenu" class="lobby-menu-panel board-teacher-menu-panel" role="menu" aria-label="교사 관리 메뉴" hidden>
           <button type="button" role="menuitem" data-action="present-board" class="lobby-menu-item board-present-menu-item"><span class="ui-icon" data-icon="presentation"></span><span>발표</span></button>
@@ -362,7 +361,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.21.5</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.22.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -545,7 +544,9 @@
 
   <div class="modal-overlay" id="topicModal">
     <div class="modal-content dialog" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="topicModalTitle"><button type="button" class="modal-close" data-action="close-modal" data-modal="topicModal" aria-label="닫기">&times;</button>
-      <h2 id="topicModalTitle" class="display-font">새 주제 추가</h2>
+      <div class="modal-header-text">
+        <h2 id="topicModalTitle" class="display-font">새 주제 추가</h2>
+      </div>
       <label class="input-label input-label--first topic-names-label" for="newTopicName">주제 이름</label>
       <textarea id="newTopicName" class="topic-names-input" rows="4" placeholder="예) 1단원: 색채의 이해&#10;2단원: 형태와 공간" aria-describedby="topicNamesHint" required></textarea>
       <p id="topicNamesHint" class="topic-names-hint">한 줄에 하나씩 쓰면 여러 주제를 한 번에 만들어요. (줄마다 50자, 한 번에 30개까지) 넣은 이름은 고친 뒤 [주제 만들기]로 만들어요.</p>
@@ -1071,7 +1072,7 @@
         <label class="input-label" for="bulkStudentNames">학생 이름</label>
         <textarea id="bulkStudentNames" class="bulk-student-names"
           placeholder="홍길동&#10;김모아&#10;이폴리오"></textarea>
-        <p class="bulk-register-note">임시 비밀번호는 결과에서 복사하거나 인쇄할 수 있습니다. 이 창을 닫으면 다시 볼 수 없으며, 학생이 처음 로그인하면 비밀번호가 변경됩니다.</p>
+        <p class="bulk-register-note">임시 비밀번호는 결과에서 복사하거나 인쇄할 수 있습니다. 이 창을 닫으면 다시 볼 수 없으니 꼭 챙겨 주세요. 학생은 이 비밀번호를 계속 씁니다.</p>
         <p id="bulkRegisterStatus" class="m6-status" role="status" aria-live="polite" hidden></p>
         <div class="modal-actions">
           <button type="button" class="cancel-btn" data-action="close-modal" data-modal="bulkRegisterModal">취소</button>
@@ -1081,7 +1082,7 @@
       <section id="bulkResultsPrintRegion" class="bulk-results-print-region" hidden aria-labelledby="bulkResultsHeading">
         <h3 id="bulkResultsHeading">등록 결과</h3>
         <p id="bulkResultsSummary" class="bulk-results-summary"></p>
-        <p class="bulk-register-note">임시 비밀번호는 이 창을 닫으면 다시 볼 수 없습니다. 학생이 처음 로그인하면 비밀번호가 변경됩니다.</p>
+        <p class="bulk-register-note">임시 비밀번호는 이 창을 닫으면 다시 볼 수 없습니다. 학생은 이 비밀번호를 계속 쓰며, 잊으면 학생 관리에서 초기화할 수 있습니다.</p>
         <div class="bulk-results-table-wrap">
           <table class="bulk-results-table">
             <thead>
@@ -1297,9 +1298,6 @@
   <!-- 커스텀 알림/확인 모달 다이얼로그 (alert/confirm 대체용) -->
   <div class="modal-overlay" id="customAlertModal" style="display: none;">
     <div class="modal-content dialog" data-dialog="alert" role="alertdialog" aria-modal="true" aria-labelledby="customAlertTitle" aria-describedby="customAlertMessage">
-      <div id="customAlertIcon">
-        <span class="ui-icon" data-icon="info" data-size="48"></span>
-      </div>
       <h2 id="customAlertTitle" class="display-font">알림</h2>
       <p id="customAlertMessage"></p>
       <div id="customAlertButtons">

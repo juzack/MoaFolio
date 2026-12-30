@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.21.5";
+const APP_VERSION = "1.22.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -45,6 +45,9 @@ const USERS_CACHE_KEY = "AUTH_USERS_CACHE";
 const USERS_CACHE_TTL_SEC = 60;
 const RATE_LIMIT_MAX = 5;
 const RATE_LIMIT_WINDOW_SEC = 300;
+// 암호는 접속한 사람마다 따로 센다(한 학생이 틀려도 반 전체가 막히지 않게). 마구 넣어 보는 것은 전체 상한이 막는다.
+const RATE_LIMIT_SHARED_MAX = 60;
+const RATE_LIMIT_STUDENT_NAME_MAX = 20;
 // [2026-11-27] M2a 보드 grant 상한, 보드 메타/세대 캐시(TTL 60초) 및 에포크 키, 캐시 크기 상한(CacheService 키당 100KB 한도 대비)
 const MAX_BOARD_GRANTS = 50;
 const MAX_CACHE_BYTES = 90 * 1024;
@@ -1886,6 +1889,24 @@ function recordRateLimitFailure_(key, windowSec) {
     return entry;
 }
 
+/** 접속한 사람을 가리는 값. 세션이 없으면 한 칸을 함께 쓴다. */
+function rateLimitPersonKey_(session) {
+    const id = session && (session.guestId || (session.identity && session.identity.userId));
+    return id ? String(id) : "ANON";
+}
+
+/** 사람별 제한(5회)과 전체 상한을 함께 본다. 하나라도 넘었으면 막는다. */
+function checkSharedRateLimit_(baseKey, person, sharedMax) {
+    const own = checkRateLimit_(baseKey + "|" + person, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_SEC);
+    if (!own.allowed) return own;
+    return checkRateLimit_(baseKey, sharedMax, RATE_LIMIT_WINDOW_SEC);
+}
+
+function recordSharedRateLimitFailure_(baseKey, person) {
+    recordRateLimitFailure_(baseKey + "|" + person, RATE_LIMIT_WINDOW_SEC);
+    recordRateLimitFailure_(baseKey, RATE_LIMIT_WINDOW_SEC);
+}
+
 function clearRateLimit_(key) {
     try {
         CacheService.getScriptCache().remove(key);
@@ -3525,7 +3546,8 @@ function handleVerifyBoardPassword_(data) {
     }
 
     const rlKey = "RL_BOARD_" + boardId;
-    const rl = checkRateLimit_(rlKey, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_SEC);
+    const rlPerson = rateLimitPersonKey_(auth.session);
+    const rl = checkSharedRateLimit_(rlKey, rlPerson, RATE_LIMIT_SHARED_MAX);
     if (!rl.allowed) {
         return JSONResponse_({
             success: false,
@@ -3552,7 +3574,7 @@ function handleVerifyBoardPassword_(data) {
 
     const inputPassword = String((data && data.password) || "").trim();
     if (constantTimeEquals_(savedBoardPw, inputPassword)) {
-        clearRateLimit_(rlKey);
+        clearRateLimit_(rlKey + "|" + rlPerson);
         const boardGen = syncSecretGeneration_("BOARD_" + boardId, savedBoardPw);
         invalidateBoardGenCache_(boardId);
         const latestSess = readSession_(data.session);
@@ -3575,7 +3597,7 @@ function handleVerifyBoardPassword_(data) {
         saveSession_(String(data.session).trim(), latestSess);
         return JSONResponse_({ success: true });
     } else {
-        recordRateLimitFailure_(rlKey, RATE_LIMIT_WINDOW_SEC);
+        recordSharedRateLimitFailure_(rlKey, rlPerson);
         return JSONResponse_({
             success: false,
             code: "INVALID_CREDENTIALS",
@@ -4963,12 +4985,17 @@ function uploadFileToDrive_(fileData, fileName, fileMimeType, boardName, authorN
 }
 
 function doGet(e) {
+    // [업데이트 점검] 시트 메뉴 '새 버전 확인'이 배포된 웹앱에 버전만 묻는다. 학생 자료는 읽지 않는다.
+    if (e && e.parameter && e.parameter.action === "version") {
+        return JSONResponse_(buildDeployedVersionInfo_());
+    }
     // 접속 시 자동으로 시트 컬럼 및 드라이브 저장 공간 초기화 진행
     // [성능] 드라이브 폴더 확인은 6시간에 한 번만(업로드 때는 항상 다시 확인한다).
     try {
         const pageCache = CacheService.getScriptCache();
         if (pageCache.get("FOLDER_CHECKED_OK") !== "1") {
             getDynamicFolderId_();
+            stampSheetIdIfBlank_();
             try { pageCache.put("FOLDER_CHECKED_OK", "1", SESSION_TTL_SEC); } catch (cacheErr) {}
         }
     } catch(err) {
@@ -7847,7 +7874,6 @@ function checkAndInitSchema_() {
         ["Upload_Progress_Mode", "BOTTOM_RIGHT"],
         ["Masonry_Layout_Mode", "MASONRY"],
         ["Web_App_URL", ""],
-        ["Test_Deployment_URL", ""],
         ["Is_Global_Frozen", "FALSE"],
         ["Default_Permission_Level", "Editor"],
         ["Trash_Retention_Days", "30"],
@@ -8229,7 +8255,8 @@ function handleStudentLogin_(data) {
     }
 
     const rlKey = "RL_STU_" + userName;
-    const rl = checkRateLimit_(rlKey, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_SEC);
+    const rlPerson = rateLimitPersonKey_(readSession_(data && data.session));
+    const rl = checkSharedRateLimit_(rlKey, rlPerson, RATE_LIMIT_STUDENT_NAME_MAX);
     if (!rl.allowed) {
         return JSONResponse_({
             success: false,
@@ -8295,7 +8322,7 @@ function handleStudentLogin_(data) {
             }
 
             if (matched) {
-                clearRateLimit_(rlKey);
+                clearRateLimit_(rlKey + "|" + rlPerson);
                 const pwFp = computeFingerprint_(finalStoredPw);
                 const identity = { kind: "student", userId: userId, userName: userName, pwFp: pwFp };
                 const rotated = rotateSession_(data && data.session, identity);
@@ -8308,13 +8335,13 @@ function handleStudentLogin_(data) {
                     role: role
                 });
             } else {
-                recordRateLimitFailure_(rlKey, RATE_LIMIT_WINDOW_SEC);
+                recordSharedRateLimitFailure_(rlKey, rlPerson);
                 return JSONResponse_({ success: false, code: "INVALID_CREDENTIALS", message: "비밀번호가 일치하지 않습니다." });
             }
         }
     }
 
-    recordRateLimitFailure_(rlKey, RATE_LIMIT_WINDOW_SEC);
+    recordSharedRateLimitFailure_(rlKey, rlPerson);
     return JSONResponse_({ success: false, code: "INVALID_CREDENTIALS", message: "가입 정보가 없는 이름입니다." });
 }
 
@@ -8461,7 +8488,8 @@ function handleVerifyViewPassword_(data) {
         return JSONResponse_(auth.error);
     }
 
-    const rl = checkRateLimit_("RL_VIEW", RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_SEC);
+    const rlPerson = rateLimitPersonKey_(auth.session);
+    const rl = checkSharedRateLimit_("RL_VIEW", rlPerson, RATE_LIMIT_SHARED_MAX);
     if (!rl.allowed) {
         return JSONResponse_({
             success: false,
@@ -8480,7 +8508,7 @@ function handleVerifyViewPassword_(data) {
     }
     
     if (constantTimeEquals_(savedViewPassword, inputPassword)) {
-        clearRateLimit_("RL_VIEW");
+        clearRateLimit_("RL_VIEW|" + rlPerson);
         const viewGen = syncSecretGeneration_("VIEW", savedViewPassword);
         invalidateSettingsCache_();
         const latestSess = readSession_(data.session);
@@ -8496,7 +8524,7 @@ function handleVerifyViewPassword_(data) {
         saveSession_(String(data.session).trim(), latestSess);
         return JSONResponse_({ success: true });
     } else {
-        recordRateLimitFailure_("RL_VIEW", RATE_LIMIT_WINDOW_SEC);
+        recordSharedRateLimitFailure_("RL_VIEW", rlPerson);
         return JSONResponse_({ success: false, code: "INVALID_CREDENTIALS", message: "보기 암호가 틀렸습니다." });
     }
 }
@@ -8604,6 +8632,84 @@ function getLatestReleaseInfo_(force) {
     return info;
 }
 
+// ---- 업데이트 점검: 파일 하나를 빠뜨리거나, 저장만 하고 배포하지 않은 것을 알아챈다 ----
+// 화면 파일마다 "MoaFolio-File: <이름> <버전>" 표시가 들어 있다. 이름까지 적어 두어 다른 파일에 붙여 넣은 것도 가린다.
+const HTML_FILE_NAMES_ = ["Index", "JavaScript", "Stylesheet"];
+
+/** 파일마다 들어 있는 버전. { "code.gs": "1.2.3", Index: "", ... } 표시가 없으면 빈 글자(옛 버전이거나 다른 내용). */
+function readInstalledFileVersions_() {
+    const versions = { "code.gs": APP_VERSION };
+    HTML_FILE_NAMES_.forEach(function (name) {
+        let found = "";
+        try {
+            const m = /MoaFolio-File: ([A-Za-z]+) (\d+\.\d+\.\d+)/.exec(HtmlService.createHtmlOutputFromFile(name).getContent());
+            if (m && m[1] === name) found = m[2];
+        } catch (e) {
+            console.warn(name + " 파일을 읽지 못함: ", e);
+        }
+        versions[name] = found;
+    });
+    return versions;
+}
+
+/** 가장 새 파일과 버전이 다른(덜 바뀐) 파일. 반환: { newest, files: ["JavaScript.html", ...] } */
+function findOutdatedFiles_() {
+    const versions = readInstalledFileVersions_();
+    const names = Object.keys(versions);
+    let newest = APP_VERSION;
+    names.forEach(function (n) {
+        if (versions[n] && compareAppVersions_(versions[n], newest) > 0) newest = versions[n];
+    });
+    const files = names.filter(function (n) { return versions[n] !== newest; })
+        .map(function (n) { return n === "code.gs" ? n : n + ".html"; });
+    return { newest: newest, files: files };
+}
+
+/** 시트를 알아보는 짧은 표시. 시트 주소는 알 수 없다. */
+function sheetFingerprint_() {
+    return computeSha256Hex_("moafolio-sheet:" + getSpreadsheet_().getId()).substring(0, 16);
+}
+
+/** 배포된 웹앱이 시트 메뉴의 물음에 답하는 값(버전과 시트 표시뿐). */
+function buildDeployedVersionInfo_() {
+    return { app: "MoaFolio", version: APP_VERSION, sheet: sheetFingerprint_() };
+}
+
+/**
+ * 학생이 여는 주소에 지금 배포된 버전을 묻는다.
+ * state: "none"(주소 없음) "ok"(답 받음) "old"(이 물음을 모르는 옛 버전) "unknown"(확인 못 함)
+ */
+function probeDeployedWebApp_(url) {
+    const clean = normalizeSheetText_(url);
+    if (!isValidGuidedWebAppUrl_(clean)) return { state: "none", version: "", sameSheet: true };
+    try {
+        const res = UrlFetchApp.fetch(clean + "?action=version", { muteHttpExceptions: true, followRedirects: true });
+        const body = res.getResponseCode() === 200 ? String(res.getContentText() || "") : "";
+        let info = null;
+        try { info = JSON.parse(body); } catch (e) { info = null; }
+        if (info && info.app === "MoaFolio" && /^\d+\.\d+\.\d+$/.test(String(info.version))) {
+            return { state: "ok", version: String(info.version), sameSheet: info.sheet === sheetFingerprint_() };
+        }
+        const m = /site-footer-version[^v]{0,24}v(\d+\.\d+\.\d+)/.exec(body);
+        if (m) return { state: "old", version: m[1], sameSheet: true };
+    } catch (e) {
+        console.warn("배포된 버전 확인 실패: ", e);
+    }
+    return { state: "unknown", version: "", sameSheet: true };
+}
+
+/** 교사 화면용: 배포된 파일들의 버전이 섞였는지. 이상이 없었던 결과만 6시간 기억한다. */
+function findOutdatedFilesCached_() {
+    const key = "FILES_OK_" + APP_VERSION;
+    const cache = CacheService.getScriptCache();
+    if (cache.get(key) === "1") return { newest: APP_VERSION, files: [] };
+    const res = findOutdatedFiles_();
+    if (res.files.length === 0) {
+        try { cache.put(key, "1", SESSION_TTL_SEC); } catch (e) {}
+    }
+    return res;
+}
+
 /**
  * [2026-12-13] 교사 화면의 새 버전 알림용. 교사(관리자)만 부를 수 있다.
  */
@@ -8611,6 +8717,10 @@ function handleCheckAppUpdate_(data) {
     const auth = requireAdminOrForbidden_(data && data.session);
     if (!auth.ok) {
         return JSONResponse_(auth.error);
+    }
+    const outdated = findOutdatedFilesCached_();
+    if (outdated.files.length > 0) {
+        return JSONResponse_({ success: true, current: APP_VERSION, hasUpdate: false, incomplete: outdated });
     }
     const latest = getLatestReleaseInfo_(false);
     if (!latest || !updateCheckPolicy_(latest).active || compareAppVersions_(latest.version, APP_VERSION) <= 0) {
@@ -9437,9 +9547,13 @@ function purgeTrashOpsInternal_(opIds) {
     // 잠금 해제 후 Drive 첨부 파일 휴지통 이동
     // [v1.6.7] 옮기지 못한 파일 ID를 모아 돌려준다. 시트 행은 이미 지웠으므로 영구 삭제 자체는 성공으로 둔다.
     let trashedFiles = 0;
+    let keptFiles = 0;
     const failedFileIds = [];
     for (let i = 0; i < fileIdsToTrash.length; i++) {
-        if (trashDriveFileSafe_(fileIdsToTrash[i])) {
+        const age = fileAgeVsSheet_(fileIdsToTrash[i]);
+        if (age === "older") {
+            keptFiles++;
+        } else if (age === "own" && trashDriveFileSafe_(fileIdsToTrash[i])) {
             trashedFiles++;
         } else {
             failedFileIds.push(fileIdsToTrash[i]);
@@ -9449,7 +9563,7 @@ function purgeTrashOpsInternal_(opIds) {
         console.warn("영구 삭제 뒤 첨부 파일 " + failedFileIds.length + "개를 Drive 휴지통으로 옮기지 못했습니다: " + failedFileIds.join(","));
     }
 
-    return { ok: true, purgedRows: purgedRows, trashedFiles: trashedFiles, failedFileIds: failedFileIds, unshare: unshare };
+    return { ok: true, purgedRows: purgedRows, trashedFiles: trashedFiles, keptFiles: keptFiles, failedFileIds: failedFileIds, unshare: unshare };
 }
 
 /**
@@ -9458,6 +9572,7 @@ function purgeTrashOpsInternal_(opIds) {
  */
 function appendPurgeDriveWarning_(response, result) {
     const failed = (result && Array.isArray(result.failedFileIds)) ? result.failedFileIds : [];
+    if (result && result.keptFiles > 0) response.driveKept = result.keptFiles;
     if (failed.length > 0) {
         response.driveWarning = failed.length;
         response.failedFileIds = failed.slice();
@@ -9750,6 +9865,61 @@ function readActiveFileIdRefsSafe_() {
     }
 }
 
+// 시트를 '사본 만들기'로 복사하면 두 시트가 같은 첨부 파일을 가리킨다. 사본에서 지워도 원래 시트의 사진이
+// 사라지지 않게, 이 시트가 만들어지기 전에 올라온 파일은 공유를 끄지도 휴지통으로 보내지도 않는다.
+// 원래 시트를 더 쓰지 않으면 교사가 시트 메뉴에서 이 보호를 풀 수 있다(Settings의 Old_Files_Owner).
+let SHEET_CREATED_MS_MEMO_ = null;
+let OLD_FILES_OWNED_MEMO_ = null;
+let OLDER_FILE_MEMO_ = {};
+
+/** 이 시트가 만들어진 시각(ms). 알 수 없으면 0. */
+function getSheetCreatedMs_() {
+    if (SHEET_CREATED_MS_MEMO_ !== null) return SHEET_CREATED_MS_MEMO_;
+    let ms = 0;
+    try {
+        const ssId = getSpreadsheet_().getId();
+        const props = PropertiesService.getScriptProperties();
+        const saved = String(props.getProperty("SHEET_CREATED") || "").split("|");
+        if (saved[0] === ssId && Number(saved[1]) > 0) {
+            ms = Number(saved[1]);
+        } else {
+            ms = Number(DriveApp.getFileById(ssId).getDateCreated().getTime()) || 0;
+            if (ms > 0) props.setProperty("SHEET_CREATED", ssId + "|" + ms);
+        }
+    } catch (e) {
+        console.warn("시트가 만들어진 때를 읽지 못함: ", e);
+        ms = 0;
+    }
+    SHEET_CREATED_MS_MEMO_ = ms;
+    return ms;
+}
+
+const FILE_AGE_UNKNOWN_REASON = "파일을 만든 때를 읽지 못해 그대로 두고 대기";
+
+/**
+ * 첨부 파일이 이 시트보다 먼저 만들어졌는지.
+ * "older": 원래 시트의 첨부(건드리지 않음), "own": 이 시트의 첨부, "unknown": 만든 때를 읽지 못함(건드리지 않고 나중에 다시 시도).
+ */
+function fileAgeVsSheet_(fileId) {
+    const id = String(fileId || "").trim();
+    if (!id) return "unknown";
+    if (OLDER_FILE_MEMO_[id]) return OLDER_FILE_MEMO_[id];
+    try {
+        if (OLD_FILES_OWNED_MEMO_ === null) {
+            OLD_FILES_OWNED_MEMO_ = normalizeSheetText_(getAppSettings_().Old_Files_Owner) === getSpreadsheet_().getId();
+        }
+        if (OLD_FILES_OWNED_MEMO_) return "own";
+        const sheetMs = getSheetCreatedMs_();
+        const fileMs = sheetMs > 0 ? Number(DriveApp.getFileById(id).getDateCreated().getTime()) : 0;
+        if (!(fileMs > 0)) return "unknown";
+        OLDER_FILE_MEMO_[id] = fileMs < sheetMs ? "older" : "own";
+        return OLDER_FILE_MEMO_[id];
+    } catch (e) {
+        console.warn("첨부 파일을 만든 때를 읽지 못함 (" + id + "): ", e);
+        return "unknown";
+    }
+}
+
 /** Drive 파일 하나의 공유를 바꾼다. makePrivate가 true면 비공개, false면 링크가 있는 모든 사용자 · 보기. */
 function setDriveFileSharingState_(fileId, makePrivate) {
     const file = DriveApp.getFileById(fileId);
@@ -9773,7 +9943,7 @@ function shortDriveError_(e) {
  */
 function syncDriveFileSharing_(fileIds, desired, opts) {
     const o = opts || {};
-    const result = { okIds: [], skippedIds: [], failed: [], deferredIds: [], queued: false };
+    const result = { okIds: [], skippedIds: [], keptIds: [], failed: [], deferredIds: [], queued: false };
     const ids = uniqueShareFileIds_(fileIds);
     if (ids.length === 0) return result;
 
@@ -9820,6 +9990,15 @@ function syncDriveFileSharing_(fileIds, desired, opts) {
                 continue;
             }
             attempted++;
+            const age = makePrivate ? fileAgeVsSheet_(fid) : "own";
+            if (age === "older") {
+                result.keptIds.push(fid);
+                continue;
+            }
+            if (age === "unknown") {
+                result.failed.push({ fileId: fid, reason: FILE_AGE_UNKNOWN_REASON });
+                continue;
+            }
             try {
                 setDriveFileSharingState_(fid, makePrivate);
                 changed.push(fid);
@@ -9918,6 +10097,8 @@ function listUnfinishedShareFileIds_(shareResult) {
  */
 function appendDriveShareWarning_(response, shareResult) {
     const notDone = listUnfinishedShareFileIds_(shareResult);
+    const kept = shareResult && Array.isArray(shareResult.keptIds) ? shareResult.keptIds.length : 0;
+    if (kept > 0) response.driveKept = kept;
     if (notDone.length > 0) {
         response.driveWarning = notDone.length;
         response.failedFileIds = notDone;
@@ -10078,6 +10259,15 @@ function runDriveSharePendingInternal_(options) {
             index++;
             inBatch++;
             const makePrivate = !refs[fid];
+            const age = makePrivate ? fileAgeVsSheet_(fid) : "own";
+            if (age === "older") {
+                done[fid] = "KEPT";
+                continue;
+            }
+            if (age === "unknown") {
+                errors[fid] = FILE_AGE_UNKNOWN_REASON;
+                continue;
+            }
             try {
                 setDriveFileSharingState_(fid, makePrivate);
                 changed.push({ fileId: fid, makePrivate: makePrivate });
@@ -10105,6 +10295,7 @@ function runDriveSharePendingInternal_(options) {
     out.partial = index < ids.length;
     Object.keys(done).forEach(function (fid) {
         if (done[fid] === DRIVE_SHARE_PRIVATE) out.madePrivate++;
+        else if (done[fid] === "KEPT") out.kept = (out.kept || 0) + 1;
         else out.madeShared++;
     });
     out.failed = Object.keys(errors).length;
@@ -10188,6 +10379,7 @@ function processDriveSharePendingMenu() {
         "실패한 파일: " + res.failed + "개",
         "남은 파일: " + res.remaining + "개"
     ];
+    if (res.kept) lines.push("원래 시트의 파일이라 그대로 둔 파일: " + res.kept + "개");
     if (res.partial) {
         lines.push("");
         lines.push("시간이 모자라 일부만 정리했어요. 메뉴를 다시 실행하면 이어서 정리해요.");
@@ -13396,10 +13588,123 @@ function handleExportBoardCsv_(data) {
 }
 
 /**
+ * 쓰던 시트를 '사본 만들기'로 복사한 것인지. Settings의 Sheet_ID(이 시트 번호를 적어 둔 값)가 지금 번호와 다르면 사본이다.
+ * 글도 프로젝트도 없는 빈 시트(템플릿에서 막 만든 것)는 사본으로 치지 않는다.
+ */
+function isCopiedSheet_(savedSheetId, ssOpt) {
+    const saved = normalizeSheetText_(savedSheetId);
+    if (!saved) return false;
+    const ss = ssOpt || getSpreadsheet_();
+    if (saved === ss.getId()) return false;
+    return ["Boards", "Posts"].some(function (name) {
+        const sheet = ss.getSheetByName(name);
+        return Boolean(sheet && sheet.getLastRow() > 1);
+    });
+}
+
+/** Settings 탭에 값을 쓴다(없으면 줄을 더한다). 잠금은 부르는 쪽이 잡는다. */
+function upsertSettingValue_(settingsSheet, key, value) {
+    const values = settingsSheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+        if (String(values[i][0] || "").trim().toLowerCase() === key.toLowerCase()) {
+            settingsSheet.getRange(i + 1, 1).setValue(key);
+            settingsSheet.getRange(i + 1, 2).setValue(value);
+            return;
+        }
+    }
+    settingsSheet.appendRow([key, value]);
+}
+
+/** 복사할 때 따라온 원래 시트의 개발용(/dev) 주소를 비운다. 그 줄이 없으면 아무것도 하지 않는다. */
+function clearCopiedTestUrl_(settingsSheet) {
+    const values = settingsSheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+        if (normalizeSheetText_(values[i][0]).toLowerCase() === "test_deployment_url") settingsSheet.getRange(i + 1, 2).setValue("");
+    }
+}
+
+/** 웹앱이 열릴 때 이 시트의 번호가 아직 적혀 있지 않으면 적어 둔다. 못 적어도 화면은 그대로 연다. */
+function stampSheetIdIfBlank_() {
+    try {
+        if (normalizeSheetText_(getAppSettings_().Sheet_ID)) return;
+        const lock = LockService.getScriptLock();
+        if (!lock.tryLock(1000)) return;
+        try {
+            const sheet = getSpreadsheet_().getSheetByName("Settings");
+            if (sheet && !normalizeSheetText_(getAppSettings_().Sheet_ID)) {
+                upsertSettingValue_(sheet, "Sheet_ID", getSpreadsheet_().getId());
+                SpreadsheetApp.flush();
+            }
+        } finally {
+            try { lock.releaseLock(); } catch (e) {}
+        }
+    } catch (e) {
+        console.warn("시트 번호를 적지 못함: ", e);
+    }
+}
+
+/**
+ * [MoaFolio] 메뉴(사본일 때만 보임): 복사한 시트를 어떻게 쓸지 고른다.
+ * 고르지 않거나 창을 닫으면 아무것도 바꾸지 않는다.
+ */
+function copiedSheetMenu() {
+    const ui = requireSheetUi_();
+    const title = "이 시트는 복사한 시트예요";
+    if (!isCopiedSheet_(getAppSettings_().Sheet_ID)) {
+        ui.alert("복사한 시트 확인", "이 시트는 확인할 것이 없어요.", ui.ButtonSet.OK);
+        return;
+    }
+    const use = ui.alert(
+        title,
+        "글과 설정은 복사됐지만, 사진·파일은 원래 시트와 같은 것을 함께 쓰고 있어요.\n\n" +
+        "이 시트를 새 웹앱으로 쓸까요?\n\n" +
+        "[예] 따라온 원래 시트의 웹앱 주소를 지워요. 그다음 2단계에서 이 시트를 새로 배포하면 돼요.\n" +
+        "[아니요] 보관용으로 둬요. 아무것도 바꾸지 않아요.",
+        ui.ButtonSet.YES_NO
+    );
+    if (use !== ui.Button.YES) return;
+
+    const original = ui.alert(
+        "원래 시트도 계속 쓰나요?",
+        "[예] 이 시트에서 글을 지워도 복사하기 전에 올린 사진·파일은 그대로 둬요. 잘 모르겠으면 [예]를 누르세요.\n\n" +
+        "[아니요] 이 시트에서 지우면 그 사진·파일도 함께 닫고 휴지통으로 보내요. 원래 시트에서도 보이지 않게 돼요.",
+        ui.ButtonSet.YES_NO
+    );
+    const ownsOldFiles = original === ui.Button.NO;
+
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(WRITE_LOCK_WAIT_MS)) {
+        ui.alert(title, "서버가 혼잡해요. 잠시 뒤 다시 실행해 주세요. 아직 바뀐 것은 없어요.", ui.ButtonSet.OK);
+        return;
+    }
+    try {
+        const ss = getSpreadsheet_();
+        const sheet = ss.getSheetByName("Settings");
+        upsertSettingValue_(sheet, "Web_App_URL", "");
+        clearCopiedTestUrl_(sheet);
+        upsertSettingValue_(sheet, "Old_Files_Owner", ownsOldFiles ? ss.getId() : "");
+        upsertSettingValue_(sheet, "Sheet_ID", ss.getId());
+        SpreadsheetApp.flush();
+    } finally {
+        try { lock.releaseLock(); } catch (e) {}
+    }
+    runBestEffortCacheSteps_("copiedSheetMenu 캐시 무효화", [
+        function () { invalidateSettingsCache_(); },
+        function () { clearCache_(); }
+    ]);
+    ui.alert(
+        "준비됐어요",
+        "이제 [MoaFolio] → [2단계: 웹앱 배포 안내 (권장)]에서 배포하고, 새 주소를 학생에게 나눠 주세요.\n\n" +
+        "학생이 회원가입 방식으로 들어온다면 예전 비밀번호가 맞지 않을 수 있어요. 웹앱의 학생 관리에서 비밀번호를 초기화해 주세요.",
+        ui.ButtonSet.OK
+    );
+}
+
+/**
  * onOpen 토스트 분기용: Settings 시트에서 Admin_Password와 Web_App_URL 존재 여부를 읽기 전용으로 확인한다.
  */
 function readOnOpenSetupStatus_(ss) {
-    const status = { hasAdminPassword: false, hasWebAppUrl: false };
+    const status = { hasAdminPassword: false, hasWebAppUrl: false, isCopy: false };
     if (!ss) return status;
     try {
         const settingsSheet = ss.getSheetByName("Settings");
@@ -13412,6 +13717,8 @@ function readOnOpenSetupStatus_(ss) {
                 status.hasAdminPassword = true;
             } else if (key === "web_app_url" && val) {
                 status.hasWebAppUrl = true;
+            } else if (key === "sheet_id" && val) {
+                status.isCopy = isCopiedSheet_(val, ss);
             }
         }
     } catch (e) {
@@ -13427,7 +13734,13 @@ function readOnOpenSetupStatus_(ss) {
 function onOpen() {
     try {
         const ui = SpreadsheetApp.getUi();
-        ui.createMenu("MoaFolio")
+        const ss = SpreadsheetApp.getActiveSpreadsheet();
+        const setupStatus = readOnOpenSetupStatus_(ss);
+        const menu = ui.createMenu("MoaFolio");
+        if (setupStatus.isCopy) {
+            menu.addItem("먼저 확인: 이 시트는 복사한 시트예요", "copiedSheetMenu").addSeparator();
+        }
+        menu
           .addItem("1단계: 관리자 비밀번호 정하기", "resetAdminPasswordMenu")
           .addItem("2단계: 웹앱 배포 안내 (권장)", "openGuidedDeployDialog")
           .addItem("웹앱 주소 보기·공유", "showWebAppUrlMenu")
@@ -13442,9 +13755,13 @@ function onOpen() {
           .addItem("새 버전 확인", "checkForUpdateMenu")
           .addToUi();
 
-        const ss = SpreadsheetApp.getActiveSpreadsheet();
-        const setupStatus = readOnOpenSetupStatus_(ss);
-        if (!setupStatus.hasAdminPassword) {
+        if (setupStatus.isCopy) {
+            ss.toast(
+                "원래 시트의 웹앱 주소가 따라와 있어요. 상단 [MoaFolio] 메뉴 맨 위의 '먼저 확인'을 눌러 주세요.",
+                "복사한 시트예요",
+                20
+            );
+        } else if (!setupStatus.hasAdminPassword) {
             ss.toast(
                 "상단 [MoaFolio] 메뉴에서 1단계부터 진행해 주세요. (1단계: 관리자 비밀번호 정하기 -> 2단계: 웹앱 배포 안내)",
                 "MoaFolio 초기 설정",
@@ -13625,6 +13942,7 @@ function openGuidedDeployDialog() {
                 }
             }
         }
+        if (isCopiedSheet_(getAppSettings_().Sheet_ID)) existingUrl = "";
     } catch (e) {
         existingUrl = "";
     }
@@ -13671,21 +13989,9 @@ function saveGuidedDeployUrl(rawUrl) {
             settingsSheet = ss.getSheetByName("Settings");
         }
 
-        const values = settingsSheet.getDataRange().getValues();
-        let targetRow = -1;
-        for (let i = 1; i < values.length; i++) {
-            if (String(values[i][0] || "").trim().toLowerCase() === "web_app_url") {
-                targetRow = i + 1;
-                break;
-            }
-        }
-
-        if (targetRow !== -1) {
-            settingsSheet.getRange(targetRow, 1).setValue("Web_App_URL");
-            settingsSheet.getRange(targetRow, 2).setValue(cleanUrl);
-        } else {
-            settingsSheet.appendRow(["Web_App_URL", cleanUrl]);
-        }
+        if (isCopiedSheet_(getAppSettings_().Sheet_ID, ss)) clearCopiedTestUrl_(settingsSheet);
+        upsertSettingValue_(settingsSheet, "Web_App_URL", cleanUrl);
+        upsertSettingValue_(settingsSheet, "Sheet_ID", ss.getId());
 
         SpreadsheetApp.flush();
 
@@ -14612,126 +14918,6 @@ function precheckOldSheetMenu() {
 }
 
 /**
- * 이전 MoaFolio 시트의 데이터를 현재 시트로 마이그레이션(복사하여 추가)합니다.
- * 시트 메뉴에서는 뺐다(다시 만들 때까지 쓰지 말 것): 열 이름이 아닌 위치로 복사하고, 좋아요를 빠뜨리며,
- * 두 번 실행하면 중복되고, 학생 비밀번호 해시는 시트마다 다른 AUTH_SECRET을 써서 새 시트에서 로그인되지 않는다.
- */
-function migrateDataFromOldSheet() {
-    const ui = requireSheetUi_();
-    const confirm = ui.alert(
-        "데이터 마이그레이션 시작",
-        "이전 버전 MoaFolio 데이터를 가져오시겠습니까?\n\n안내: 기존에 입력된 데이터는 지워지지 않고, 그 아래에 추가(Append)로 복사됩니다. (단, 환경설정은 중복되지 않게 신규 키만 병합됩니다.)",
-        ui.ButtonSet.YES_NO
-    );
-    
-    if (confirm !== ui.Button.YES) return;
-    
-    // 첨부파일(구글 드라이브 파일) 복사 여부 질문
-    const copyFilesConfirm = ui.alert(
-        "첨부파일 복사 여부",
-        "게시글에 등록된 첨부파일(이미지, 문서 등)도 현재 사용자의 구글 드라이브로 복사해서 가져오시겠습니까?\n\n[예]: 파일 원본을 내 드라이브로 복사하여 안전하게 이관합니다. (파일이 많을 경우 수 분이 걸릴 수 있습니다.)\n[아니오]: 이전 드라이브에 저장된 파일 링크를 그대로 재사용합니다. (이전 소유자가 삭제하면 접근 불가능할 수 있습니다.)",
-        ui.ButtonSet.YES_NO
-    );
-    const copyFiles = (copyFilesConfirm === ui.Button.YES);
-    
-    const response = ui.prompt(
-        "이전 시트 불러오기",
-        "가져올 이전 MoaFolio 스프레드시트의 고유 ID(스프레드시트 URL 중간에 들어있는 44글자의 문자열)를 입력해 주세요:",
-        ui.ButtonSet.OK_CANCEL
-    );
-    
-    if (response.getSelectedButton() !== ui.Button.OK) return;
-    const oldId = response.getResponseText().trim();
-    if (!oldId) {
-        ui.alert("오류", "올바른 스프레드시트 ID를 입력해 주세요.", ui.ButtonSet.OK);
-        return;
-    }
-    
-    ui.showSidebar(HtmlService.createHtmlOutput("<div style='font-family: sans-serif; padding: 10px;'><h3>데이터 마이그레이션 진행 중...</h3><p>이전 데이터를 읽어와 안전하게 추가하고 있습니다. 첨부파일 복사 여부에 따라 시간이 걸릴 수 있으니 창을 닫지 마세요...</p></div>").setTitle("진행 중"));
-    
-    try {
-        const sourceSS = SpreadsheetApp.openById(oldId);
-        const targetSS = SpreadsheetApp.getActiveSpreadsheet();
-        const sheetsToMigrate = ["Boards", "Posts", "Topics", "Comments", "Users", "Board_Permissions", "Settings"];
-        
-        let successCount = 0;
-        sheetsToMigrate.forEach(function(sheetName) {
-            const sourceSheet = sourceSS.getSheetByName(sheetName);
-            const targetSheet = targetSS.getSheetByName(sheetName);
-            
-            if (sourceSheet && targetSheet) {
-                if (sourceSheet.getLastRow() > 1) {
-                    let sourceValues = sourceSheet.getRange(2, 1, sourceSheet.getLastRow() - 1, sourceSheet.getLastColumn()).getValues();
-                    
-                    if (sheetName === "Settings") {
-                        // 1. Settings 시트는 단순 추가 시 중복 키 오류가 나므로 병합(Merge) 처리
-                        const targetValues = targetSheet.getDataRange().getValues();
-                        const targetKeys = targetValues.map(function(row) { return row[0]; });
-                        
-                        sourceValues.forEach(function(row) {
-                            const key = row[0];
-                            const val = row[1];
-                            if (targetKeys.indexOf(key) === -1) {
-                                targetSheet.appendRow([key, val]);
-                            }
-                        });
-                    } else {
-                        // 2. 다른 데이터 시트들은 아래에 복사하여 추가(Append)
-                        const targetCols = targetSheet.getLastColumn();
-                        
-                        // Posts 시트이고 첨부파일 복사를 선택한 경우, 드라이브 파일 복제 처리
-                        if (sheetName === "Posts" && copyFiles) {
-                            const sourceHeaders = sourceSheet.getRange(1, 1, 1, sourceSheet.getLastColumn()).getValues()[0];
-                            const fileIdIdx = sourceHeaders.indexOf("File_ID");
-                            
-                            if (fileIdIdx !== -1) {
-                                const targetFolder = getMainFolder_();
-                                sourceValues = sourceValues.map(function(row) {
-                                    const oldFileId = row[fileIdIdx];
-                                    if (oldFileId && String(oldFileId).trim() !== "") {
-                                        try {
-                                            const file = DriveApp.getFileById(oldFileId);
-                                            const copiedFile = file.makeCopy(file.getName(), targetFolder);
-                                            copiedFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-                                            row[fileIdIdx] = copiedFile.getId();
-                                        } catch (fileErr) {
-                                            console.warn("첨부파일 복사 실패 (기존 파일 링크 유지): " + oldFileId, fileErr);
-                                        }
-                                    }
-                                    return row;
-                                });
-                            }
-                        }
-                        
-                        // 원본 열 개수를 대상 시트의 열 개수와 일치시킴 (Past Range Mismatch 방지)
-                        sourceValues = sourceValues.map(function(row) {
-                            while (row.length < targetCols) {
-                                row.push("");
-                            }
-                            if (row.length > targetCols) {
-                                row = row.slice(0, targetCols);
-                            }
-                            return row;
-                        });
-                        
-                        // 대상 시트의 맨 아래에 데이터 쓰기
-                        const startRow = targetSheet.getLastRow() + 1;
-                        targetSheet.getRange(startRow, 1, sourceValues.length, targetCols).setValues(sourceValues);
-                    }
-                    successCount++;
-                }
-            }
-        });
-        
-        // 캐시 삭제 및 화면 갱신 유도
-        clearCache_();
-        ui.alert("마이그레이션 완료", successCount + "개 데이터 시트의 데이터를 복사하여 안전하게 이관했습니다!", ui.ButtonSet.OK);
-    } catch (e) {
-        console.error("마이그레이션 오류: ", e);
-        ui.alert("마이그레이션 실패", "오류가 발생하여 작업을 중단했습니다:\n" + e.toString(), ui.ButtonSet.OK);
-    }
-}
-/**
  * 메뉴에서 호출: 웹앱 배포 주소(운영용) 확인 모달 표시
  */
 /**
@@ -14745,25 +14931,71 @@ function migrateDataFromOldSheet() {
  */
 function checkForUpdateMenu() {
     const ui = requireSheetUi_();
+    const title = "새 버전 확인";
+    const redeploySteps = "편집기에서 [배포] → [배포 관리] → 연필 → 버전 '새 버전' → [배포]를 눌러 주세요.\n([새 배포]를 누르면 학생 주소가 바뀌니 누르지 마세요.)";
+
+    // 1) 저장된 파일끼리 버전이 맞는지
+    const outdated = findOutdatedFiles_();
+    if (outdated.files.length > 0) {
+        ui.alert(
+            "업데이트가 덜 끝났어요",
+            "아래 파일이 아직 옛 내용이거나 다른 파일의 내용이에요.\n\n" +
+            outdated.files.map(function (f) { return "· " + f; }).join("\n") +
+            "\n\n[확장 프로그램] → [Apps Script]에서 이 파일의 내용을 모두 지우고 v" + outdated.newest +
+            " 파일 내용을 붙여 넣은 뒤 Ctrl+S로 저장하고, 이 메뉴를 다시 눌러 확인해 주세요. 학생 글과 사진은 그대로예요.",
+            ui.ButtonSet.OK
+        );
+        return;
+    }
+
+    // 2) 학생이 여는 주소에 무엇이 배포돼 있는지
+    const settings = getAppSettings_();
+    const copied = isCopiedSheet_(settings.Sheet_ID);
+    const live = copied ? { state: "none", version: "", sameSheet: true } : probeDeployedWebApp_(settings.Web_App_URL);
+    if (live.state === "ok" && !live.sameSheet) {
+        ui.alert(
+            "저장된 웹앱 주소가 이 시트의 것이 아니에요",
+            "지금 저장된 주소를 열면 다른 시트의 MoaFolio가 나와요. 시트를 복사했을 때 원래 시트의 주소가 따라온 것일 수 있어요.\n\n" +
+            "[MoaFolio] → [2단계: 웹앱 배포 안내 (권장)]에서 이 시트를 배포하고 새 주소를 저장해 주세요.",
+            ui.ButtonSet.OK
+        );
+        return;
+    }
+    const notDeployed = live.state === "old" || (live.state === "ok" && compareAppVersions_(live.version, APP_VERSION) < 0);
+    let liveLine = "";
+    if (notDeployed) {
+        liveLine = "저장된 코드는 v" + APP_VERSION + "인데 학생이 여는 화면은 아직 v" + live.version + "이에요. " + redeploySteps;
+    } else if (live.state === "ok") {
+        liveLine = "학생이 여는 화면: v" + live.version;
+    } else if (live.state === "unknown") {
+        liveLine = "학생이 여는 화면의 버전은 확인하지 못했어요. 웹앱 화면 맨 아래의 버전을 직접 봐 주세요.";
+    }
+    const withLive = function (text) { return text + (liveLine ? "\n\n" + liveLine : ""); };
+
+    // 3) 더 새 버전이 나왔는지
     const latest = getLatestReleaseInfo_(true);
+    if (latest && compareAppVersions_(latest.version, APP_VERSION) > 0) {
+        const lines = [
+            "새 버전 v" + latest.version + (latest.date ? " (" + latest.date + ")" : "") + "이 나왔습니다. 지금 버전: v" + APP_VERSION,
+            ""
+        ];
+        if (latest.title) lines.push(latest.title);
+        latest.notes.forEach(function (n) { lines.push("· " + n); });
+        lines.push("");
+        lines.push("바꾸는 방법: " + (latest.guideUrl || latest.releaseUrl || "GitHub 저장소의 사용 설명서 '새 버전으로 바꾸기'"));
+        if (latest.releaseUrl) lines.push("바뀐 점 전체: " + latest.releaseUrl);
+        ui.alert("새 버전이 있습니다", withLive(lines.join("\n")), ui.ButtonSet.OK);
+        return;
+    }
+    if (notDeployed) {
+        ui.alert("아직 배포하지 않았어요", liveLine, ui.ButtonSet.OK);
+        return;
+    }
     if (!latest) {
-        ui.alert("새 버전 확인", "지금은 최신 버전 정보를 가져오지 못했습니다. 잠시 뒤 다시 시도해 주세요.\n\n지금 버전: v" + APP_VERSION, ui.ButtonSet.OK);
+        ui.alert(title, withLive("지금은 최신 버전 정보를 가져오지 못했습니다. 잠시 뒤 다시 시도해 주세요.\n\n지금 버전: v" + APP_VERSION), ui.ButtonSet.OK);
         return;
     }
-    if (compareAppVersions_(latest.version, APP_VERSION) <= 0) {
-        ui.alert("새 버전 확인", "지금 최신 버전(v" + APP_VERSION + ")을 쓰고 있습니다.", ui.ButtonSet.OK);
-        return;
-    }
-    const lines = [
-        "새 버전 v" + latest.version + (latest.date ? " (" + latest.date + ")" : "") + "이 나왔습니다. 지금 버전: v" + APP_VERSION,
-        ""
-    ];
-    if (latest.title) lines.push(latest.title);
-    latest.notes.forEach(function (n) { lines.push("· " + n); });
-    lines.push("");
-    lines.push("바꾸는 방법: " + (latest.guideUrl || latest.releaseUrl || "GitHub 저장소의 사용 설명서 '새 버전으로 바꾸기'"));
-    if (latest.releaseUrl) lines.push("바뀐 점 전체: " + latest.releaseUrl);
-    ui.alert("새 버전이 있습니다", lines.join("\n"), ui.ButtonSet.OK);
+    ui.alert(title, withLive("지금 최신 버전(v" + APP_VERSION + ")을 쓰고 있습니다."), ui.ButtonSet.OK);
 }
 
 function refreshAppDataMenu() {
@@ -15235,6 +15467,10 @@ function auditDriveSharingMenu() {
 function showWebAppUrlMenu() {
     const ui = requireSheetUi_();
     const settings = getAppSettings_();
+    if (isCopiedSheet_(settings.Sheet_ID)) {
+        ui.alert("복사한 시트예요", "저장된 웹앱 주소는 원래 시트의 것이라 보여 드리지 않아요. [MoaFolio] → [먼저 확인: 이 시트는 복사한 시트예요]를 눌러 주세요. 메뉴에 없으면 시트를 새로고침해 주세요.", ui.ButtonSet.OK);
+        return;
+    }
     const url = settings.Web_App_URL || "";
     if (!url) {
         ui.alert("안내", "배포된 웹앱 주소가 Settings 시트에 등록되어 있지 않습니다.\n[2단계: 웹앱 배포 안내 (권장)]을 실행해 배포 및 주소 저장을 완료해 주세요.", ui.ButtonSet.OK);
