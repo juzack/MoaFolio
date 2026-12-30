@@ -1,4 +1,12 @@
   <style>
+    /* 말줄임표(…)만 아래쪽에 찍히는 글꼴로 그린다. 한글 글꼴은 가운데 높이에 찍어 '...'과 어긋난다.
+       긴 제목이 잘릴 때 브라우저가 붙이는 말줄임표에도 적용된다. */
+    @font-face {
+      font-family: 'MoaDots';
+      src: local('Segoe UI'), local('Helvetica Neue'), local('Arial'), local('Roboto');
+      unicode-range: U+2026;
+    }
+
     :root {
       /* 큰 QR 화면: 어느 테마에서든 흰 바탕·검은 글자(테마 블록에서 덮어쓰지 않음) */
       --qr-zoom-bg: #ffffff;
@@ -16,7 +24,7 @@
       --present-dark-hover: rgba(17, 19, 24, 0.72);
       --present-dark-border: rgba(255, 255, 255, 0.14);
       --present-dark-comment: rgba(255, 255, 255, 0.06);
-      --font-sans: 'Noto Sans KR', system-ui, -apple-system, sans-serif;
+      --font-sans: 'MoaDots', 'Noto Sans KR', system-ui, -apple-system, sans-serif;
       --surface: #f4f5f7;
       --surface-container-lowest: #ffffff;
       --surface-container-low: #f4f5f7;
@@ -313,7 +321,7 @@
     }
 
     [data-theme="classic"] {
-      --font-sans: 'Inter', 'Noto Sans KR', sans-serif;
+      --font-sans: 'MoaDots', 'Inter', 'Noto Sans KR', sans-serif;
       --surface: #f8f9ff;
       --surface-container-lowest: #ffffff;
       --surface-container-low: #f2f3fb;
@@ -487,8 +495,8 @@
 
     [data-theme="midnight"],
     .dark {
-      --font-sans: 'IBM Plex Sans KR', 'Noto Sans KR', system-ui, sans-serif;
-      --font-display: 'IBM Plex Sans KR', 'Noto Sans KR', system-ui, sans-serif;
+      --font-sans: 'MoaDots', 'IBM Plex Sans KR', 'Noto Sans KR', system-ui, sans-serif;
+      --font-display: 'MoaDots', 'IBM Plex Sans KR', 'Noto Sans KR', system-ui, sans-serif;
       --surface: #0a0e1a;
       --background: #0a0e1a;
       --surface-container-low: #10162a;
@@ -679,8 +687,8 @@
     }
 
     [data-theme="pop"] {
-      --font-sans: 'Gothic A1', 'Noto Sans KR', system-ui, sans-serif;
-      --font-display: 'Do Hyeon', 'Gothic A1', sans-serif;
+      --font-sans: 'MoaDots', 'Gothic A1', 'Noto Sans KR', system-ui, sans-serif;
+      --font-display: 'MoaDots', 'Do Hyeon', 'Gothic A1', sans-serif;
       --font-display-weight: 400;
       --font-display-btn-weight: 400;
       /* Do Hyeon은 같은 크기에서 좁고 작게 보여 열 제목을 키운다(카드 제목 Gothic A1 700보다 커 보이게). */
@@ -5661,7 +5669,7 @@
     /* [v1.6.4] 학생 휴대폰 글쓰기 창(새 프로젝트·글쓰기·작품 수정): 여백을 줄여 입력 폭을 넓히고,
        입력 글자를 16px로 해 iPhone이 초점 때 화면을 확대하지 않게 한다. 넓은 화면은 그대로. */
     /* [v1.7.1 L-1] 480px 이하에서 글쓰기·수정 창은 화면 아래에서 올라오는 시트다.
-       위: 손잡이·제목·닫기(고정) / 가운데: 본문(.dialog__body)만 스크롤 / 아래: [취소]·[올리기](고정).
+       위: 손잡이·제목·닫기(고정) / 가운데: 본문(.dialog__body)만 스크롤. [취소]·[저장]은 본문 끝에 있어 함께 스크롤된다(글 칸을 가리지 않게).
        키보드가 올라오면 JS가 --vv-height·--vv-bottom-inset(visualViewport)을 바꿔 시트를 키보드 위로 올린다. */
     @media (max-width: 480px) {
       #boardModal {
@@ -5746,10 +5754,8 @@
 
       #postModal .modal-actions,
       #editModal .modal-actions {
-        margin: 0;
-        padding: var(--space-3) 16px calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
-        border-top: 1px solid var(--outline-variant);
-        background: var(--surface-container-lowest);
+        margin: var(--space-4) 0 0;
+        padding: 0 0 env(safe-area-inset-bottom, 0px);
       }
 
       #postModal .modal-actions > .btn--primary,
@@ -14351,6 +14357,192 @@
         margin-top: 16px;
         padding-top: 12px;
         padding-bottom: 16px;
+      }
+    }
+
+    /* 프로젝트 설정·환경 설정 창도 낮은 화면에서는 여백을 줄여 한눈에 보이게 한다(항목과 글자 크기는 그대로) */
+    @media (min-width: 1100px) and (max-height: 980px) {
+      #editBoardModal,
+      #settingsModal {
+        padding-top: 16px;
+        padding-bottom: 16px;
+      }
+
+      #editBoardModal > .modal-content.modal-form-wide,
+      #settingsModal > .modal-content.modal-form-wide {
+        padding-top: 20px;
+      }
+
+      #editBoardModal > .modal-content.modal-form-wide {
+        padding-top: 14px;
+      }
+
+      #editBoardModal .modal-header-text,
+      #settingsModal .modal-header-text {
+        margin-bottom: 12px;
+      }
+
+      #editBoardModal .modal-header-text h2,
+      #settingsModal .modal-header-text h2 {
+        margin-bottom: 2px;
+        font-size: 1.5rem;
+      }
+
+      #editBoardModal .modal-header-text p {
+        margin-top: 0;
+      }
+
+      #editBoardModal .modal-form-col > section,
+      #settingsModal .modal-form-col > section {
+        margin-top: 0;
+        margin-bottom: 12px;
+      }
+
+      #editBoardModal .modal-form-col > section:last-child,
+      #settingsModal .modal-form-col > section:last-child {
+        margin-bottom: 0;
+      }
+
+      #settingsModal .modal-form-col > section.settings-group {
+        padding: 12px 16px;
+      }
+
+      #editBoardModal .modal-form-grid--three .modal-form-col > section.board-theme-section,
+      #editBoardModal .modal-form-grid--three .modal-form-col > section.board-policy-section {
+        padding: 10px 16px;
+      }
+
+      #editBoardModal .modal-form-col > .input-label:not(:first-child),
+      #settingsModal .settings-group .input-label:not(.input-label--first) {
+        margin-top: 12px;
+      }
+
+      #editBoardModal .modal-form-col > .input-label,
+      #settingsModal .settings-group .input-label {
+        margin-bottom: 6px;
+      }
+
+      #editBoardModal .modal-form-col > input,
+      #settingsModal .settings-group input {
+        margin-bottom: 0;
+      }
+
+      #editBoardModal .password-setting-status {
+        margin: 6px 0 0;
+      }
+
+      #settingsModal .password-setting-status {
+        margin: 0 0 6px;
+      }
+
+      #editBoardModal .password-clear-option {
+        margin: 6px 0 0;
+      }
+
+      #editBoardModal .modal-form-col > section.board-cover-section {
+        margin-top: 12px;
+        padding-top: 12px;
+      }
+
+      #editBoardModal .board-cover-hint,
+      #editBoardModal .board-theme-hint,
+      #editBoardModal .policy-switch-note {
+        line-height: 1.35;
+      }
+
+      #editBoardModal .board-theme-grid {
+        gap: 8px;
+      }
+
+      #editBoardModal > .modal-content.modal-form-wide {
+        width: min(1440px, calc(100vw - 48px));
+      }
+
+      #editBoardModal .board-cover-hint,
+      #editBoardModal .board-theme-hint:not(.board-default-hint-below),
+      #settingsModal .settings-group-desc {
+        margin-bottom: 8px;
+      }
+
+      #editBoardModal .board-cover-preview {
+        height: 72px;
+      }
+
+      /* 가운데 칸(테마·처음 보이는 방식)이 가장 길어 조금 넓혀 설명 줄바꿈을 줄인다 */
+      #editBoardModal .modal-form-grid.modal-form-grid--three {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr);
+        column-gap: 20px;
+      }
+
+      #editBoardModal .board-theme-option {
+        min-height: 0;
+        padding-top: 7px;
+        padding-bottom: 7px;
+      }
+
+      #editBoardModal .board-default-sort-heading {
+        margin: 8px 0 5px;
+      }
+
+      #editBoardModal .board-default-hint-below {
+        margin-top: 6px;
+      }
+
+      #editBoardModal .board-cover-option,
+      #settingsModal .board-cover-option {
+        min-height: 40px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+      }
+
+      /* 상자가 옆 칸 높이에 맞춰 늘어나도 스위치 사이는 벌어지지 않게 */
+      #editBoardModal .board-policy-section {
+        align-content: start;
+        gap: 6px;
+      }
+
+      #editBoardModal .policy-switch {
+        padding: 7px 12px;
+      }
+
+      #editBoardModal .policy-switch-note {
+        margin: 0 0 4px;
+      }
+
+      #editBoardModal .modal-actions,
+      #settingsModal .modal-actions {
+        bottom: -16px;
+        margin: 14px calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad));
+        padding: 12px var(--dialog-pad) 16px;
+      }
+    }
+
+    /* 아래에 붙는 단추 줄: 단추 위아래 여백을 같게 한다 */
+    @media (min-width: 1100px) {
+      #editBoardModal .modal-actions,
+      #settingsModal .modal-actions,
+      #postModal .modal-actions,
+      #editModal .modal-actions {
+        margin-right: calc(-1 * var(--dialog-pad));
+        margin-bottom: calc(-1 * var(--dialog-pad));
+        margin-left: calc(-1 * var(--dialog-pad));
+        padding: 16px var(--dialog-pad);
+      }
+
+      /* 단추 줄이 본문 안에 있어도 창의 둥근 아래 모서리를 그대로 물려받게 */
+      #postModal .dialog__body,
+      #editModal .dialog__body {
+        border-radius: inherit;
+      }
+    }
+
+    @media (min-width: 1100px) and (max-height: 980px) {
+      #editBoardModal .modal-actions,
+      #settingsModal .modal-actions,
+      #postModal .modal-actions,
+      #editModal .modal-actions {
+        padding-top: 12px;
+        padding-bottom: 12px;
       }
     }
 </style>

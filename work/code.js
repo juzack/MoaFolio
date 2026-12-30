@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.21.3";
+const APP_VERSION = "1.21.4";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -5831,7 +5831,7 @@ function cleanAddTopicsInput_(rawNames) {
         const clean = normalizeSheetText_(raw);
         if (!clean) continue;
         if (Array.from(clean).length > 50) {
-            return { error: { success: false, code: "INVALID_INPUT", message: "주제 이름은 50자 이하로 입력해 주세요. (" + Array.from(clean).slice(0, 10).join("") + "…)" } };
+            return { error: { success: false, code: "INVALID_INPUT", message: "주제 이름은 50자 이하로 입력해 주세요. (" + Array.from(clean).slice(0, 10).join("") + "...)" } };
         }
         names.push(clean);
     }
@@ -7707,10 +7707,10 @@ function handleUpdateSettings_(data) {
         return JSONResponse_({
             success: true,
             relogin: true,
-            message: "환경설정이 저장되었습니다. 관리자 비밀번호가 변경되어 다시 로그인해 주세요."
+            message: "환경 설정이 저장되었습니다. 관리자 비밀번호가 변경되어 다시 로그인해 주세요."
         });
     }
-    return JSONResponse_({ success: true, message: "환경설정이 저장되었습니다." });
+    return JSONResponse_({ success: true, message: "환경 설정이 저장되었습니다." });
 }
 
 // 로비에서 입력한 암호가 시트의 암호와 맞는지 검사하는 함수
@@ -8710,7 +8710,7 @@ function buildTrashPreviewText_(raw, maxLen) {
     if (!s) return "";
     s = s.replace(/[\u0000-\u001F\u007F]+/g, " ").replace(/\s+/g, " ").trim();
     const max = Number(maxLen) > 0 ? Number(maxLen) : TRASH_PREVIEW_MAX_LEN;
-    if (s.length > max) s = s.slice(0, max).trim() + "…";
+    if (s.length > max) s = s.slice(0, max).trim() + "...";
     return s;
 }
 
