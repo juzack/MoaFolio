@@ -435,7 +435,7 @@ function renderIndex() {
 
   // Drive 주소를 가짜 표지/업로드 blob 으로 바꿔 끼운다(구글로 요청이 나가지 않게).
   const counts = { thumb: 0, preview: 0 };
-  html = html.replace(/"https:\\\/\\\/drive\.google\.com\/thumbnail\?id=" \+ (\w+) \+ "&sz=w(\d+)"/g, (_, v, w) => { counts.thumb++; return `__moaThumb(${v}, ${w})`; });
+  html = html.replace(/"https:\\\/\\\/drive\.google\.com\/thumbnail\?id=" \+ ([^"\n]+?) \+ "&sz=w(\d+)"/g, (_, v, w) => { counts.thumb++; return `__moaThumb(${v}, ${w})`; });
   html = html.replace(/"https:\\\/\\\/drive\.google\.com\/file\/d\/" \+ (\w+) \+ "\/preview"/g, (_, v) => { counts.preview++; return `__moaPreview(${v})`; });
 
   // [v1.12.1] 카드 미리보기 주소 검사: 체험판은 Drive 대신 빈 주소·업로드 blob 을 쓰므로 그것도 받는다.
@@ -465,6 +465,7 @@ const { html, counts } = renderIndex();
 fs.writeFileSync(path.join(OUT, "index.html"), html, "utf8");
 fs.writeFileSync(path.join(OUT, "trial-runtime.js"), buildRuntime(), "utf8");
 const left = (html.match(/drive\.google\.com\/thumbnail|api\.qrserver\.com/g) || []).length;
+if (left > 0) throw new Error("체험판에 Drive·QR 자동 요청 주소가 " + left + "곳 남았습니다. renderIndex()의 주소 교체 규칙을 확인하세요.");
 console.log("작업 저장소:", REPO);
 console.log("웹앱 호출 허용 함수:", webappFunctions.join(", "));
 console.log("Drive 주소 교체:", JSON.stringify(counts), "남은 자동 요청 주소:", left);

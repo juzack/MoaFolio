@@ -9,7 +9,7 @@
 const PUBLIC_FUNCTIONS = new Set([
   "doGet", "doPost", "processClientRequest", "include", "onOpen", "onEdit",
   "enableTrashAutoCleanupMenu", "disableTrashAutoCleanupMenu", "runTrashAutoCleanup",
-  "resetAdminPasswordMenu", "runAutoDeploymentFlow", "migrateDataFromOldSheet",
+  "resetAdminPasswordMenu", "migrateDataFromOldSheet",
   "showManualDeploymentGuide", "showTestDeploymentUrlMenu", "showWebAppUrlMenu"
 ]);
 
