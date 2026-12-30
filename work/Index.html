@@ -155,7 +155,7 @@
         <span>로비</span>
       </button>
       <span class="board-header-sep" aria-hidden="true"></span>
-      <button type="button" class="header-project-wrapper" data-action="edit-board-header" title="클릭하여 프로젝트 설정 변경">
+      <button type="button" class="header-project-wrapper" data-action="edit-board-header" title="눌러서 프로젝트 설정 바꾸기">
         <span id="headerProjectTitle">로딩 중...</span>
         <span class="ui-icon" data-icon="edit" data-size="16" data-class="header-project-edit-icon"></span>
       </button>
@@ -168,7 +168,7 @@
         </button>
         <span id="boardWriteChipTip" class="board-write-chip-tip" role="tooltip" hidden></span>
       </span>
-      <span id="syncIndicator" class="sync-indicator" title="데이터 동기화 상태" aria-label="데이터 동기화 상태"></span>
+      <span id="syncIndicator" class="sync-indicator" title="연결 상태" aria-label="연결 상태"></span>
     </div>
 
     <div class="header-controls">
@@ -289,7 +289,7 @@
   <div id="loadingOverlay">
     <div class="loading-card">
       <div class="spinner"></div>
-      <div class="loading-text">데이터를 동기화하는 중입니다...</div>
+      <div class="loading-text">불러오는 중입니다...</div>
     </div>
   </div>
   <div id="syncErrorNotice" class="sync-error-notice" role="status" aria-live="polite" hidden>
@@ -362,7 +362,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.21.4</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.21.5</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -501,7 +501,7 @@
       <input type="text" id="postAuthor" maxlength="30" placeholder="본인의 이름을 적어주세요" required>
 
       <label class="input-label" for="postName">작품 제목</label>
-      <input type="text" id="postName" maxlength="100" placeholder="포스트의 제목을 입력하세요" required>
+      <input type="text" id="postName" maxlength="100" placeholder="작품 제목을 입력하세요" required>
       <label class="input-label" for="postContent">작품 내용 및 설명</label>
       <textarea id="postContent" maxlength="10000" placeholder="당신의 생각이나 프로젝트 제작 과정에 대해 자유롭게 설명해 주세요..." required></textarea>
       <label class="input-label" for="postLink">관련 링크 (선택)</label>
@@ -512,12 +512,12 @@
       </div>
       </div>
       <div class="modal-form-col">
-      <label class="input-label" for="postFile">미디어 업로드</label>
+      <label class="input-label" for="postFile">사진·파일</label>
       <div class="file-upload-zone" id="fileUploadZone">
         <div class="file-icon-wrapper"><span class="ui-icon" data-icon="upload"></span></div>
         <div class="file-text-wrapper">
-          <div class="file-upload-title">파일 업로드</div>
-          <div class="file-upload-hint">이곳을 클릭하여 파일을 선택하세요.</div>
+          <div class="file-upload-title">사진이나 파일 고르기</div>
+          <div class="file-upload-hint">여기를 눌러 파일을 고르세요.</div>
         </div>
         <div class="preview-container">
           <div id="mediaPreviewContent"></div>
@@ -582,7 +582,7 @@
       </div>
       </div>
       <div class="modal-form-col">
-      <label class="input-label" for="editPostFile">미디어 파일</label>
+      <label class="input-label" for="editPostFile">사진·파일</label>
       <div class="edit-attachment-field">
         <p id="editFileStatus" class="edit-file-status" role="status" aria-live="polite"></p>
         <div class="edit-attachment-actions">
@@ -1010,7 +1010,7 @@
           <input type="checkbox" id="policyAllowReactions" role="switch" disabled>
         </label>
         <label class="policy-switch" for="policyRequireApproval">
-          <span>학생·게스트 글 승인 후 게시</span>
+          <span>학생·손님 글 승인 후 게시</span>
           <input type="checkbox" id="policyRequireApproval" role="switch" disabled>
         </label>
         <label class="policy-switch" for="policyRequireJoinKey">

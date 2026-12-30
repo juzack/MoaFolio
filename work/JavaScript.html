@@ -1112,7 +1112,7 @@
         if (showTeacherBoard) {
           projectWrapper.disabled = false;
           projectWrapper.classList.add('is-editable');
-          projectWrapper.title = '클릭하여 프로젝트 설정 변경';
+          projectWrapper.title = '눌러서 프로젝트 설정 바꾸기';
           projectWrapper.dataset.action = 'edit-board-header';
         } else {
           projectWrapper.disabled = true;
@@ -1925,7 +1925,7 @@
     }
 
     function setSyncError(message) {
-      lastSyncError = message || '데이터 동기화에 실패했습니다.';
+      lastSyncError = message || '새 내용을 불러오지 못했습니다.';
       updateSyncIndicator();
     }
 
@@ -2001,7 +2001,7 @@
         showToastNotification(`작성 계정을 확인할 수 없는 미전송 글 ${counts.unknownOwner}개가 있어 전송을 보류했습니다.`, 'warning');
       }
       if (counts.guestBlocked) {
-        showToastNotification(`학생 로그인이 필요한 설정이라 게스트 작성 미전송 글 ${counts.guestBlocked}개를 보내지 않았습니다.`, 'warning');
+        showToastNotification(`학생 로그인이 필요한 설정이라 로그인 없이 쓴 글 ${counts.guestBlocked}개를 보내지 않았습니다.`, 'warning');
       }
       if (counts.deferred) {
         showToastNotification(`권한·잠금 오류로 미전송 글 ${counts.deferred}개를 보류 중입니다. 계정이나 권한을 확인한 뒤 다시 로그인해 주세요.`, 'warning');
@@ -2079,7 +2079,7 @@
               }
 
               if (!uploadNoticeShown) {
-                showToastNotification('[온라인 연결 감지] 현재 계정의 미전송 글을 업로드합니다...', 'info');
+                showToastNotification('인터넷이 다시 연결되어 기다리던 글을 올립니다.', 'info');
                 uploadNoticeShown = true;
               }
               if (item && item.payload && !item.payload.requestId) {
@@ -2108,7 +2108,7 @@
             }
           } catch (error) {
             console.error('오프라인 전송 중 예외:', error);
-            updateOfflineQueueBadge(item, '[업로드 실패] 연결 복구 후 재시도', 'var(--color-queue-error-bg)', 'var(--color-queue-error-text)', 'var(--color-queue-error-border)');
+            updateOfflineQueueBadge(item, '올리지 못했어요. 연결되면 다시 올려요', 'var(--color-queue-error-bg)', 'var(--color-queue-error-text)', 'var(--color-queue-error-border)');
             break;
           }
 
@@ -2134,8 +2134,8 @@
             }
 
             showToastNotification(result.approval === 'Pending'
-              ? `[업로드 완료] [${item.payload.name}] 작품을 올렸어요. 선생님이 확인하면 모두에게 보여요.`
-              : `[업로드 완료] [${item.payload.name}] 작품 게시 완료!`, 'success');
+              ? `[${item.payload.name}] 작품을 올렸어요. 선생님이 확인하면 모두에게 보여요.`
+              : `[${item.payload.name}] 작품을 올렸어요.`, 'success');
             renderBoard();
             continue;
           }
@@ -2156,7 +2156,7 @@
             continue;
           }
 
-          updateOfflineQueueBadge(item, '[업로드 실패] 연결 복구 후 재시도', 'var(--color-queue-error-bg)', 'var(--color-queue-error-text)', 'var(--color-queue-error-border)');
+          updateOfflineQueueBadge(item, '올리지 못했어요. 연결되면 다시 올려요', 'var(--color-queue-error-bg)', 'var(--color-queue-error-text)', 'var(--color-queue-error-border)');
           break;
         }
 
@@ -3111,10 +3111,10 @@
       if (!indicator) return;
       const message = document.getElementById('syncStatusMessage');
       indicator.classList.toggle('error', Boolean(lastSyncError));
-      indicator.title = lastSyncError ? `동기화 실패: ${lastSyncError}` : '동기화 상태';
+      indicator.title = lastSyncError ? `불러오기 실패: ${lastSyncError}` : '연결 상태';
       indicator.setAttribute('aria-label', indicator.title);
       if (message) {
-        message.textContent = lastSyncError ? '동기화 실패' : '';
+        message.textContent = lastSyncError ? '불러오기 실패' : '';
       }
       const notice = document.getElementById('syncErrorNotice');
       if (notice) notice.hidden = !lastSyncError;
@@ -3240,7 +3240,7 @@
       }
       if (!isAllowedUploadFile(file)) {
         removeFilePreview();
-        showToastNotification('이 파일 형식은 업로드할 수 없습니다. 이미지, PDF, 오디오·비디오 또는 허용된 문서 파일을 선택해 주세요.', 'error');
+        showToastNotification('이 파일 형식은 올릴 수 없습니다. 이미지, PDF, 오디오·비디오 또는 허용된 문서 파일을 선택해 주세요.', 'error');
         event.target.value = '';
         return;
       }
@@ -3367,7 +3367,7 @@
       }
       if (!isAllowedUploadFile(file)) {
         input.value = '';
-        showToastNotification('이 파일 형식은 업로드할 수 없습니다. 허용된 형식의 파일을 선택해 주세요.', 'error');
+        showToastNotification('이 파일 형식은 올릴 수 없습니다. 허용된 형식의 파일을 선택해 주세요.', 'error');
         return;
       }
       if (!file.type.startsWith('image/') && file.size > 20 * 1024 * 1024) {
@@ -3725,7 +3725,7 @@
         'aria-label',
         `승인 대기 ${pendingCount}건, ${showPendingOnly ? '전체 글 보기로 전환' : '대기 글만 보기'}`
       );
-      badge.title = showPendingOnly ? '클릭하여 전체 글 보기' : '클릭하여 대기 글만 보기';
+      badge.title = showPendingOnly ? '눌러서 전체 글 보기' : '눌러서 대기 글만 보기';
       syncBoardHeaderHeight();
     }
 
@@ -4040,7 +4040,7 @@
         case 'FROZEN':
           return result.message || '활동이 마감되어 글을 쓸 수 없어요. 선생님께 문의하세요.';
         case 'INVALID_FILE':
-          return result.message || '이 파일은 업로드할 수 없습니다.';
+          return result.message || '이 파일은 올릴 수 없습니다.';
         default:
           return result.message || '요청을 처리하지 못했습니다.';
       }
@@ -5744,7 +5744,7 @@
           if (progressMode === "FULL_OVERLAY") {
             showLoading(false);
           } else {
-            updateProgress(0, "❌ 업로드 실패!");
+            updateProgress(0, "❌ 올리지 못했어요");
             const barEl = document.getElementById(`bar-${uploadId}`);
             const textEl = document.getElementById(`text-${uploadId}`);
             if (barEl) {
@@ -9495,7 +9495,7 @@
           if (isTeacherMode) {
             titleEdit.dataset.action = 'edit-topic';
             titleEdit.dataset.topicName = topic.Topic_Name;
-            titleEdit.title = '클릭하여 주제 이름 수정';
+            titleEdit.title = '눌러서 주제 이름 수정';
             const presentTopicBtn = colDiv.querySelector('.topic-present-item');
             if (presentTopicBtn) presentTopicBtn.dataset.topicName = topic.Topic_Name;
             const renameBtn = colDiv.querySelector('.topic-rename-item');
@@ -10353,7 +10353,7 @@
                 </div>
                 <div class="post-file-meta">
                   <div class="post-file-name" title="${escapeHtml(realFileName)}">${escapeHtml(realFileName)}</div>
-                  <div class="post-file-ext">${post.uploadState === 'failed' ? '올리지 못했어요' : post.uploadState ? '올리는 중' : '업로드 대기 중...'}</div>
+                  <div class="post-file-ext">${post.uploadState === 'failed' ? '올리지 못했어요' : post.uploadState ? '올리는 중' : '올리기 기다리는 중'}</div>
                 </div>
               </div>`;
           }
@@ -10539,13 +10539,13 @@
           </div>`;
         }
       } else if (post.isOfflinePending) {
-        badgeOffline = `<div class="offline-badge offline-badge--card">[업로드 대기중]</div>`;
+        badgeOffline = `<div class="offline-badge offline-badge--card">올리기 기다리는 중</div>`;
       } else if (savingPostIds.has(String(post.Post_ID))) {
         badgeOffline = `<div class="offline-badge offline-badge--card upload-state-badge card-saving-badge" role="status"><span class="upload-spinner" aria-hidden="true"></span><span>${escapeHtml(savingPostIds.get(String(post.Post_ID)))}</span></div>${slowNoteHtml}`;
       }
       
       let html = `
-        <div class="clickable-zone" data-action="open-post-view" title="클릭해서 크게 보기" role="button" tabindex="0" aria-label="${escapeHtml(String(post.Name || '게시글'))} 크게 보기">
+        <div class="clickable-zone" data-action="open-post-view" title="눌러서 크게 보기" role="button" tabindex="0" aria-label="${escapeHtml(String(post.Name || '게시글'))} 크게 보기">
           ${mediaHtml}
           ${badgeOffline}
           ${badgeHtml}
@@ -12768,7 +12768,7 @@
     }
 
     // [v1.18.0] message를 주면 지금 하는 일을 글자로 보여 준다(없으면 기본 문구).
-    const LOADING_DEFAULT_TEXT = '데이터를 동기화하는 중입니다...';
+    const LOADING_DEFAULT_TEXT = '불러오는 중입니다...';
     function showLoading(active, message) {
       const overlay = document.getElementById('loadingOverlay');
       if (!overlay) return;
@@ -13659,7 +13659,7 @@
         editBoardCoverPreviewUrl = prevPreviewUrl;
         editBoardCoverPreviewFileId = prevPreviewId;
         updateBoardCoverPreviewUI();
-        alert('대표 이미지 업로드 실패: ' + ((res && res.message) || '잠시 후 다시 시도해 주세요.'));
+        alert('대표 이미지를 올리지 못했습니다: ' + ((res && res.message) || '잠시 후 다시 시도해 주세요.'));
         return;
       }
 

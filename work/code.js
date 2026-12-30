@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.21.4";
+const APP_VERSION = "1.21.5";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -4704,7 +4704,7 @@ function validateDecodedFileSignature_(bytes, ext, mime) {
     // 어떤 형식이든 text/plain(및 .csv 텍스트) 외에는 앞부분(BOM·공백 제거 후)이 '<'로 시작하는 마크업 거부
     const isPlainTextFile = ext === ".csv" || mime === "text/plain" || mime === "text/csv" || mime === "application/csv";
     if (!isPlainTextFile && startsWithMarkupByte_(bytes)) {
-        return { ok: false, message: "마크업(HTML/SVG/XML) 형식의 파일은 업로드할 수 없습니다." };
+        return { ok: false, message: "마크업(HTML/SVG/XML) 형식의 파일은 올릴 수 없습니다." };
     }
 
     const isZipSig =
@@ -4877,7 +4877,7 @@ function validateUploadFile_(fileData, fileName, fileMimeType) {
     if (estimatedBytes > MAX_UPLOAD_BYTES) {
         return {
             ok: false,
-            error: { success: false, code: "INVALID_FILE", message: "첨부 파일 크기는 20MB 이하만 업로드할 수 있습니다." }
+            error: { success: false, code: "INVALID_FILE", message: "첨부 파일 크기는 20MB 이하만 올릴 수 있습니다." }
         };
     }
 
@@ -4894,7 +4894,7 @@ function validateUploadFile_(fileData, fileName, fileMimeType) {
     if (!decodedBytes || decodedBytes.length > MAX_UPLOAD_BYTES) {
         return {
             ok: false,
-            error: { success: false, code: "INVALID_FILE", message: "첨부 파일 크기는 20MB 이하만 업로드할 수 있습니다." }
+            error: { success: false, code: "INVALID_FILE", message: "첨부 파일 크기는 20MB 이하만 올릴 수 있습니다." }
         };
     }
 
@@ -10518,7 +10518,7 @@ function handleUploadBoardCover_(data) {
         return JSONResponse_({
             success: false,
             code: "UPLOAD_FAILED",
-            message: "대표 이미지를 업로드하지 못했습니다: " + (err && err.message ? err.message : String(err))
+            message: "대표 이미지를 올리지 못했습니다: " + (err && err.message ? err.message : String(err))
         });
     }
 
