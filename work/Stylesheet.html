@@ -14286,4 +14286,71 @@
         font-weight: 700;
       }
     }
+    /* 글쓰기·고치기 창을 화면 높이에 맞춘다. 13인치 노트북(브라우저 안 높이 약 700~790px)과
+       1920×1080(약 950px)에서 스크롤 없이 [올리기]까지 보이게 여백을 줄이고, 글 칸·사진 칸은 남는 높이만큼만 쓴다.
+       --post-rest: 글 칸을 뺀 나머지 높이(창 바깥 여백 포함). 칸을 더하거나 빼면 다시 잴 것 */
+    @media (min-width: 1100px) and (max-height: 980px) {
+      #postModal,
+      #editModal {
+        --post-rest: 580px;
+        --post-text-h: clamp(110px, calc(100dvh - var(--post-rest)), 260px);
+        padding-top: 16px;
+        padding-bottom: 16px;
+      }
+
+      #editModal {
+        --post-rest: 440px;
+      }
+
+      #postModal > .modal-content.modal-form-post.modal-form-wide,
+      #editModal > .modal-content.modal-form-post.modal-form-wide {
+        padding-top: 24px;
+      }
+
+      #postModal .modal-header-text,
+      #editModal .modal-header-text {
+        margin-bottom: 14px;
+      }
+
+      #postModal .modal-header-text h2,
+      #editModal .modal-header-text h2 {
+        margin-bottom: 4px;
+        font-size: 1.5rem;
+      }
+
+      #postModal .modal-form-col > .input-label:not(:first-child),
+      #editModal .modal-form-col > .input-label:not(:first-child) {
+        margin-top: 14px;
+      }
+
+      #postModal .modal-form-col > input,
+      #editModal .modal-form-col > input {
+        margin-bottom: 0;
+      }
+
+      #postModal #postContent,
+      #editModal #editPostContent {
+        height: var(--post-text-h);
+      }
+
+      #postModal .modal-form-col .file-upload-zone {
+        min-height: min(320px, calc(var(--post-text-h) + 130px));
+      }
+
+      #postModal .modal-form-col .file-upload-zone.file-selected {
+        min-height: 0;
+      }
+
+      #postModal .file-preview-image {
+        max-height: min(400px, calc(var(--post-text-h) + 130px));
+      }
+
+      #postModal .modal-actions,
+      #editModal .modal-actions {
+        bottom: -16px;
+        margin-top: 16px;
+        padding-top: 12px;
+        padding-bottom: 16px;
+      }
+    }
 </style>

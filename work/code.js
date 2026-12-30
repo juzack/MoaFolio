@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.21.2";
+const APP_VERSION = "1.21.3";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -14242,7 +14242,7 @@ function buildGuidedDeployHtml_(scriptId, existingUrl) {
           return;
         }
         btnSave.disabled = true;
-        btnSave.textContent = '저장 중...';
+        btnSave.textContent = '저장 중';
         setMsg(saveStatusMsg, 'info', '주소를 검증하고 Settings 시트에 저장하는 중입니다...');
         google.script.run
           .withSuccessHandler(function (res) {

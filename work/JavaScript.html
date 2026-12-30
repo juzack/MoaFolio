@@ -5621,12 +5621,12 @@
         return;
       }
 
-      // [UX] 서버 저장은 실제 진행률을 알 수 없으므로 숫자를 지어내지 않고 '저장 중'으로 보여 준다
+      // [UX] 서버 저장은 실제 진행률을 알 수 없으므로 숫자를 지어내지 않고 '올리는 중'으로 보여 준다
       // (예전에는 시간에 따라 95%까지 차올라 멈춘 것처럼 보였다).
-      updateProgress(50, "서버에 저장 중...");
+      updateProgress(50, "올리는 중");
       if (progressMode === "FULL_OVERLAY") {
         const loadingTextEl = document.querySelector('#loadingOverlay .loading-text');
-        if (loadingTextEl) loadingTextEl.innerText = '서버에 저장 중이에요. 사진이 크면 조금 걸려요.';
+        if (loadingTextEl) loadingTextEl.innerText = '올리는 중이에요. 사진이 크면 조금 걸려요.';
       } else {
         const ringEl = document.querySelector(`#${uploadId} .mini-progress-svg`);
         const textEl = document.getElementById(`text-${uploadId}`);
@@ -5684,6 +5684,7 @@
         }
       };
       inflightUploads.set(uploadId, uploadEntry);
+      startSlowWait(uploadId);
       if (currentBoardId === uploadBoardId) {
         if (currentTopicFilter !== 'All' && String(topic).trim() !== String(currentTopicFilter).trim()) {
           currentTopicFilter = topic;
@@ -5778,6 +5779,48 @@
       return state;
     }
 
+    // 10초 넘게 걸리면 카드에 한 줄 더 알린다(새 글 올리기·고친 글 저장 공통). 몇 퍼센트인지는 알 수 없어 지어내지 않는다.
+    const SLOW_WAIT_MS = 10000;
+    const SLOW_WAIT_NOTE = '조금 더 걸리고 있어요. 창을 닫지 말고 기다려 주세요.';
+    const slowWaits = new Map();
+
+    function startSlowWait(postId, onSlow) {
+      const id = String(postId);
+      stopSlowWait(id);
+      const wait = { slow: false, timer: null };
+      wait.timer = setTimeout(() => {
+        if (slowWaits.get(id) !== wait) return;
+        wait.slow = true;
+        showSlowWaitNote(id);
+        if (typeof onSlow === 'function') onSlow();
+      }, SLOW_WAIT_MS);
+      slowWaits.set(id, wait);
+    }
+
+    function stopSlowWait(postId) {
+      const wait = slowWaits.get(String(postId));
+      if (!wait) return;
+      clearTimeout(wait.timer);
+      slowWaits.delete(String(postId));
+    }
+
+    function isSlowWait(postId) {
+      const wait = slowWaits.get(String(postId));
+      return Boolean(wait && wait.slow);
+    }
+
+    // 보드를 다시 그리지 않고 그 카드에만 한 줄을 넣는다(쓰기·끌기를 방해하지 않게). 다시 그릴 때는 카드 만들기가 같은 줄을 넣는다.
+    function showSlowWaitNote(postId) {
+      const card = findBoardCardElement(postId);
+      const badge = card && card.querySelector('.upload-state-badge');
+      if (!badge || card.querySelector('.upload-slow-note')) return;
+      const note = document.createElement('p');
+      note.className = 'upload-state-note upload-slow-note';
+      note.setAttribute('role', 'status');
+      note.textContent = SLOW_WAIT_NOTE;
+      badge.insertAdjacentElement('afterend', note);
+    }
+
     // '올리는 중' 카드 글자. 승인이 필요한 보드면 올린 뒤 선생님 확인을 기다린다는 것을 함께 알린다.
     function describeUploadCard(state, options) {
       const opts = options || {};
@@ -5785,7 +5828,7 @@
         return { badge: '올리지 못했어요', note: opts.message ? String(opts.message) : '연결을 확인하고 다시 시도해 주세요.' };
       }
       return {
-        badge: '올리는 중…',
+        badge: '올리는 중',
         note: opts.needsApproval ? '다 올라가면 선생님이 확인한 뒤 모두에게 보여요.' : ''
       };
     }
@@ -5839,6 +5882,7 @@
       Array.from(inflightUploads.entries()).forEach(([id, entry]) => {
         if (!entry) return;
         if (entry.state === 'failed' || (entry.state === 'sending' && entry.awaiting !== true)) {
+          stopSlowWait(id);
           inflightUploads.delete(id);
           removed++;
         }
@@ -6023,6 +6067,7 @@
     }
 
     function finishInflightUpload(uploadId, result) {
+      stopSlowWait(uploadId);
       const entry = inflightUploads.get(uploadId);
       if (!entry) return;
       if (!isUploadOwnedByCurrentUser(entry)) {
@@ -6063,6 +6108,7 @@
     }
 
     function failInflightUpload(uploadId, result) {
+      stopSlowWait(uploadId);
       const entry = inflightUploads.get(uploadId);
       if (!entry) return;
       if (!isUploadOwnedByCurrentUser(entry)) {
@@ -6096,8 +6142,10 @@
       const payload = { ...entry.payload, requestId: resolvePostDraftRequestId(entry.signature) };
       entry.payload = payload;
       entry.awaiting = true;
+      startSlowWait(uploadId);
       if (currentBoardId === entry.boardId) renderBoard();
       const result = await sendGASRequest(payload);
+      stopSlowWait(uploadId);
       entry.awaiting = false;
       if (!inflightUploads.has(uploadId)) return;
       if (!isUploadOwnedByCurrentUser(entry)) {
@@ -6203,7 +6251,7 @@
             return;
           }
           busy = true;
-          setButtonBusy(okBtn, true, '확인 중…');
+          setButtonBusy(okBtn, true, '확인 중');
           errorEl.hidden = true;
           let result;
           try {
@@ -9146,7 +9194,7 @@
       if (entry.isRoster) {
         const pdf = studentViewPdf.key === entry.key ? studentViewPdf : null;
         const safeUrl = pdf && pdf.url ? safeExternalUrl(pdf.url) : '';
-        pdfHtml = `<button type="button" class="board-header-pill-btn student-view-pdf-btn" data-action="student-view-pdf" ${pdf && pdf.busy ? 'disabled' : ''}>${renderIcon('file-text', { size: 16 })}<span>${pdf && pdf.busy ? 'PDF 만드는 중…' : 'PDF 포트폴리오'}</span></button>`
+        pdfHtml = `<button type="button" class="board-header-pill-btn student-view-pdf-btn" data-action="student-view-pdf" ${pdf && pdf.busy ? 'disabled' : ''}>${renderIcon('file-text', { size: 16 })}<span>${pdf && pdf.busy ? 'PDF 만드는 중' : 'PDF 포트폴리오'}</span></button>`
           + (safeUrl ? `<a class="student-view-pdf-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(pdf.fileName || 'PDF 열기')}</a>` : '')
           + (pdf && pdf.error ? `<span class="student-view-pdf-error">${escapeHtml(pdf.error)}</span>` : '');
       }
@@ -10296,7 +10344,7 @@
                 </div>
                 <div class="post-file-meta">
                   <div class="post-file-name" title="${escapeHtml(realFileName)}">${escapeHtml(realFileName)}</div>
-                  <div class="post-file-ext">${post.uploadState === 'failed' ? '올리지 못했어요' : post.uploadState ? '올리는 중…' : '업로드 대기 중...'}</div>
+                  <div class="post-file-ext">${post.uploadState === 'failed' ? '올리지 못했어요' : post.uploadState ? '올리는 중' : '업로드 대기 중...'}</div>
                 </div>
               </div>`;
           }
@@ -10465,6 +10513,7 @@
       
       let badgeOffline = '';
       let uploadActionsHtml = '';
+      const slowNoteHtml = isSlowWait(post.Post_ID) ? `<p class="upload-state-note upload-slow-note" role="status">${escapeHtml(SLOW_WAIT_NOTE)}</p>` : '';
       if (post.uploadState) {
         const uploadEntry = inflightUploads.get(String(post.Post_ID));
         const uploadText = describeUploadCard(post.uploadState, {
@@ -10472,7 +10521,7 @@
           message: post.uploadMessage
         });
         const isFailed = post.uploadState === 'failed';
-        badgeOffline = `<div class="offline-badge offline-badge--card upload-state-badge${isFailed ? ' is-failed' : ''}">${isFailed ? renderIcon('alert-circle', { size: 14 }) : '<span class="upload-spinner" aria-hidden="true"></span>'}<span>${escapeHtml(uploadText.badge)}</span></div>${uploadText.note ? `<p class="upload-state-note">${escapeHtml(uploadText.note)}</p>` : ''}`;
+        badgeOffline = `<div class="offline-badge offline-badge--card upload-state-badge${isFailed ? ' is-failed' : ''}"${isFailed ? '' : ' role="status"'}>${isFailed ? renderIcon('alert-circle', { size: 14 }) : '<span class="upload-spinner" aria-hidden="true"></span>'}<span>${escapeHtml(uploadText.badge)}</span></div>${slowNoteHtml}${uploadText.note ? `<p class="upload-state-note">${escapeHtml(uploadText.note)}</p>` : ''}`;
         if (isFailed) {
           const safeUploadId = escapeHtml(String(post.Post_ID));
           uploadActionsHtml = `<div class="upload-card-actions">
@@ -10483,7 +10532,7 @@
       } else if (post.isOfflinePending) {
         badgeOffline = `<div class="offline-badge offline-badge--card">[업로드 대기중]</div>`;
       } else if (savingPostIds.has(String(post.Post_ID))) {
-        badgeOffline = `<div class="offline-badge offline-badge--card upload-state-badge card-saving-badge" role="status"><span class="upload-spinner" aria-hidden="true"></span><span>${escapeHtml(savingPostIds.get(String(post.Post_ID)))}</span></div>`;
+        badgeOffline = `<div class="offline-badge offline-badge--card upload-state-badge card-saving-badge" role="status"><span class="upload-spinner" aria-hidden="true"></span><span>${escapeHtml(savingPostIds.get(String(post.Post_ID)))}</span></div>${slowNoteHtml}`;
       }
       
       let html = `
@@ -12062,12 +12111,14 @@
     /* [v1.18.0] 멈춘 느낌 없애기: 서버를 기다리는 카드에는 '저장 중' 표시와 움직이는 띠를 붙인다. */
     const savingPostIds = new Map();
 
-    function markPostSaving(postId, label) {
+    function markPostSaving(postId, label, onSlow) {
       savingPostIds.set(String(postId), label || '저장 중');
+      startSlowWait(postId, onSlow);
     }
 
     function clearPostSaving(postId) {
       savingPostIds.delete(String(postId));
+      stopSlowWait(postId);
     }
 
     /* [v1.18.0] 서버를 기다리는 단추: 누른 자리에서 도는 표시와 '…하는 중' 글자. 끝나면 원래대로. */
@@ -12079,7 +12130,7 @@
         button.disabled = true;
         button.classList.add('btn-busy');
         button.setAttribute('aria-busy', 'true');
-        button.innerHTML = '<span class="upload-spinner" aria-hidden="true"></span><span>' + escapeHtml(busyText || '처리 중…') + '</span>';
+        button.innerHTML = '<span class="upload-spinner" aria-hidden="true"></span><span>' + escapeHtml(busyText || '처리 중') + '</span>';
         return;
       }
       if (button.dataset.busyOriginal !== undefined) {
@@ -12095,7 +12146,7 @@
     /**
      * 수정한 작품 정보를 업로드하고 낙관적으로 UI를 업데이트합니다.
      * [v1.18.0] 글자만 고치면 창을 바로 닫고 카드에 '저장 중'을 보여 준다. 실패하면 고친 내용 그대로 창을 다시 연다.
-     * 첨부를 바꾸면 창을 열어 둔 채 [저장] 단추에 '저장 중…'을 보여 준다(파일을 다시 고르지 않게).
+     * 첨부를 바꾸면 창을 열어 둔 채 [저장] 단추에 '저장 중'을 보여 준다(파일을 다시 고르지 않게).
      */
     async function submitEditPost() {
       if (!requireBoardWritePermission()) return;
@@ -12127,8 +12178,12 @@
       const submitButton = document.querySelector('#editModal [data-action="submit-edit-post"]');
       const textOnly = !editSelectedFile && !(editFileRemoved && editOriginalHasFile);
       isSubmittingEditPost = true;
-      setButtonBusy(submitButton, true, editSelectedFile ? '사진 올리는 중…' : '저장 중…');
-      markPostSaving(postId, '저장 중');
+      setButtonBusy(submitButton, true, editSelectedFile ? '사진 올리는 중' : '저장 중');
+      // 첨부를 바꾸면 창이 열려 있어 카드가 안 보이므로, 오래 걸린다는 안내를 창 안 첨부 칸에도 보여 준다.
+      markPostSaving(postId, '저장 중', textOnly ? null : () => {
+        const status = document.getElementById('editFileStatus');
+        if (status && document.getElementById('editPostId').value === postId) status.textContent = SLOW_WAIT_NOTE;
+      });
       if (textOnly) closeModal('editModal');
 
       try {
@@ -12240,6 +12295,7 @@
       } finally {
         isSubmittingEditPost = false;
         clearPostSaving(postId);
+        if (!textOnly) renderEditAttachmentState();
         setButtonBusy(submitButton, false);
       }
     }
@@ -16769,7 +16825,7 @@ var qrcode = function() {
         async () => {
           if (!isCurrentRotate()) return;
           const rotateBtn = document.getElementById('rotateJoinLinkBtn');
-          setButtonBusy(rotateBtn, true, '만드는 중…');
+          setButtonBusy(rotateBtn, true, '만드는 중');
           try {
             const res = await sendGASRequest({ action: 'rotateJoinKey', boardId: reqBoardId });
             if (!isCurrentRotate()) return;
@@ -17148,7 +17204,7 @@ var qrcode = function() {
         return;
       }
 
-      setButtonBusy(submitButton, true, '등록하는 중…');
+      setButtonBusy(submitButton, true, '등록하는 중');
       setM6Status('bulkRegisterStatus', `${lines.length}명의 등록 결과를 확인하는 중입니다.`);
       try {
         const result = await sendGASRequest({ action: 'bulkRegisterStudents', lines });
@@ -17315,7 +17371,7 @@ var qrcode = function() {
       const submitButton = document.querySelector('#cloneBoardModal [data-action="submit-clone-board"]');
       cloneRequestInProgress = true;
       cloneDetached = false;
-      setButtonBusy(submitButton, true, '복제하는 중…');
+      setButtonBusy(submitButton, true, '복제하는 중');
       setM6Status('cloneBoardStatus', describeCloneWait(cloneSourceBoardId, copyPosts));
 
       try {
