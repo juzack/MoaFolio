@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.22.0";
+const APP_VERSION = "1.22.1";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -48,6 +48,9 @@ const RATE_LIMIT_WINDOW_SEC = 300;
 // 암호는 접속한 사람마다 따로 센다(한 학생이 틀려도 반 전체가 막히지 않게). 마구 넣어 보는 것은 전체 상한이 막는다.
 const RATE_LIMIT_SHARED_MAX = 60;
 const RATE_LIMIT_STUDENT_NAME_MAX = 20;
+// [v1.22.1] 교사 암호의 전체 상한. 손님 표를 새로 받아 가며 계속 넣어 보는 것을 막는다. 교사로 로그인한 적이 있는 기기는 세지 않는다.
+const RATE_LIMIT_ADMIN_SHARED_MAX = 30;
+const RATE_LIMIT_ADMIN_SHARED_KEY = "RL_ADMIN_SHARED";
 // [2026-11-27] M2a 보드 grant 상한, 보드 메타/세대 캐시(TTL 60초) 및 에포크 키, 캐시 크기 상한(CacheService 키당 100KB 한도 대비)
 const MAX_BOARD_GRANTS = 50;
 const MAX_CACHE_BYTES = 90 * 1024;
@@ -6646,6 +6649,7 @@ function handleEditPost_(data) {
     let finalFileId = "";
     let finalFileMimeType = "";
     let finalLinkObj = null;
+    let finalApproval = "Approved";
     let committed = false;
     let shareTargets = [];
     let shareActiveRefs = null;
@@ -6683,6 +6687,28 @@ function handleEditPost_(data) {
 
                         const nameIdx = headers.indexOf("Name");
                         const contentIdx = headers.indexOf("Content");
+
+                        // [v1.22.1] '승인 후 게시' 프로젝트에서 학생·손님이 승인된 글을 고치면 다시 승인 대기로 둔다.
+                        // 확인 전 내용이 잠깐이라도 보이지 않게 내용보다 먼저 적는다. 바뀐 것이 없으면 그대로 둔다.
+                        const approvalIdx = headers.indexOf("Approval");
+                        finalApproval = approvalIdx !== -1 ? normalizePostApproval_(rowVals[approvalIdx]) : "Approved";
+                        const cellText = function (columnName) {
+                            const idx = headers.indexOf(columnName);
+                            return idx === -1 ? "" : normalizeSheetText_(rowVals[idx]);
+                        };
+                        const postChanged = Boolean(uploadedFileId)
+                            || (removeFileFlag && cellText("File_ID") !== "")
+                            || (data.name !== undefined && normalizeSheetText_(data.name) !== cellText("Name"))
+                            || (data.content !== undefined && normalizeSheetText_(data.content) !== cellText("Content"))
+                            || (linkAction === "clear" && cellText("Link_URL") !== "")
+                            || (linkAction === "set" && Boolean(newLinkData) && normalizeSheetText_(newLinkData.url) !== cellText("Link_URL"));
+                        const approvalReset = !writeAuth.isAdmin && approvalIdx !== -1 && finalApproval !== "Pending"
+                            && postChanged && extractBoardPolicy_(latestBoardMeta).requireApproval;
+                        if (approvalReset) {
+                            sheet.getRange(rowIndex, approvalIdx + 1).setValue("Pending");
+                            finalApproval = "Pending";
+                        }
+
                         if (data.name !== undefined && nameIdx !== -1) {
                             sheet.getRange(rowIndex, nameIdx + 1).setValue("'" + data.name);
                         }
@@ -6753,7 +6779,8 @@ function handleEditPost_(data) {
                         SpreadsheetApp.flush();
                         committed = true;
                         runBestEffortCacheSteps_("editPost 커밋 후 캐시·버전 무효화", [
-                            function () { clearCache_({ skipFlush: true, boardId: targetBoardId, lobbyCounts: Boolean(uploadedFileId || removeFileFlag) }); },
+                            function () { if (approvalReset) invalidatePostsMetaCache_(); },
+                            function () { clearCache_({ skipFlush: true, boardId: targetBoardId, lobbyCounts: Boolean(uploadedFileId || removeFileFlag || approvalReset) }); },
                             function () { bumpBoardVersion_(targetBoardId); }
                         ]);
                         // [v1.7.0] 교체·제거된 옛 첨부만 공유를 끈다(새 파일은 그대로). Drive 호출은 잠금 밖에서.
@@ -6788,7 +6815,8 @@ function handleEditPost_(data) {
         success: true,
         fileId: finalFileId,
         fileMimeType: finalFileMimeType,
-        link: finalLinkObj
+        link: finalLinkObj,
+        approval: finalApproval
     }, shareResult));
 }
 
@@ -7594,7 +7622,11 @@ function handleUpdateSettings_(data) {
     try {
         const sheet = getSheet_("Settings");
         const values = sheet.getDataRange().getValues();
-        const newSettings = data.settings || {}; // { App_Title: "...", Admin_Password: "...", Is_Global_Frozen: "...", Default_Permission_Level: "..." }
+        const newSettings = Object.assign({}, data.settings || {}); // { App_Title: "...", Admin_Password: "...", Is_Global_Frozen: "...", Default_Permission_Level: "..." }
+
+        // [v1.22.1] 전체 보기 암호 없애기. 빈 값은 '그대로 두기'라서 따로 받은 표시가 있을 때만 지운다.
+        const clearViewPassword = data.clearViewPassword === true;
+        if (clearViewPassword) newSettings.View_Password = "";
 
         // 이미 업데이트된 키를 추적하여 첫 번째 occurrence만 업데이트 (중복 키 방지)
         const updatedKeys = {};
@@ -7616,7 +7648,7 @@ function handleUpdateSettings_(data) {
                 if (lowerKey === "admin_password" || lowerKey === "view_password") {
                     const trimmedPw = normalizeSheetText_(newSettings[matchedKey]);
                     // 값이 비어 있지 않을 때만 셀에 쓴다 (빈 값이면 기존 암호 유지)
-                    if (trimmedPw !== "") {
+                    if (trimmedPw !== "" || (clearViewPassword && lowerKey === "view_password")) {
                         const oldVal = normalizeSheetText_(values[i][1]);
                         const canonicalKey = lowerKey === "admin_password" ? "Admin_Password" : "View_Password";
                         // [성능] 키 이름과 값이 이미 같으면 셀을 다시 쓰지 않는다(행 위치는 그대로).
@@ -7625,7 +7657,7 @@ function handleUpdateSettings_(data) {
                             settingsChanged = true;
                         }
                         if (oldVal !== trimmedPw) {
-                            sheet.getRange(i + 1, 2).setValue("'" + trimmedPw);
+                            sheet.getRange(i + 1, 2).setValue(trimmedPw === "" ? "" : "'" + trimmedPw);
                             settingsChanged = true;
                             boardAffectingChanged = true;
                         }
@@ -7752,6 +7784,20 @@ function resolveAdminRateLimitKey_(rawGuestToken) {
   return "RL_ADMIN_ANON";
 }
 
+/**
+ * [v1.22.1] 교사로 로그인한 적이 있는 기기 표. 손님 번호와 교사 암호 세대를 묶어 서명하므로
+ * 다른 기기로 옮기거나 지어낼 수 없고, 교사 암호를 바꾸면 모두 무효가 된다.
+ */
+function signTeacherDevice_(rlKey, adminGen) {
+  return computeHmacSha256Hex_("teacher_device|" + rlKey + "|" + adminGen, getAuthSecret_()).substring(0, 32);
+}
+
+function isTeacherDevice_(rlKey, rawDevice, savedPassword) {
+  const device = String(rawDevice || "").trim();
+  if (device.length !== 32 || rlKey === "RL_ADMIN_ANON") return false;
+  return constantTimeEquals_(device, signTeacherDevice_(rlKey, syncSecretGeneration_("ADMIN", savedPassword)));
+}
+
 function handleVerifyAdmin_(data) {
   const rlKey = resolveAdminRateLimitKey_(data && data.guestToken);
   const rl = checkRateLimit_(rlKey, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_SEC);
@@ -7779,6 +7825,21 @@ function handleVerifyAdmin_(data) {
     });
   }
 
+  // [v1.22.1] 기기별 제한에 더해 전체 상한도 본다. 교사 기기는 빼서, 학생이 일부러 틀려도 선생님이 막히지 않는다.
+  const teacherDevice = isTeacherDevice_(rlKey, data && data.teacherDevice, savedPassword);
+  if (!teacherDevice) {
+    const shared = checkRateLimit_(RATE_LIMIT_ADMIN_SHARED_KEY, RATE_LIMIT_ADMIN_SHARED_MAX, RATE_LIMIT_WINDOW_SEC);
+    if (!shared.allowed) {
+      return JSONResponse_({
+        success: false,
+        code: "RATE_LIMITED",
+        retryAfterSec: shared.retryAfterSec,
+        limitScope: "shared",
+        message: "교사 암호를 여러 번 틀려 잠시 막아 두었어요. 조금 뒤에 다시 하거나, 전에 교사로 로그인한 기기에서 로그인해 주세요."
+      });
+    }
+  }
+
   // 암호 일치 여부 확인
   if (inputPassword !== "" && constantTimeEquals_(savedPassword, inputPassword)) {
     clearRateLimit_(rlKey);
@@ -7786,13 +7847,12 @@ function handleVerifyAdmin_(data) {
     invalidateSettingsCache_();
     const identity = { kind: "admin", userId: "teacher_admin" };
     const rotated = rotateSession_(data && data.session, identity, { admin: { gen: adminGen } });
-    return JSONResponse_({
-      success: true,
-      session: rotated.token,
-      identity: identity
-    });
+    const okResponse = { success: true, session: rotated.token, identity: identity };
+    if (rlKey !== "RL_ADMIN_ANON") okResponse.teacherDevice = signTeacherDevice_(rlKey, adminGen);
+    return JSONResponse_(okResponse);
   } else {
     recordRateLimitFailure_(rlKey, RATE_LIMIT_WINDOW_SEC);
+    if (!teacherDevice) recordRateLimitFailure_(RATE_LIMIT_ADMIN_SHARED_KEY, RATE_LIMIT_WINDOW_SEC);
     return JSONResponse_({
       success: false,
       code: "INVALID_CREDENTIALS",
@@ -12935,7 +12995,7 @@ function handleCloneBoard_(data) {
                     "Deleted_By": "",
                     "Delete_Op_ID": "",
                     "Deleted_Root": "",
-                    "Is_Frozen": srcPolicy.isFrozen ? "TRUE" : "FALSE",
+                    "Is_Frozen": "FALSE", // [v1.22.1] 마감한 활동을 복제해도 새 프로젝트는 열린 채로 시작한다.
                     "Allow_Comments": srcPolicy.allowComments ? "TRUE" : "FALSE",
                     "Allow_Reactions": srcPolicy.allowReactions ? "TRUE" : "FALSE",
                     "Require_Approval": srcPolicy.requireApproval ? "TRUE" : "FALSE",

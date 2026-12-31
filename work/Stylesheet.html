@@ -1,6 +1,6 @@
   <style>
     /* 업데이트 점검용 표시. 지우지 마세요. */
-    .moafolio-file-mark { --moafolio-file: "MoaFolio-File: Stylesheet 1.22.0"; }
+    .moafolio-file-mark { --moafolio-file: "MoaFolio-File: Stylesheet 1.22.1"; }
 
     /* 말줄임표(…)만 아래쪽에 찍히는 글꼴로 그린다. 한글 글꼴은 가운데 높이에 찍어 '...'과 어긋난다.
        긴 제목이 잘릴 때 브라우저가 붙이는 말줄임표에도 적용된다. */
@@ -2632,28 +2632,112 @@
       margin-top: 20px;
     }
 
-    .password-setting-status {
-      margin: 0 0 12px;
+    .attach-exposure-note[hidden] {
+      display: none;
+    }
+
+    /* [v1.22.1] 암호 한 줄 상자: 평소에는 상태와 단추, 누르면 같은 자리가 입력칸이 된다(높이가 바뀌지 않는다). */
+    .pw-box {
+      display: flex;
+      align-items: center;
+      min-height: 46px;
+      padding: 1px 4px 1px 14px;
+      box-sizing: border-box;
+      border-radius: var(--radius-control);
+      background: var(--surface-container-lowest);
+      box-shadow: inset 0 0 0 1px var(--field-border);
+    }
+
+    .pw-box:has(input:focus) {
+      box-shadow: var(--ring-focus-input);
+    }
+
+    .pw-box[data-mode="clear"] {
+      background: var(--error-container);
+      box-shadow: inset 0 0 0 1px var(--error);
+    }
+
+    .pw-box-state {
+      display: inline-flex;
+      flex: 1 1 auto;
+      align-items: center;
+      gap: var(--space-2);
+      min-width: 0;
       color: var(--on-surface-variant);
-      font-size: 0.8rem;
+      font-size: 0.95rem;
       font-weight: 600;
     }
 
-    .password-clear-option {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      margin-bottom: 20px;
+    .pw-box-state.is-set {
       color: var(--on-surface);
+    }
+
+    .pw-box[data-mode="clear"] .pw-box-state,
+    .pw-box[data-mode="clear"] .pw-box-btn {
+      color: var(--on-error-container);
+    }
+
+    .pw-box-btn,
+    .pw-eye-btn {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: var(--radius-control);
+      background: transparent;
+      color: var(--primary);
+      font-family: var(--font-sans);
       font-size: 0.9rem;
-      font-weight: 600;
+      font-weight: 700;
+      white-space: nowrap;
       cursor: pointer;
     }
 
-    .password-clear-option input {
-      width: auto;
-      margin: 0;
-      accent-color: var(--primary);
+    .pw-box-btn:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .pw-box-btn.is-remove {
+      color: var(--error);
+    }
+
+    .pw-eye-btn {
+      padding: 0;
+      color: var(--on-surface-variant);
+    }
+
+    .pw-eye-btn:hover {
+      color: var(--on-surface);
+    }
+
+    .modal-content .pw-box input[id][type] {
+      flex: 1 1 auto;
+      width: 0;
+      min-width: 0;
+      min-height: 44px;
+      margin: 0 !important; /* 창마다 다른 입력칸 아래 여백을 상자 안에서는 쓰지 않는다 */
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    .modal-content .pw-box > [hidden] {
+      display: none;
+    }
+
+    .pw-note {
+      min-height: 1.45em;
+      margin: 6px 0 0;
+      color: var(--on-surface-variant);
+      font-size: var(--text-xs);
+      line-height: 1.45;
+      word-break: keep-all;
     }
 
     .board-policy-section {
@@ -5351,7 +5435,54 @@
 
     .m6-checkbox.activity-close-option:has(input:disabled) {
       cursor: default;
-      opacity: 0.75;
+    }
+
+    .m6-checkbox.activity-close-option:has(input:disabled):not(:has(.activity-close-step:not([hidden]))) {
+      opacity: 0.6;
+    }
+
+    /* 마감하는 동안 제목 줄 오른쪽에 보이는 진행 표시. 띄워 두어 설명 글 줄바꿈과 창 높이가 바뀌지 않는다. */
+    .m6-checkbox.activity-close-option {
+      position: relative;
+    }
+
+    .activity-close-step {
+      position: absolute;
+      top: var(--space-3);
+      right: var(--space-3);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--on-surface-variant);
+      font-size: var(--text-sm);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .activity-close-step[hidden] {
+      display: none;
+    }
+
+    .activity-close-step[data-state="busy"],
+    .activity-close-step[data-state="done"] {
+      color: var(--primary);
+    }
+
+    .activity-close-step[data-state="failed"] {
+      color: var(--error);
+    }
+
+    #activityCloseModal .cancel-btn:disabled,
+    #activityCloseModal .modal-close:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    #activityCloseModal .submit-btn.btn-busy {
+      background: var(--primary);
+      color: var(--on-primary);
+      cursor: progress;
+      opacity: 1;
     }
 
     .activity-close-option-text {
@@ -6660,7 +6791,6 @@
 
     /* 체크박스·스위치 라벨 44px 터치 영역 보장 */
     .board-search-check,
-    .password-clear-option,
     .policy-switch,
     .m6-checkbox {
       min-height: 44px;
@@ -9488,10 +9618,6 @@
 
     #settingsModal .settings-group-title + .board-default-pair {
       margin-top: 4px;
-    }
-
-    #settingsModal .settings-group input[type="password"] {
-      margin-bottom: 4px;
     }
 
     /* [v1.16.1] 넓은 화면 두 칸 설정 창: 왼쪽·오른쪽 마지막 상자의 아래 끝을 맞춘다 */
@@ -14433,18 +14559,6 @@
       #editBoardModal .modal-form-col > input,
       #settingsModal .settings-group input {
         margin-bottom: 0;
-      }
-
-      #editBoardModal .password-setting-status {
-        margin: 6px 0 0;
-      }
-
-      #settingsModal .password-setting-status {
-        margin: 0 0 6px;
-      }
-
-      #editBoardModal .password-clear-option {
-        margin: 6px 0 0;
       }
 
       #editBoardModal .modal-form-col > section.board-cover-section {
