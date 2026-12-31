@@ -1,6 +1,6 @@
   <script>
     // 업데이트 점검용 표시. 지우지 마세요.
-    const MOAFOLIO_FILE_MARK = 'MoaFolio-File: JavaScript 1.24.0';
+    const MOAFOLIO_FILE_MARK = 'MoaFolio-File: JavaScript 1.25.0';
     if (typeof GAS_URL === 'undefined') var GAS_URL = '';
 
     // --- Global State Variables ---
@@ -763,6 +763,11 @@
           return;
         }
         showConfirm('바꾼 설정을 버릴까요?', () => closeModal(modalId), null, '저장하지 않았어요', 'info',
+          { okLabel: '버리기', cancelLabel: '계속 고치기' });
+        return;
+      }
+      if (modalId === 'permissionModal' && isPermissionDirty() && !permissionForm.saving) {
+        showConfirm('바꾼 권한을 버릴까요?', () => closeModal(modalId), null, '저장하지 않았어요', 'info',
           { okLabel: '버리기', cancelLabel: '계속 고치기' });
         return;
       }
@@ -2643,6 +2648,9 @@
               case 'save-board-password': saveBoardPassword(); break;
               case 'open-join-mode': openJoinModeModal(); break;
               case 'pick-join-mode': pickJoinMode(control.dataset.mode); break;
+              case 'pick-permission-base': pickPermissionBase(control.dataset.level); break;
+              case 'toggle-student-permission': toggleStudentPermission(control.dataset.userId); break;
+              case 'permission-all-same': clearStudentPermissions(); break;
               case 'save-join-mode': saveJoinMode(); break;
               case 'open-board-share': {
                 /* [v1.8.0 UX-5] 로비 카드 메뉴: 보드에 들어가지 않고 그 프로젝트의 공유 창을 연다. 닫으면 카드 메뉴 단추로 초점을 돌린다. */
@@ -3113,8 +3121,6 @@
               toggleTrashItemSelection(event.target.dataset.opId || '', event.target.checked);
             } else if (event.target.matches('.card-color-select')) {
               setPostColor(event.target.dataset.postId, event.target.value);
-            } else if (event.target.matches('.permission-select')) {
-              updateTempPermission(event.target.dataset.userId, event.target.value);
             } else if (event.target.id === 'boardSearchMine') {
               boardSearchMineOnly = event.target.checked;
               renderBoard();
@@ -3166,6 +3172,8 @@
             } else if (event.target.id === 'studentManageSearch') {
               studentManageSearchTerm = event.target.value;
               renderStudentManageList();
+            } else if (event.target.id === 'permissionSearch') {
+              renderPermissionStudents();
             } else if (event.target.id === 'portfolioStudentSearch') {
               portfolioSearchTerm = event.target.value;
               renderPortfolioStudentList();
@@ -17603,6 +17611,7 @@ var qrcode = function() {
       safeStorageSet(localStorage, 'moafolio_settings_cache', JSON.stringify(appSettings));
       applyAppSettingsUI();
       closeModal('joinModeModal');
+      syncPermissionJoinNote();
       const board = getShareBoard();
       if (board && isShareModalShowingBoard(board.Board_ID)) {
         renderShareAccess(board);
@@ -18976,109 +18985,184 @@ var qrcode = function() {
       await processOfflineQueue(true);
     }
 
-    // 전역 변수로 현재 모달에 로드된 학생 목록 권한 임시 보관
-    let tempPermissions = [];
+    /* [v1.25.0] 참여자 권한 창: 프로젝트 전체를 먼저 정하고 다르게 할 학생만 고른다.
+       base/own의 빈 값은 '따르기'. 바꾼 학생만 서버에 보내므로 나머지 학생은 환경 설정의 기본 권한을 계속 따른다. */
+    const PERMISSION_LABELS = { Editor: '편집 가능', Viewer: '읽기 전용' };
+    let permissionForm = null;
 
-    /**
-     * 교사용 보드 참여자 권한 설정 모달 열기
-     */
+    function getPermissionBaseLevel() {
+      return permissionForm.base || permissionForm.defaultLevel;
+    }
+
+    function getPermissionChanges() {
+      if (!permissionForm) return [];
+      const baseLevel = getPermissionBaseLevel();
+      return permissionForm.students
+        .map(student => ({ userId: student.userId, level: student.own === baseLevel ? '' : student.own, saved: student.savedOwn }))
+        .filter(item => item.level !== item.saved)
+        .map(item => ({ userId: item.userId, level: item.level }));
+    }
+
+    function isPermissionDirty() {
+      if (!permissionForm) return false;
+      return permissionForm.base !== permissionForm.savedBase
+        || permissionForm.students.some(student => student.own !== student.savedOwn);
+    }
+
+    function syncPermissionJoinNote() {
+      document.getElementById('permissionJoinNote').hidden = getJoinMode() !== 'free';
+    }
+
     async function openPermissionModal() {
       if (!isTeacherMode) {
         alert('관리자(교사) 권한이 필요합니다.');
         return;
       }
       if (!currentBoardId) return;
-      
-      const listContainer = document.getElementById('studentPermissionList');
-      listContainer.innerHTML = '<div class="empty-state empty-state--inline">참여자 목록 불러오는 중...</div>';
+      const boardId = String(currentBoardId);
+      const board = allBoards.find(item => String(item.Board_ID) === boardId);
+      const form = { boardId: boardId, base: '', savedBase: '', defaultLevel: 'Editor', students: [], ready: false, saving: false };
+      permissionForm = form;
+      document.getElementById('permissionBoardName').textContent = board ? board.Board_Name : '이 프로젝트';
+      document.getElementById('permissionSearch').value = '';
+      setButtonBusy(document.getElementById('permissionSaveBtn'), false);
+      syncPermissionJoinNote();
+      renderPermissionModal();
+      document.getElementById('studentPermissionList').innerHTML = '<div class="empty-state empty-state--inline permission-empty"><span class="upload-spinner" aria-hidden="true"></span><span>학생을 불러오는 중...</span></div>';
       document.getElementById('permissionModal').style.display = 'flex';
-      
-      const res = await sendGASRequest({
-        action: 'getBoardPermissions',
-        boardId: currentBoardId
-      });
-      
-      if (res.success) {
-        tempPermissions = res.students || [];
-        renderPermissionModalList();
-      } else {
-        const errorMessage = document.createElement('div');
-        errorMessage.className = 'empty-state empty-state--inline empty-state--error';
-        errorMessage.textContent = res.message || '목록을 가져오지 못했습니다.';
-        listContainer.replaceChildren(errorMessage);
+      let res = null;
+      try {
+        res = await sendGASRequest({ action: 'getBoardPermissions', boardId: boardId });
+      } catch (e) {
+        res = null;
       }
-    }
-
-    /**
-     * 권한 설정 학생 리스트 렌더링
-     */
-    function renderPermissionModalList() {
-      const listContainer = document.getElementById('studentPermissionList');
-      if (!listContainer) return;
-      listContainer.innerHTML = '';
-      
-      if (tempPermissions.length === 0) {
-        listContainer.innerHTML = '<div class="empty-state empty-state--inline empty-state--roomy"><p class="empty-state__title">가입된 학생(참여자)이 없습니다.</p><p class="empty-state__desc">학생이 회원가입을 하면 이 목록에 추가됩니다.</p></div>';
+      if (permissionForm !== form) return;
+      if (!res || !res.success) {
+        const message = document.createElement('div');
+        message.className = 'empty-state empty-state--inline empty-state--error permission-empty';
+        message.setAttribute('role', 'alert');
+        message.textContent = (res && res.message) || '학생을 불러오지 못했어요. 창을 닫고 다시 열어 주세요.';
+        document.getElementById('studentPermissionList').replaceChildren(message);
         return;
       }
-      
-      tempPermissions.forEach(student => {
-        const row = document.createElement('div');
-        row.className = 'permission-student-item';
-        
-        const isEditorSelected = student.level === 'Editor' ? 'selected' : '';
-        const isViewerSelected = student.level === 'Viewer' ? 'selected' : '';
-
-        const name = document.createElement('span');
-        name.className = 'permission-student-name';
-        name.textContent = student.userName;
-        const select = document.createElement('select');
-        select.className = 'permission-select';
-        select.dataset.userId = student.userId;
-        select.innerHTML = `
-            <option value="Editor" ${isEditorSelected}>글쓰기 가능 (Editor)</option>
-            <option value="Viewer" ${isViewerSelected}>읽기 전용 (Viewer)</option>
-          `;
-        row.append(name, select);
-        listContainer.appendChild(row);
-      });
+      form.base = form.savedBase = res.base || '';
+      form.defaultLevel = res.defaultLevel === 'Viewer' ? 'Viewer' : 'Editor';
+      form.students = (res.students || [])
+        .map(student => ({ userId: student.userId, userName: String(student.userName || ''), own: student.own || '', savedOwn: student.own || '' }))
+        .sort((a, b) => a.userName.localeCompare(b.userName, 'ko'));
+      form.ready = true;
+      renderPermissionModal();
     }
 
-    /**
-     * 임시 권한 설정 값 변경
-     */
-    function updateTempPermission(userId, newLevel) {
-      const student = tempPermissions.find(s => s.userId === userId);
-      if (student) {
-        student.level = newLevel;
+    function renderPermissionModal() {
+      const form = permissionForm;
+      const baseLevel = getPermissionBaseLevel();
+      const other = PERMISSION_LABELS[baseLevel === 'Editor' ? 'Viewer' : 'Editor'];
+      const ownCount = form.students.filter(student => student.own && student.own !== baseLevel).length;
+      document.querySelectorAll('#permissionBaseCards [data-level]').forEach(card => {
+        card.setAttribute('aria-checked', String(form.ready && card.dataset.level === form.base));
+        card.disabled = !form.ready || form.saving;
+      });
+      document.getElementById('permissionDefaultDesc').textContent = form.ready ? `환경 설정대로. 지금은 ${PERMISSION_LABELS[form.defaultLevel]}` : '환경 설정대로.';
+      document.getElementById('permissionOwnCount').textContent = String(ownCount);
+      document.getElementById('permissionStudentsDesc').textContent = form.ready ? `이름을 누르면 그 학생만 '${other}'으로 바뀌어요. 다시 누르면 돌아와요.` : '';
+      const sameBtn = document.getElementById('permissionSameBtn');
+      sameBtn.hidden = ownCount === 0;
+      sameBtn.disabled = form.saving;
+      if (form.ready) renderPermissionStudents();
+      if (form.saving) return;
+      const dirty = isPermissionDirty();
+      document.getElementById('permissionSaveBtn').disabled = !dirty;
+      document.getElementById('permissionStatus').textContent = dirty ? '저장하지 않은 변경이 있어요.' : '';
+    }
+
+    function renderPermissionStudents() {
+      const form = permissionForm;
+      if (!form || !form.ready) return;
+      const list = document.getElementById('studentPermissionList');
+      const query = normalizeSearchText(document.getElementById('permissionSearch').value);
+      const shown = form.students.filter(student => normalizeSearchText(student.userName).includes(query));
+      if (shown.length === 0) {
+        list.innerHTML = '<div class="empty-state empty-state--inline permission-empty">' + (form.students.length
+          ? '찾는 이름이 없어요.'
+          : '아직 등록한 학생이 없어요. [학생 관리 열기]에서 학생을 등록해 주세요.') + '</div>';
+        return;
+      }
+      const baseLevel = getPermissionBaseLevel();
+      const scrollTop = list.scrollTop;
+      const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.userId : '';
+      list.innerHTML = shown.map(student => {
+        const level = student.own || baseLevel;
+        const isOther = level !== baseLevel;
+        return `<button type="button" class="permission-name" data-action="toggle-student-permission" data-user-id="${escapeHtml(student.userId)}" aria-pressed="${isOther}" title="${escapeHtml(student.userName)}"${form.saving ? ' disabled' : ''}>${renderIcon(level === 'Editor' ? 'edit' : 'eye', { size: 18 })}<b>${escapeHtml(student.userName)}</b>${isOther ? `<span>${PERMISSION_LABELS[level]}</span>` : ''}</button>`;
+      }).join('');
+      list.scrollTop = scrollTop;
+      if (focusedId) {
+        const again = Array.from(list.querySelectorAll('[data-user-id]')).find(button => button.dataset.userId === focusedId);
+        if (again) again.focus({ preventScroll: true });
       }
     }
 
-    /**
-     * 보드 권한 설정 서버에 저장
-     */
+    function canEditPermissionForm() {
+      return Boolean(permissionForm && permissionForm.ready && !permissionForm.saving);
+    }
+
+    function pickPermissionBase(level) {
+      if (!canEditPermissionForm()) return;
+      permissionForm.base = level || '';
+      renderPermissionModal();
+    }
+
+    function toggleStudentPermission(userId) {
+      if (!canEditPermissionForm()) return;
+      const student = permissionForm.students.find(item => item.userId === userId);
+      if (!student) return;
+      const baseLevel = getPermissionBaseLevel();
+      const isOther = student.own && student.own !== baseLevel;
+      /* 처음 저장값이 프로젝트와 같으면 그 값으로 돌려놓아, 두 번 눌러 제자리로 온 것을 '바뀜'으로 세지 않는다. */
+      if (isOther) student.own = student.savedOwn === baseLevel ? baseLevel : '';
+      else student.own = baseLevel === 'Editor' ? 'Viewer' : 'Editor';
+      renderPermissionModal();
+    }
+
+    function clearStudentPermissions() {
+      if (!canEditPermissionForm()) return;
+      permissionForm.students.forEach(student => { student.own = ''; });
+      renderPermissionModal();
+      const search = document.getElementById('permissionSearch');
+      if (search) search.focus({ preventScroll: true });
+    }
+
     async function saveBoardPermissions() {
-      if (!isTeacherMode) {
-        alert('관리자(교사) 권한이 필요합니다.');
+      const form = permissionForm;
+      if (!isTeacherMode || !canEditPermissionForm() || !isPermissionDirty()) return;
+      const payload = { action: 'updateBoardPermissions', boardId: form.boardId, permissions: getPermissionChanges() };
+      if (form.base !== form.savedBase) payload.base = form.base;
+      const saveBtn = document.getElementById('permissionSaveBtn');
+      form.saving = true;
+      document.getElementById('permissionStatus').textContent = '';
+      setButtonBusy(saveBtn, true, '저장 중');
+      renderPermissionModal();
+      let res = null;
+      try {
+        res = await sendGASRequest(payload);
+      } catch (e) {
+        res = null;
+      }
+      form.saving = false;
+      const stillOpen = permissionForm === form;
+      if (stillOpen) setButtonBusy(saveBtn, false);
+      if (!res || !res.success) {
+        if (stillOpen) renderPermissionModal();
+        showToastNotification((res && res.message) || '권한을 저장하지 못했어요. 잠시 뒤 다시 해 주세요.', 'error');
         return;
       }
-      if (!currentBoardId) return;
-      
-      showLoading(true, '권한을 저장하는 중...');
-      const res = await sendGASRequest({
-        action: 'updateBoardPermissions',
-        boardId: currentBoardId,
-        permissions: tempPermissions.map(p => ({ userId: p.userId, level: p.level }))
-      });
-      showLoading(false);
-      
-      if (res.success) {
-        alert("참여자 권한 설정이 성공적으로 반영되었습니다.");
+      if (stillOpen) {
+        permissionForm = null;
         closeModal('permissionModal');
-        syncState();
-      } else {
-        alert("저장 실패: " + res.message);
       }
+      showToastNotification('권한을 저장했어요.', 'success');
+      syncState();
     }
 
     function formatStudentCreatedDate(rawDate) {

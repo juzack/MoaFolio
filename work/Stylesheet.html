@@ -1,6 +1,6 @@
   <style>
     /* 업데이트 점검용 표시. 지우지 마세요. */
-    .moafolio-file-mark { --moafolio-file: "MoaFolio-File: Stylesheet 1.24.0"; }
+    .moafolio-file-mark { --moafolio-file: "MoaFolio-File: Stylesheet 1.25.0"; }
 
     /* 말줄임표(…)만 아래쪽에 찍히는 글꼴로 그린다. 한글 글꼴은 가운데 높이에 찍어 '...'과 어긋난다.
        긴 제목이 잘릴 때 브라우저가 붙이는 말줄임표에도 적용된다. */
@@ -3509,40 +3509,6 @@
       box-shadow: var(--shadow-secondary-hover);
     }
     
-    /* 권한 관리 모달 내 학생 항목 */
-    .permission-student-item {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--surface-variant);
-      transition: background 0.15s;
-    }
-    
-    .permission-student-item:last-child {
-      border-bottom: none;
-    }
-    
-    .permission-student-item:hover {
-      background: var(--surface-container-low);
-    }
-    
-    .permission-student-name {
-      font-weight: 700;
-      color: var(--on-surface);
-      font-size: 0.95rem;
-    }
-    
-    .permission-select {
-      padding: 6px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--field-border);
-      font-size: 0.85rem;
-      font-weight: 700;
-      background: var(--surface-white);
-      cursor: pointer;
-    }
-
     /* ========================================================================= */
     /* 비차단 미니 업로드 토스트 카드 UI 관련 스타일 */
     /* ========================================================================= */
@@ -3896,16 +3862,6 @@
 
     .settings-warning-text strong {
       font-weight: 800;
-    }
-
-    .permission-password-hint {
-      margin: 0 0 14px;
-      padding: 10px 14px;
-      border-radius: 10px;
-      background: var(--surface-container-low);
-      color: var(--on-surface-variant);
-      font-size: 0.84rem;
-      font-weight: 600;
     }
 
     /* [v1.23.0] 학생 관리 창: 왼쪽 명단 + 오른쪽 고른 학생. 창 높이는 고정하고 명단과 오른쪽만 따로 스크롤한다. */
@@ -13350,15 +13306,175 @@
       background: var(--secondary);
     }
 
-    /* 참여자 권한 목록 */
+    /* [v1.25.0] 참여자 권한 창: 프로젝트 전체 권한 카드 + 다르게 할 학생 이름 */
+    #permissionModal > .modal-content.modal-admin-wide {
+      width: min(980px, calc(100vw - 32px));
+      max-width: 980px;
+    }
+
+    .permission-title {
+      margin: 0;
+      font-size: var(--text-md);
+      font-weight: 800;
+    }
+
+    .permission-desc {
+      margin: 2px 0 0;
+      font-size: 0.88rem;
+      color: var(--on-surface-variant);
+      word-break: keep-all;
+    }
+
+    .permission-join-note {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      margin-bottom: 14px;
+      padding: 8px 8px 8px 14px;
+      border-radius: var(--radius-control);
+      background: var(--warning-container);
+      color: var(--on-warning-container);
+      font-size: 0.9rem;
+    }
+
+    .permission-join-note[hidden] {
+      display: none;
+    }
+
+    .permission-base {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      margin-top: 10px;
+    }
+
+    .permission-base .scope-card {
+      gap: 10px;
+      padding: 8px 12px;
+    }
+
+    .permission-students-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      min-height: 50px;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--outline-variant);
+    }
+
+    .permission-students-head .btn {
+      flex: none;
+      min-height: 44px;
+    }
+
+    .permission-tools {
+      display: flex;
+      gap: var(--space-2);
+      margin: 10px 0;
+    }
+
+    .permission-tools input[type="search"] {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .permission-tools .btn {
+      flex: none;
+      min-height: 44px;
+    }
+
     #studentPermissionList {
-      max-height: 320px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+      align-content: start;
+      gap: var(--space-2);
+      height: min(350px, calc(100dvh - 500px));
+      min-height: 160px;
+      margin-bottom: 16px;
+      padding: 2px;
       overflow-y: auto;
-      margin-bottom: 25px;
-      padding: 8px;
+    }
+
+    .permission-join-note:not([hidden]) ~ #studentPermissionList {
+      height: min(350px, calc(100dvh - 576px));
+    }
+
+    .permission-name {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      min-height: 50px;
+      padding: 4px 12px;
       border: 1px solid var(--outline-variant);
-      border-radius: 12px;
+      border-radius: var(--radius-control);
       background: var(--surface-container-lowest);
+      color: var(--on-surface);
+      font: inherit;
+      font-size: 0.95rem;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .permission-name:hover {
+      background: var(--surface-container-low);
+    }
+
+    .permission-name svg {
+      flex: none;
+      color: var(--on-surface-variant);
+    }
+
+    .permission-name b {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
+    .permission-name span {
+      flex: none;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+
+    .permission-name[aria-pressed="true"],
+    .permission-name[aria-pressed="true"] svg {
+      border-color: var(--on-surface);
+      background: var(--on-surface);
+      color: var(--surface-container-lowest);
+    }
+
+    .permission-name:focus-visible {
+      outline: none;
+      box-shadow: var(--ring-focus-primary);
+    }
+
+    .permission-empty {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      min-height: 120px;
+      color: var(--on-surface-variant);
+      text-align: center;
+      word-break: keep-all;
+    }
+
+    #permissionModal .modal-actions {
+      align-items: center;
+    }
+
+    .permission-status {
+      flex: 1 1 auto;
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--on-surface-variant);
     }
 
     /* 보기 암호 잠금 화면 */
@@ -14365,6 +14481,31 @@
     }
 
     @media (max-width: 680px) {
+      #permissionModal .permission-base {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      #permissionModal #studentPermissionList {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        height: auto;
+        overflow: visible;
+      }
+
+      #permissionModal .permission-name {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 0 8px;
+        line-height: 1.25;
+      }
+
+      #permissionModal .permission-name svg {
+        grid-row: 1 / -1;
+      }
+
+      #permissionModal .permission-name[aria-pressed="true"] svg {
+        grid-row: 1 / span 2;
+      }
+
       /* [내 글] 칩이 보이는 학생·손님 휴대폰: 단추 사이가 한 칸 늘어난 만큼(4px, 374px 이하는 2px) 한 변을 더 줄인다. */
       .top-header:has(.board-mine-chip:not([hidden])):has(#boardTeacherControls[hidden]) {
         --hdr-btn: clamp(32px, calc((100vw - 44px) / 10), 38px);
@@ -14670,23 +14811,6 @@
       font-size: 0.95rem;
       font-weight: 700;
       color: var(--primary);
-    }
-
-    /* [UX-9] 참여자 권한 창: 학생 비밀번호 안내 + [학생 관리 열기] */
-    .permission-password-hint {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: var(--space-2);
-    }
-
-    .permission-password-hint-text {
-      flex: 1 1 200px;
-    }
-
-    .permission-password-hint .permission-student-manage-btn {
-      flex: 0 0 auto;
-      min-height: 44px;
     }
 
     /* [v1.8.2 UX-4] 공유 창 안 [학생용 참여 링크 따로 만들기] 스위치(교사만) */

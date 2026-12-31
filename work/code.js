@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.24.0";
+const APP_VERSION = "1.25.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -80,6 +80,8 @@ const BOARD_COVER_COLUMNS = ["Board_Cover", "Board_Cover_File_IDs"];
 const BOARD_JOIN_COLUMNS = ["Join_Key_Required", "Join_Key"];
 // [v1.24.0] 공개 범위 '링크로만'(TRUE면 학생 로비 목록에서 빠지고 링크로는 열린다). 빈 칸 = 로비에 보임. 처음 저장할 때 끝에 만든다.
 const BOARD_SCOPE_COLUMNS = ["Link_Only"];
+// [v1.25.0] 이 프로젝트의 학생 권한(Editor=편집 가능, Viewer=읽기 전용). 빈 칸 = 환경 설정의 학생 기본 권한을 따른다.
+const BOARD_PERMISSION_COLUMNS = ["Student_Permission"];
 // [v1.9.0 UX-10] 프로젝트별 처음 보이는 방식·정렬. 기존 사본에는 칸이 없으므로 처음 저장할 때 끝에 만든다(빈 칸 = 칸반·등록순).
 // [v1.16.0] Masonry_Layout: 프로젝트별 담벼락 배치(grid=줄맞춤, masonry=빈틈없이, 빈 칸=환경 설정의 기본값 따르기).
 const BOARD_VIEW_COLUMNS = ["Default_View", "Default_Sort", "Default_Card_Comments", "Masonry_Layout"];
@@ -1563,12 +1565,13 @@ function readBoardPermissionsCached_() {
 
 /**
  * 특정 보드에서 학생의 실효 권한(Editor | Viewer)을 반환한다.
- * Board_Permissions 행이 없으면 Settings.Default_Permission_Level(기본 Editor)을 따른다.
+ * 따로 정한 학생(Board_Permissions) → 이 프로젝트의 학생 권한(Boards.Student_Permission) → Settings.Default_Permission_Level(기본 Editor) 순서로 따른다.
  */
-function getEffectiveStudentPermission_(boardId, userId, settings) {
+function getEffectiveStudentPermission_(boardId, userId, settings, boardMeta) {
     const targetBoard = String(boardId || "").trim();
     const targetUser = String(userId || "").trim();
-    const defaultLevel = normalizePermissionLevel_(settings && settings.Default_Permission_Level, "Editor");
+    const defaultLevel = normalizePermissionLevel_(boardMeta && boardMeta.Student_Permission,
+        normalizePermissionLevel_(settings && settings.Default_Permission_Level, "Editor"));
     if (!targetBoard || !targetUser) return defaultLevel;
 
     const rows = readBoardPermissionsCached_();
@@ -2262,7 +2265,7 @@ function checkWritePolicy_(session, boardId, kind, boardMetaOpt, options) {
 
     if (identityKind === "student") {
         const userId = String((session && session.identity && session.identity.userId) || "").trim();
-        const permLevel = getEffectiveStudentPermission_(boardId, userId, settings);
+        const permLevel = getEffectiveStudentPermission_(boardId, userId, settings, boardMeta);
         if (permLevel === "Viewer") {
             return {
                 ok: false,
@@ -8529,56 +8532,74 @@ function handleStudentLogin_(data) {
 
 /**
  * 프로젝트 보드별 참여 학생 권한 설정 업데이트 핸들러
+ * [v1.25.0] base: 이 프로젝트의 학생 권한(""=환경 설정 따르기, Editor, Viewer). 보내지 않으면 그대로 둔다.
+ * permissions: 바꾼 학생만 [{ userId, level }]. level이 ""이면 따로 정한 것을 지워 프로젝트를 따르게 한다.
  */
 function handleUpdateBoardPermissions_(data) {
     const auth = requireAdmin_(data.session);
     if (!auth.ok) {
         return JSONResponse_(auth.error);
     }
+    const levels = ["", "Editor", "Viewer"];
+    const permissions = Array.isArray(data.permissions) ? data.permissions : [];
+    const hasBase = data.base !== undefined;
+    if ((hasBase && levels.indexOf(data.base) === -1) || permissions.some(function (p) { return !p || levels.indexOf(p.level) === -1; })) {
+        return JSONResponse_({ success: false, code: "INVALID_INPUT", message: "권한 값이 올바르지 않습니다." });
+    }
 
     const res = withScriptLock_(function () {
         const boardId = String(data.boardId || "").trim();
-        const permissions = Array.isArray(data.permissions) ? data.permissions : []; // [ { userId: "...", level: "Editor" | "Viewer" } ]
         const sheet = getSheet_("Board_Permissions");
         if (!sheet) return JSONResponse_({ success: false, message: "권한 테이블을 찾을 수 없습니다." });
-
-        const values = sheet.getDataRange().getValues();
-        const headers = values[0];
-        const boardIdx = headers.indexOf("Board_ID");
-        const userIdx = headers.indexOf("User_ID");
-        const levelIdx = headers.indexOf("Permission_Level");
-
-        // 1. 기존 권한 수집
-        const existingRows = [];
-        for (let i = 1; i < values.length; i++) {
-            if (String(values[i][boardIdx]).trim() === boardId) {
-                existingRows.push({ rowIndex: i + 1, userId: String(values[i][userIdx]).trim() });
-            }
+        const boardsSheet = getSheet_("Boards");
+        const boardRow = findActiveRowIndex_(boardsSheet, "Board_ID", boardId);
+        if (boardRow === -1) {
+            return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
 
-        // 2. 업데이트 또는 신규 추가
-        permissions.forEach(perm => {
-            const uid = String(perm && perm.userId || "").trim();
-            if (!uid) return;
-            const normalizedLevel = normalizePermissionLevel_(perm && perm.level, "Editor");
-            const exist = existingRows.find(r => r.userId === uid);
-            if (exist) {
-                sheet.getRange(exist.rowIndex, levelIdx + 1).setValue(normalizedLevel);
-            } else {
-                const permId = "perm_" + Utilities.getUuid();
-                const rowDataObj = {
-                    "Permission_ID": permId,
-                    "Board_ID": boardId,
-                    "User_ID": uid,
-                    "Permission_Level": normalizedLevel
-                };
-                const newRow = headers.map(h => rowDataObj[h] !== undefined ? rowDataObj[h] : "");
-                sheet.appendRow(newRow);
-            }
+        const wanted = {};
+        permissions.forEach(function (perm) {
+            const uid = String(perm.userId || "").trim();
+            if (uid) wanted[uid] = perm.level;
         });
+
+        const writeStudents = function () {
+            if (Object.keys(wanted).length === 0) return;
+            const values = sheet.getDataRange().getValues();
+            const headers = values[0];
+            const boardIdx = headers.indexOf("Board_ID");
+            const userIdx = headers.indexOf("User_ID");
+            const levelIdx = headers.indexOf("Permission_Level");
+            const seen = {};
+            let changed = false;
+            const levelColumn = values.slice(1).map(function (row) {
+                const uid = String(row[userIdx]).trim();
+                if (String(row[boardIdx]).trim() !== boardId || !Object.prototype.hasOwnProperty.call(wanted, uid)) return [row[levelIdx]];
+                seen[uid] = true;
+                if (normalizeSheetText_(row[levelIdx]) !== wanted[uid]) changed = true;
+                return [wanted[uid]];
+            });
+            if (changed) sheet.getRange(2, levelIdx + 1, levelColumn.length, 1).setValues(levelColumn);
+            const added = Object.keys(wanted).filter(function (uid) { return !seen[uid] && wanted[uid]; }).map(function (uid) {
+                const rowObj = { "Permission_ID": "perm_" + Utilities.getUuid(), "Board_ID": boardId, "User_ID": uid, "Permission_Level": wanted[uid] };
+                return headers.map(function (h) { return rowObj[h] !== undefined ? rowObj[h] : ""; });
+            });
+            if (added.length > 0) sheet.getRange(sheet.getLastRow() + 1, 1, added.length, headers.length).setValues(added);
+        };
+        const writeBase = function () {
+            if (!hasBase) return;
+            const headers = data.base
+                ? ensureColumns_(boardsSheet, BOARD_PERMISSION_COLUMNS)
+                : boardsSheet.getRange(1, 1, 1, boardsSheet.getLastColumn()).getValues()[0];
+            const baseIndex = headers.indexOf("Student_Permission") + 1;
+            if (baseIndex > 0) boardsSheet.getRange(boardRow, baseIndex).setValue(data.base);
+        };
+        writeStudents();
+        writeBase();
 
         SpreadsheetApp.flush();
         invalidateBoardPermissionsCache_();
+        invalidateBoardsMetaCache_();
         clearCache_();
         bumpBoardVersion_(boardId);
         return null;
@@ -8616,11 +8637,12 @@ function handleGetBoardPermissions_(data) {
 
     const usersData = getSheetDataAsObjects_(usersSheet);
     const permData = readBoardPermissionsCached_();
+    const base = normalizePermissionLevel_((findBoardMeta_(boardId) || {}).Student_Permission, "");
 
     const boardPermMap = {};
     permData.forEach(p => {
         if (String(p.Board_ID).trim() === boardId) {
-            boardPermMap[String(p.User_ID).trim()] = normalizePermissionLevel_(p.Permission_Level, defaultLevel);
+            boardPermMap[String(p.User_ID).trim()] = normalizePermissionLevel_(p.Permission_Level, "");
         }
     });
 
@@ -8631,11 +8653,12 @@ function handleGetBoardPermissions_(data) {
             return {
                 userId: uid,
                 userName: String(u.User_Name).replace(/^'/, ""),
-                level: boardPermMap[uid] || defaultLevel
+                level: boardPermMap[uid] || base || defaultLevel,
+                own: boardPermMap[uid] || ""
             };
         });
 
-    return JSONResponse_({ success: true, students: studentList });
+    return JSONResponse_({ success: true, students: studentList, base: base, defaultLevel: defaultLevel });
 }
 
 function handleGetAppSettings_(data) {
@@ -13309,6 +13332,7 @@ function handleCloneBoard_(data) {
                     "Last_Accessed": "",
                     "Is_Visible": srcIsVisible,
                     "Link_Only": isBoardLinkOnly_(srcBoard) ? "TRUE" : "",
+                    "Student_Permission": copyPermissions ? normalizePermissionLevel_(srcBoard.Student_Permission, "") : "",
                     "Status": "Active",
                     "Deleted_At": "",
                     "Deleted_By": "",
@@ -13372,7 +13396,7 @@ function handleCloneBoard_(data) {
                         const pm = permObjs[i];
                         if (String(pm.Board_ID || "").trim() !== sourceBoardId) continue;
                         const uid = String(pm.User_ID || "").trim();
-                        if (!uid) continue;
+                        if (!uid || !normalizePermissionLevel_(pm.Permission_Level, "")) continue;
                         const rowObj = {
                             "Permission_ID": "perm_" + Utilities.getUuid(),
                             "Board_ID": newBoardId,
@@ -15014,7 +15038,7 @@ function buildGuidedDeployHtml_(scriptId, existingUrl) {
  * 칸은 위치가 아니라 머리글 이름으로 찾는다(시트마다 칸 순서가 다르다). */
 const MIGRATION_DRIVE_CHECK_MS_ = 60 * 1000; // 첨부 파일 확인에 쓰는 최대 시간. 넘으면 확인한 만큼만 알린다.
 const MIGRATION_SHEETS_ = [
-    { name: "Boards", required: ["Board_ID", "Board_Name"], known: BOARDS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS, BOARD_POLICY_COLUMNS, BOARD_THEME_COLUMNS, BOARD_COVER_COLUMNS, BOARD_JOIN_COLUMNS, BOARD_VIEW_COLUMNS, BOARD_SCOPE_COLUMNS) },
+    { name: "Boards", required: ["Board_ID", "Board_Name"], known: BOARDS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS, BOARD_POLICY_COLUMNS, BOARD_THEME_COLUMNS, BOARD_COVER_COLUMNS, BOARD_JOIN_COLUMNS, BOARD_VIEW_COLUMNS, BOARD_SCOPE_COLUMNS, BOARD_PERMISSION_COLUMNS) },
     { name: "Topics", required: ["Board_ID", "Topic_Name"], known: TOPICS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS, TOPIC_M4_COLUMNS) },
     { name: "Posts", required: ["Board_ID", "Post_ID", "Topic", "Content"], known: POSTS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS, POST_M4_COLUMNS, POST_M5_COLUMNS) },
     { name: "Comments", required: ["Post_ID", "Comment_Content"], known: COMMENTS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS) },
@@ -15198,7 +15222,7 @@ function buildMigrationPrecheck_(source, target, maxDriveMs) {
         if (isHashedStudentPassword_(row.Password)) hashedPasswords++;
     });
     tables.Board_Permissions.rows.forEach(function (row) {
-        if (activeBoards.has(text(row.Board_ID)) && text(row.User_ID)) counts.permissions++;
+        if (activeBoards.has(text(row.Board_ID)) && text(row.User_ID) && text(row.Permission_Level)) counts.permissions++;
     });
 
     counts.files = fileIds.size;
