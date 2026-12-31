@@ -1,6 +1,6 @@
   <style>
     /* 업데이트 점검용 표시. 지우지 마세요. */
-    .moafolio-file-mark { --moafolio-file: "MoaFolio-File: Stylesheet 1.23.0"; }
+    .moafolio-file-mark { --moafolio-file: "MoaFolio-File: Stylesheet 1.24.0"; }
 
     /* 말줄임표(…)만 아래쪽에 찍히는 글꼴로 그린다. 한글 글꼴은 가운데 높이에 찍어 '...'과 어긋난다.
        긴 제목이 잘릴 때 브라우저가 붙이는 말줄임표에도 적용된다. */
@@ -2719,7 +2719,9 @@
       flex: 1 1 auto;
       width: 0;
       min-width: 0;
+      height: 44px;
       min-height: 44px;
+      box-sizing: border-box;
       margin: 0 !important; /* 창마다 다른 입력칸 아래 여백을 상자 안에서는 쓰지 않는다 */
       padding: 0;
       border: 0;
@@ -13048,6 +13050,281 @@
       margin-top: 10px;
       padding: 8px 14px;
       font-size: 0.85rem;
+    }
+
+    /* [v1.24.0] 학생 로비 끄기 */
+    body.student-lobby-closed .board-back-btn,
+    body.student-lobby-closed .lobby-toolbar {
+      display: none;
+    }
+
+    body.student-lobby-closed .board-header-logo-btn:disabled {
+      opacity: 1;
+      cursor: default;
+    }
+
+    .board-student-account {
+      display: flex;
+      flex: none;
+      align-items: center;
+      margin-left: auto;
+      font-size: 0.84rem;
+      white-space: nowrap;
+    }
+
+    .board-student-account[hidden] {
+      display: none;
+    }
+
+    .board-student-name {
+      flex: none;
+      max-width: 7em;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 700;
+      color: var(--on-surface);
+    }
+
+    .board-student-logout {
+      flex: none;
+      min-height: 44px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: var(--radius-control);
+      background: transparent;
+      color: var(--on-surface-variant);
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .board-student-logout:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .board-student-logout:focus-visible {
+      outline: none;
+      box-shadow: var(--ring-focus-primary);
+    }
+
+    /* [v1.24.0] 공유 창(교사): 왼쪽 공개 범위·암호·참여 방식, 오른쪽 링크. 좁으면 자주 쓰는 링크가 위로 온다. */
+    #shareModal > .modal-content:has(.share-access:not([hidden])) {
+      max-width: 940px;
+      text-align: left;
+      align-items: stretch;
+    }
+
+    #shareModal:has(.share-access:not([hidden])) #shareModalTitle {
+      margin: 0 0 2px;
+      font-size: 1.5rem;
+    }
+
+    #shareModal:has(.share-access:not([hidden])) .share-modal-board-name {
+      margin-bottom: 18px;
+    }
+
+    /* 링크가 둘이면 QR을 조금 줄여 창이 길어지지 않게 한다(누르면 크게 보인다). */
+    #shareJoinSection:not([hidden]) img,
+    #shareJoinSection:not([hidden]) + #shareViewSection img {
+      width: 132px;
+      height: 132px;
+    }
+
+    #shareJoinSection:not([hidden]) .share-qr-frame,
+    #shareJoinSection:not([hidden]) + #shareViewSection .share-qr-frame {
+      padding: 8px;
+    }
+
+    .share-layout {
+      display: grid;
+      width: 100%;
+      gap: var(--space-5);
+    }
+
+    .share-links {
+      min-width: 0;
+      text-align: center;
+    }
+
+    #shareModal:has(.share-access:not([hidden])) .share-links > div {
+      padding: 16px;
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius-card);
+      box-sizing: border-box;
+    }
+
+    #shareModal:has(.share-access:not([hidden])) #shareJoinSection {
+      margin: 0 0 12px;
+    }
+
+    .share-links[data-scope="hide"] > div:not(.share-hidden-note) {
+      display: none !important;
+    }
+
+    .share-hidden-note {
+      background: var(--surface-container-low);
+      text-align: left;
+    }
+
+    .share-hidden-note p {
+      margin: 4px 0 0;
+      font-size: 0.88rem;
+      color: var(--on-surface-variant);
+    }
+
+    #shareModal .share-single-desc {
+      margin: 0 0 8px;
+      font-size: 0.88rem;
+      color: var(--on-surface-variant);
+      word-break: keep-all;
+    }
+
+    .share-access {
+      min-width: 0;
+    }
+
+    .share-access h3 {
+      margin: 0 0 10px;
+      font-size: var(--text-md);
+      font-weight: 800;
+    }
+
+    .share-access .share-write-title {
+      margin-top: 18px;
+      padding-top: 18px;
+      border-top: 1px solid var(--outline-variant);
+    }
+
+    .share-access .share-password {
+      margin-top: 14px;
+    }
+
+    .scope-cards {
+      display: grid;
+      gap: var(--space-2);
+    }
+
+    .scope-card,
+    .join-mode-now {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      width: 100%;
+      min-height: 62px;
+      padding: 9px 14px;
+      box-sizing: border-box;
+      border: 1.5px solid var(--outline-variant);
+      border-radius: var(--radius-control);
+      background: var(--surface-container-lowest);
+      color: var(--on-surface);
+      font-family: var(--font-sans);
+      text-align: left;
+    }
+
+    .scope-card {
+      cursor: pointer;
+    }
+
+    .scope-card:hover {
+      background: var(--surface-container-low);
+    }
+
+    .scope-card[aria-checked="true"] {
+      border-color: var(--on-surface);
+      box-shadow: inset 0 0 0 1px var(--on-surface);
+      cursor: default;
+    }
+
+    .scope-card:focus-visible {
+      outline: none;
+      box-shadow: var(--ring-focus-primary);
+    }
+
+    .join-mode-now {
+      padding-right: 6px;
+      border-color: transparent;
+      background: var(--surface-container-low);
+    }
+
+    .scope-card > svg,
+    .scope-card > .ui-icon,
+    .join-mode-now > .ui-icon {
+      flex: none;
+    }
+
+    .scope-card-text {
+      display: grid;
+      flex: 1 1 auto;
+      gap: 1px;
+      min-width: 0;
+      font-size: 0.95rem;
+      line-height: 1.4;
+      word-break: keep-all;
+    }
+
+    .scope-card-text > span {
+      font-size: 0.85rem;
+      color: var(--on-surface-variant);
+    }
+
+    .scope-card-dot {
+      flex: none;
+      width: 22px;
+      height: 22px;
+      box-sizing: border-box;
+    }
+
+    .scope-card-dot:not(.upload-spinner) {
+      border: 2px solid var(--field-border);
+      border-radius: 50%;
+    }
+
+    .scope-card[aria-checked="true"] .scope-card-dot:not(.upload-spinner) {
+      border: 7px solid var(--on-surface);
+    }
+
+    #joinModeModal > .modal-content {
+      max-width: 540px;
+    }
+
+    .join-mode-note {
+      min-height: 2.9em;
+      margin: 12px 0 0;
+      font-size: 0.88rem;
+      line-height: 1.45;
+      color: var(--on-surface-variant);
+      word-break: keep-all;
+    }
+
+    .share-pointer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      margin: 12px 0 0;
+      font-size: 0.88rem;
+      color: var(--on-surface-variant);
+      word-break: keep-all;
+    }
+
+    .share-pointer span {
+      flex: 1 1 150px;
+    }
+
+    @media (min-width: 1100px) {
+      #shareModal .share-layout:has(.share-access:not([hidden])) {
+        grid-template-columns: minmax(0, 1fr) 330px;
+      }
+
+      #shareModal .share-access:not([hidden]) {
+        order: -1;
+      }
+    }
+
+    #studentAuthModal .auth-tabs[hidden] {
+      display: none;
     }
 
     /* 학생 로그인·가입 창 */

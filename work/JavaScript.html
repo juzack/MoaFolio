@@ -1,6 +1,6 @@
   <script>
     // 업데이트 점검용 표시. 지우지 마세요.
-    const MOAFOLIO_FILE_MARK = 'MoaFolio-File: JavaScript 1.23.0';
+    const MOAFOLIO_FILE_MARK = 'MoaFolio-File: JavaScript 1.24.0';
     if (typeof GAS_URL === 'undefined') var GAS_URL = '';
 
     // --- Global State Variables ---
@@ -381,6 +381,7 @@
       'pin': '<path d="M12 17v5"></path><path d="M9 3h6l-1 7 4 3H6l4-3z"></path>',
       'link': '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path>',
       'image': '<rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline>',
+      'home': '<path d="M3 11l9-7 9 7"></path><path d="M5 10v10h14V10"></path><path d="M10 20v-6h4v6"></path>',
       'eye': '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>',
       'maximize': '<path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M16 3h3a2 2 0 0 1 2 2v3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M21 16v3a2 2 0 0 1-2 2h-3"></path>',
       'stop': '<rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor" stroke="none"></rect>',
@@ -762,6 +763,11 @@
           return;
         }
         showConfirm('바꾼 설정을 버릴까요?', () => closeModal(modalId), null, '저장하지 않았어요', 'info',
+          { okLabel: '버리기', cancelLabel: '계속 고치기' });
+        return;
+      }
+      if (modalId === 'shareModal' && isBoardPasswordDirty()) {
+        showConfirm('적은 입장 암호를 버릴까요?', () => closeModal(modalId), null, '저장하지 않았어요', 'info',
           { okLabel: '버리기', cancelLabel: '계속 고치기' });
         return;
       }
@@ -1490,7 +1496,7 @@
       board: {
         box: 'boardPasswordBox', status: 'editBoardPasswordStatus', note: 'boardPasswordNote', input: 'editBoardPasswordInput', clear: 'clearBoardPassword',
         setNote: '프로젝트에 들어올 때 이 암호를 물어봐요.',
-        emptyNote: '누구나 이 프로젝트에 들어올 수 있어요.',
+        emptyNote: '암호 없이 바로 들어올 수 있어요.',
         typedNote: '저장하면 들어올 때 새 암호를 물어봐요.',
         clearNote: '저장하면 누구나 들어올 수 있게 돼요.'
       }
@@ -1567,6 +1573,7 @@
       if (editBtn) editBtn.textContent = state.isSet === false ? '암호 정하기' : '바꾸기';
       show('password-clear', resting && state.isSet === true);
       const backBtn = show('password-back', editing || clearing);
+      show('save-board-password', editing || clearing);
       if (backBtn) backBtn.textContent = clearing ? '되돌리기' : '취소';
       input.hidden = !editing;
       show('toggle-password-eye', editing);
@@ -1902,6 +1909,10 @@
         if (data.board) {
           if (boardIndex === -1) allBoards.push(data.board);
           else allBoards[boardIndex] = { ...allBoards[boardIndex], ...data.board };
+        }
+        if (data.settings) {
+          appSettings = sanitizeAppSettings({ ...appSettings, ...data.settings });
+          applyAppSettingsUI();
         }
         const previousComments = allComments;
         allPosts = data.posts || [];
@@ -2416,7 +2427,8 @@
         const kind = escDialogKind(top);
         if (kind === 'info' && top.hasAttribute('data-close-on-backdrop')) {
           event.preventDefault();
-          closeModal(top.id);
+          if (top.id === 'shareModal' && typeof requestCloseModal === 'function') requestCloseModal(top.id);
+          else closeModal(top.id);
         } else if (kind === 'form') {
           event.preventDefault();
           requestCloseModal(top.id);
@@ -2481,6 +2493,12 @@
       Object.keys(PASSWORD_SETTINGS).forEach((kind) => {
         const passwordInput = document.getElementById(PASSWORD_SETTINGS[kind].input);
         if (passwordInput) passwordInput.addEventListener('input', () => updatePasswordSettingNote(kind));
+      });
+      const sharePasswordInput = document.getElementById('editBoardPasswordInput');
+      if (sharePasswordInput) sharePasswordInput.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        saveBoardPassword();
       });
       const topicFillCount = document.getElementById('topicFillCount');
       if (topicFillCount) {
@@ -2620,6 +2638,12 @@
                 rememberBoardViewChoice(currentBoardId, 'sort', currentSortOrder);
                 break;
               case 'open-share': openShareModal(); break;
+              case 'open-share-from-settings': openShareFromSettings(); break;
+              case 'pick-share-scope': saveShareScope(control.dataset.scope); break;
+              case 'save-board-password': saveBoardPassword(); break;
+              case 'open-join-mode': openJoinModeModal(); break;
+              case 'pick-join-mode': pickJoinMode(control.dataset.mode); break;
+              case 'save-join-mode': saveJoinMode(); break;
               case 'open-board-share': {
                 /* [v1.8.0 UX-5] 로비 카드 메뉴: 보드에 들어가지 않고 그 프로젝트의 공유 창을 연다. 닫으면 카드 메뉴 단추로 초점을 돌린다. */
                 const cardMenuTrigger = control.closest('.lobby-board-actions')?.querySelector('.lobby-card-menu-trigger') || null;
@@ -5292,7 +5316,7 @@
       'addPost', 'editPost', 'deletePost', 'movePost',
       'addComment', 'editComment', 'deleteComment',
       'addTopic', 'addTopics', 'editTopic', 'deleteTopic', 'reorderTopics',
-      'addBoard', 'editBoard', 'deleteBoard', 'toggleBoardVisibility',
+      'addBoard', 'editBoard', 'deleteBoard', 'toggleBoardVisibility', 'updateBoardPassword',
       'updateBoardPermissions', 'updateSettings', 'resetStudentPassword',
       'touchBoard', 'restoreTrash', 'restoreTrashBatch', 'purgeTrash', 'emptyTrash',
       'toggleReaction', 'toggleCommentReaction', 'pinPost', 'setPostColor', 'approvePost', 'bulkPostAction',
@@ -6731,10 +6755,17 @@
         showLoading(false);
 
         if (currentBoardId === null) {
-          if (initialRequestedBoardId && allBoards.find(board => board.Board_ID === initialRequestedBoardId)) {
-            const targetBoard = allBoards.find(board => board.Board_ID === initialRequestedBoardId);
+          if (initialRequestedBoardId) {
+            /* [v1.24.0] '링크로만' 프로젝트는 로비 목록에 없으므로, 목록에 없어도 링크의 프로젝트를 바로 연다(없거나 숨긴 것이면 서버가 알려 준다). */
+            const targetId = initialRequestedBoardId;
+            const listed = allBoards.find(board => board.Board_ID === targetId);
             initialRequestedBoardId = '';
-            const success = await enterBoard(targetBoard.Board_ID, targetBoard.Board_Name);
+            const success = await enterBoard(targetId, listed ? listed.Board_Name : '프로젝트');
+            if (success && !listed) {
+              const opened = allBoards.find(board => board.Board_ID === targetId);
+              const titleEl = document.getElementById('headerProjectTitle');
+              if (opened && titleEl) titleEl.innerText = opened.Board_Name;
+            }
             if (!success && currentBoardId === null) renderLobby();
           } else {
             renderLobby();
@@ -6946,7 +6977,7 @@
       const sortMode = normalizeLobbySort(opts.sort);
 
       const list = (Array.isArray(boards) ? boards : []).filter(b => {
-        if (!teacher && String(b.Is_Visible).toUpperCase() === 'FALSE') return false;
+        if (!teacher && (String(b.Is_Visible).toUpperCase() === 'FALSE' || b.linkOnly)) return false;
         if (query) {
           const name = getCleanBoardName(b).toLowerCase();
           if (!name.includes(query)) return false;
@@ -7094,7 +7125,7 @@
         if (hasLoadedInitialData && !performance.getEntriesByName('lobby-first-render').length) performance.mark('lobby-first-render');
       } catch (e) {}
 
-      const boardsToRender = filterAndSortLobbyBoards(allBoards, {
+      const boardsToRender = filterAndSortLobbyBoards(isStudentLobbyClosed() ? [] : allBoards, {
         isTeacherMode: isTeacherMode,
         searchTerm: lobbySearchTerm,
         sort: lobbySort
@@ -7229,6 +7260,10 @@
         } else if (isTeacherMode) {
           emptyTitle.textContent = '아직 프로젝트가 없어요.';
           emptyDesc.textContent = '왼쪽 "새 프로젝트 만들기"를 눌러 첫 프로젝트를 만들어 보세요.';
+        } else if (isStudentLobbyClosed()) {
+          emptyIcon.innerHTML = renderIcon('link', { size: 28 });
+          emptyTitle.textContent = '선생님께 받은 링크나 QR로 들어와 주세요.';
+          emptyDesc.textContent = '여기에는 프로젝트 목록이 보이지 않아요.';
         } else {
           emptyTitle.textContent = '아직 공개된 프로젝트가 없어요.';
           emptyDesc.textContent = '선생님이 프로젝트를 만들면 여기에 보여요.';
@@ -7262,7 +7297,8 @@
           ? `<span class="lobby-chip lobby-chip-pending">${hourglassIcon}<span>승인 대기 ${board.pendingCount}</span></span>`
           : '';
         const lockChip = board.hasPassword ? `<span class="lobby-chip lobby-chip-muted">${lockIcon}<span>암호</span></span>` : '';
-        const hiddenChip = isHidden ? `<span class="lobby-chip lobby-chip-muted">${eyeOffIcon}<span>숨김</span></span>` : '';
+        const hiddenChip = isHidden ? `<span class="lobby-chip lobby-chip-muted">${eyeOffIcon}<span>숨김</span></span>`
+          : (isTeacherMode && board.linkOnly ? `<span class="lobby-chip lobby-chip-muted">${renderIcon('link', { size: 13 })}<span>링크로만</span></span>` : '');
         const closedChip = isBoardClosed(board) ? `<span class="lobby-chip lobby-chip-muted lobby-chip-closed">${lockIcon}<span>마감됨</span></span>` : '';
         const statusChipsHtml = `${pendingChip}${closedChip}${lockChip}${hiddenChip}`;
 
@@ -12396,13 +12432,12 @@
           permission: value('settingDefaultPermissionLevel'),
           upload: value('settingUploadProgressMode'),
           masonry: value('settingMasonryLayoutMode'),
-          freeze: value('settingGlobalFreeze')
+          freeze: value('settingGlobalFreeze'),
+          studentLobby: value('settingStudentLobby')
         };
       }
       return {
         name: value('editBoardNameInput'),
-        password: value('editBoardPasswordInput'),
-        clearPassword: checked('clearBoardPassword'),
         theme: editBoardSelectedTheme,
         cover: editBoardCoverValue,
         view: editBoardDefaultView,
@@ -12412,8 +12447,7 @@
         frozen: checked('policyIsFrozen'),
         comments: checked('policyAllowComments'),
         reactions: checked('policyAllowReactions'),
-        approval: checked('policyRequireApproval'),
-        joinKey: checked('policyRequireJoinKey')
+        approval: checked('policyRequireApproval')
       };
     }
 
@@ -13608,8 +13642,6 @@
       document.getElementById('policyAllowComments').checked = valueFor('allowComments');
       document.getElementById('policyAllowReactions').checked = valueFor('allowReactions');
       document.getElementById('policyRequireApproval').checked = valueFor('requireApproval');
-      const joinReqEl = document.getElementById('policyRequireJoinKey');
-      if (joinReqEl) joinReqEl.checked = valueFor('requireJoinKey');
       document.querySelectorAll('#boardPolicySection input[type="checkbox"]').forEach(input => {
         input.disabled = false;
       });
@@ -13959,7 +13991,6 @@
       
       document.getElementById('editBoardId').value = board.Board_ID;
       document.getElementById('editBoardNameInput').value = String(board.Board_Name || "").replace(/^'/, "");
-      resetPasswordSetting('board', Boolean(board.hasPassword));
       previewBoardTheme = null;
       setBoardThemePickerValue(board.theme || 'clean');
       setBoardDefaultViewPickerValue(board.defaultView, board.defaultSort);
@@ -14026,8 +14057,6 @@
       }
       const boardId = document.getElementById('editBoardId').value;
       const newName = document.getElementById('editBoardNameInput').value.trim();
-      const newPassword = document.getElementById('editBoardPasswordInput').value.trim();
-      const clearPassword = document.getElementById('clearBoardPassword').checked;
       
       if (!newName) return alert("프로젝트 이름을 입력하세요.");
       const board = allBoards.find(b => b.Board_ID === boardId);
@@ -14036,7 +14065,6 @@
       const selectedTheme = editBoardSelectedTheme;
       const selectedCover = editBoardCoverValue;
       const oldName = board.Board_Name;
-      const oldHasPassword = Boolean(board.hasPassword);
       const oldTheme = board.theme || 'clean';
       const oldCoverSetting = board.coverSetting || board.coverFileId || 'auto';
       const oldCoverSnap = snapshotBoardCoverFields(board);
@@ -14057,7 +14085,7 @@
             allowComments: Boolean(document.getElementById('policyAllowComments').checked),
             allowReactions: Boolean(document.getElementById('policyAllowReactions').checked),
             requireApproval: Boolean(document.getElementById('policyRequireApproval').checked),
-            requireJoinKey: Boolean(document.getElementById('policyRequireJoinKey') && document.getElementById('policyRequireJoinKey').checked)
+            requireJoinKey: previousPolicy.requireJoinKey
           }
         : null;
       const policyChanged = Boolean(
@@ -14067,7 +14095,6 @@
           || nextPolicy.allowComments !== previousPolicy.allowComments
           || nextPolicy.allowReactions !== previousPolicy.allowReactions
           || nextPolicy.requireApproval !== previousPolicy.requireApproval
-          || nextPolicy.requireJoinKey !== previousPolicy.requireJoinKey
         )
       );
       /* [v1.9.0 UX-10] 처음 보기는 바뀐 값만 updateBoardPolicy로 보낸다(운영 정책을 아직 못 불러왔어도 저장할 수 있다). */
@@ -14083,25 +14110,9 @@
       const viewDefaultsChanged = defaultViewChanged || defaultSortChanged || cardCommentsChanged || masonryLayoutChanged;
       const settingsChanged = (
         newName !== String(oldName || '').replace(/^'/, '')
-        || Boolean(newPassword)
-        || clearPassword
         || selectedTheme !== oldTheme
         || selectedCover !== oldCoverSetting
       );
-
-      if (policyChanged && nextPolicy.requireJoinKey && !previousPolicy.requireJoinKey) {
-        const confirmed = await new Promise((resolve) => {
-          showConfirm(
-            "켜면 지금까지 나눠 준 링크는 '보기 전용'이 됩니다. 가입 없이 들어온 손님은 새 참여 링크가 있어야 글을 쓸 수 있어요. 켤까요?",
-            () => resolve(true),
-            () => resolve(false),
-            "참여 링크 필수 켜기",
-            'info',
-            { okLabel: '켜기', okVariant: 'primary' }
-          );
-        });
-        if (!confirmed) return;
-      }
 
       /* [v1.20.6] 저장은 요청 한 번(saveBoardSettings). 창은 바로 닫고 화면에 먼저 반영한 뒤 뒤에서 저장한다.
          저장하는 동안에는 아래 알림에 도는 표시와 글자가 남아 있고, 실패하면 저장되지 않은 부분을 원래 값으로 되돌리고 알린다. */
@@ -14109,8 +14120,6 @@
       const sendPolicy = policyChanged || viewDefaultsChanged;
       const editPart = sendEdit ? {
         newBoardName: newName,
-        password: clearPassword ? '' : newPassword,
-        clearPassword: clearPassword,
         theme: selectedTheme,
         cover: selectedCover
       } : null;
@@ -14123,10 +14132,6 @@
           policyPart.allowReactions = nextPolicy.allowReactions;
           policyPart.requireApproval = nextPolicy.requireApproval;
           policyPart.theme = selectedTheme;
-          // 참여 링크 스위치는 실제로 바꾼 경우에만 보낸다(옛 화면 값으로 켜진 보호를 끄지 않게).
-          if (nextPolicy.requireJoinKey !== previousPolicy.requireJoinKey) {
-            policyPart.requireJoinKey = nextPolicy.requireJoinKey;
-          }
         }
         if (defaultViewChanged) policyPart.defaultView = nextDefaultView;
         if (defaultSortChanged) policyPart.defaultSort = nextDefaultSort;
@@ -14134,7 +14139,7 @@
         if (masonryLayoutChanged) policyPart.masonryLayout = nextMasonryLayout || 'default';
       }
 
-      const beforeEdit = { name: board.Board_Name, hasPassword: board.hasPassword, theme: board.theme };
+      const beforeEdit = { name: board.Board_Name, theme: board.theme };
       const beforeView = {
         policy: board.policy && typeof board.policy === 'object' ? { ...board.policy } : board.policy,
         theme: board.theme,
@@ -14159,7 +14164,6 @@
       // 화면에 먼저 반영
       if (sendEdit) {
         board.Board_Name = newName;
-        board.hasPassword = clearPassword ? false : (newPassword ? true : oldHasPassword);
         board.theme = selectedTheme;
         setHeaderTitle(newName);
       }
@@ -14196,7 +14200,6 @@
         if (typeof applyBoardCoverResponseToBoard === 'function') applyBoardCoverResponseToBoard(board, editRes);
       } else if (sendEdit) {
         board.Board_Name = beforeEdit.name;
-        board.hasPassword = beforeEdit.hasPassword;
         board.theme = beforeEdit.theme;
         restoreBoardCoverFields(board, oldCoverSnap);
         setHeaderTitle(beforeEdit.name);
@@ -14232,8 +14235,8 @@
       let msg;
       if (editSaved && sendPolicy) {
         msg = policyChanged
-          ? '이름·암호·배경은 저장했지만 운영 정책은 저장하지 못해 원래대로 두었어요. 설정 창을 다시 열어 바꿔 주세요.'
-          : '이름·암호·배경은 저장했지만 처음 보이는 방식은 저장하지 못해 원래대로 두었어요. 설정 창을 다시 열어 바꿔 주세요.';
+          ? '이름·배경은 저장했지만 운영 정책은 저장하지 못해 원래대로 두었어요. 설정 창을 다시 열어 바꿔 주세요.'
+          : '이름·배경은 저장했지만 처음 보이는 방식은 저장하지 못해 원래대로 두었어요. 설정 창을 다시 열어 바꿔 주세요.';
       } else {
         msg = '프로젝트 설정을 저장하지 못해 원래대로 되돌렸어요. 설정 창을 다시 열어 바꿔 주세요.';
       }
@@ -17042,7 +17045,7 @@ var qrcode = function() {
       if (titleEl) titleEl.textContent = boardObj ? String(boardObj.Board_Name || '').replace(/^'/, '') : '';
       if (captionEl) {
         captionEl.textContent = isJoin
-          ? '손님 참여 링크 — 글·댓글을 올릴 수 있어요'
+          ? '참여 링크 — 글·댓글을 쓸 수 있어요'
           : '일반 보기 링크 — 볼 수만 있어요';
       }
       if (imgEl) {
@@ -17196,7 +17199,7 @@ var qrcode = function() {
       );
     }
 
-    /* [v1.8.2 UX-4] 공유 창 안 [학생용 참여 링크 따로 만들기] 스위치.
+    /* [v1.8.2 UX-4] 공유 창 안 [보기 링크 따로 만들기] 스위치.
        프로젝트 설정 창과 같은 서버 action(updateBoardPolicy)에 requireJoinKey 하나만 보내 다른 정책 값은 건드리지 않는다.
        켤 때만 확인 창, 끌 때는 바로 저장하고 알림. 저장 중에는 스위치를 막고, 실패하면 되돌린다. */
     let shareJoinSaveBoardId = '';
@@ -17224,6 +17227,10 @@ var qrcode = function() {
       sw.disabled = busy;
       if (busy) sw.setAttribute('aria-busy', 'true');
       else sw.removeAttribute('aria-busy');
+      const singleDesc = document.getElementById('shareSingleDesc');
+      if (singleDesc) singleDesc.hidden = Boolean(isOn) || !isTeacherMode;
+      const viewDesc = document.getElementById('shareViewDesc');
+      if (viewDesc) viewDesc.hidden = !isOn;
     }
 
     /* [v1.8.5] 참여 링크를 켜면 서버 저장을 기다리지 않고 참여 링크 칸을 먼저 띄워 '만드는 중'을 보여 준다.
@@ -17353,8 +17360,8 @@ var qrcode = function() {
         return;
       }
       showToastNotification(nowOn
-        ? '참여 링크를 켰어요. 학생에게는 아래 참여 링크를 나눠 주세요.'
-        : '참여 링크를 껐어요. 이제 보기 링크로 들어온 손님도 글을 쓸 수 있어요.', 'success');
+        ? '참여 링크가 생겼어요. 학생에게는 참여 링크를 나눠 주세요.'
+        : '링크를 하나로 합쳤어요. 이제 링크를 받은 사람은 누구나 글을 쓸 수 있어요.', 'success');
       if (typeof syncState === 'function') syncState();
     }
 
@@ -17373,13 +17380,242 @@ var qrcode = function() {
         return;
       }
       showConfirm(
-        "켜면 지금 나눠 준 보기 링크로 들어온 손님은 글·댓글을 쓸 수 없어요. 새로 생기는 참여 링크를 받은 사람만 쓸 수 있어요. 학생 계정으로 로그인한 학생은 그대로 쓸 수 있어요.",
+        "지금까지 나눠 준 링크는 볼 수만 있는 보기 링크가 돼요. 학생에게는 새로 생기는 참여 링크를 나눠 주세요.",
         () => { saveShareJoinSwitch(boardId, true, wasOn); },
         () => { if (isShareModalShowingBoard(boardId)) syncShareJoinSwitch(boardId, wasOn); },
-        "학생용 참여 링크 켜기",
+        "보기 링크 따로 만들기",
         'info',
-        { okLabel: '참여 링크 켜기', cancelLabel: '취소', okVariant: 'primary' }
+        { okLabel: '따로 만들기', cancelLabel: '취소', okVariant: 'primary' }
       );
+    }
+
+    /* ===== [v1.24.0] 공유 창(교사): 공개 범위·입장 암호·참여 방식 ===== */
+    const JOIN_MODES = {
+      free: { icon: 'edit', title: '가입 없이', desc: '이름만 적으면 누구나 글을 써요.', link: '링크를 받은 사람은 보고 글도 쓸 수 있어요.', setting: 'FALSE' },
+      list: { icon: 'roster', title: '등록한 학생만', desc: '선생님이 학생 관리에 등록한 학생만 로그인해서 글을 써요.', link: '보는 것은 누구나, 글은 로그인한 학생만 써요.', setting: 'LIST' },
+      self: { icon: 'user-pen', title: '직접 가입', desc: '학생이 스스로 가입하고 로그인해서 글을 써요.', link: '보는 것은 누구나, 글은 로그인한 학생만 써요.', setting: 'TRUE' }
+    };
+    const SHARE_SCOPE_DONE = {
+      all: '이제 로비에 보여요.',
+      link: '이제 링크나 QR을 받은 사람만 들어올 수 있어요.',
+      hide: '숨겼어요. 이제 선생님만 볼 수 있어요.'
+    };
+    let shareScopeSaving = '';
+    let joinModeDraft = 'free';
+
+    /* 참여 방식은 설정 두 개로 정한다. Allow_Self_Register가 없으면(기존 사본) 전처럼 직접 가입. */
+    function getJoinMode() {
+      if (!isTrueValue(appSettings.Allow_Student_Signup)) return 'free';
+      return String(appSettings.Allow_Self_Register || '').toUpperCase() === 'FALSE' ? 'list' : 'self';
+    }
+
+    function joinModeToSettings(mode) {
+      if (mode === 'free') return { Allow_Student_Signup: 'FALSE' };
+      return { Allow_Student_Signup: 'TRUE', Allow_Self_Register: mode === 'list' ? 'FALSE' : 'TRUE' };
+    }
+
+    function getBoardScope(board) {
+      if (String(board.Is_Visible).toUpperCase() === 'FALSE') return 'hide';
+      return board.linkOnly ? 'link' : 'all';
+    }
+
+    function getShareBoard() {
+      const boardId = getShareModalBoardId();
+      return (Array.isArray(allBoards) ? allBoards : []).find(b => String(b.Board_ID) === boardId) || null;
+    }
+
+    function openShareAccess(board) {
+      const access = document.getElementById('shareAccess');
+      if (!access) return;
+      const usable = Boolean(isTeacherMode && board && !board.isPending);
+      access.hidden = !usable;
+      document.getElementById('shareModalSubtitle').hidden = usable;
+      if (usable) resetPasswordSetting('board', Boolean(board.hasPassword));
+      renderShareAccess(usable ? board : null);
+    }
+
+    function renderShareAccess(board) {
+      const scope = board ? getBoardScope(board) : 'all';
+      const links = document.getElementById('shareLinks');
+      links.dataset.scope = scope;
+      document.getElementById('shareHiddenNote').hidden = scope !== 'hide';
+      if (!board) return;
+      const saving = shareScopeSaving === String(board.Board_ID);
+      document.querySelectorAll('#shareScopeCards [data-scope]').forEach(card => {
+        const picked = card.dataset.scope === scope;
+        card.setAttribute('aria-checked', String(picked));
+        const dot = card.querySelector('.scope-card-dot');
+        dot.className = picked && saving ? 'scope-card-dot upload-spinner' : 'scope-card-dot';
+        if (picked && saving) card.setAttribute('aria-busy', 'true');
+        else card.removeAttribute('aria-busy');
+      });
+      document.getElementById('sharePasswordBlock').hidden = scope === 'hide';
+      const lobbyOff = String(appSettings.Student_Lobby || '').toUpperCase() === 'FALSE';
+      document.getElementById('shareScopeAllDesc').textContent = lobbyOff
+        ? '학생 로비를 꺼 두어서 지금은 링크를 받은 사람만 들어와요.'
+        : '로비에서 누구나 찾을 수 있어요.';
+      const mode = JOIN_MODES[getJoinMode()];
+      document.getElementById('joinModeNowIcon').innerHTML = renderIcon(mode.icon, { size: 22 });
+      document.getElementById('joinModeNowTitle').textContent = mode.title;
+      document.getElementById('joinModeNowDesc').textContent = mode.desc;
+      document.getElementById('shareSingleDesc').textContent = mode.link;
+    }
+
+    async function saveShareScope(scope) {
+      const board = getShareBoard();
+      if (!isTeacherMode || !board || shareScopeSaving || !SHARE_SCOPE_DONE[scope] || getBoardScope(board) === scope) return;
+      const boardId = String(board.Board_ID);
+      const before = { Is_Visible: board.Is_Visible, linkOnly: Boolean(board.linkOnly) };
+      const apply = (values) => {
+        const target = (Array.isArray(allBoards) ? allBoards : []).find(b => String(b.Board_ID) === boardId);
+        if (target) Object.assign(target, values);
+        if (isShareModalShowingBoard(boardId)) renderShareAccess(target || null);
+        if (currentBoardId === null) renderLobby();
+      };
+      shareScopeSaving = boardId;
+      apply({ Is_Visible: scope === 'hide' ? 'FALSE' : 'TRUE', linkOnly: scope === 'hide' ? before.linkOnly : scope === 'link' });
+      let res = null;
+      try {
+        res = await sendGASRequest({ action: 'toggleBoardVisibility', boardId: boardId, scope: scope });
+      } catch (e) {
+        res = null;
+      } finally {
+        shareScopeSaving = '';
+      }
+      if (!res || !res.success) {
+        apply(before);
+        showToastNotification((res && res.message) || '공개 범위를 저장하지 못해 원래대로 두었어요. 잠시 뒤 다시 해 주세요.', 'error');
+        return;
+      }
+      apply({ Is_Visible: res.isVisible ? 'TRUE' : 'FALSE', linkOnly: Boolean(res.linkOnly) });
+      showToastNotification(SHARE_SCOPE_DONE[scope], 'success');
+      syncState();
+    }
+
+    function isBoardPasswordDirty() {
+      const state = passwordSettingState.board;
+      if (!state || state.mode === 'rest') return false;
+      return state.mode === 'clear' || Boolean(document.getElementById('editBoardPasswordInput').value.trim());
+    }
+
+    async function saveBoardPassword() {
+      const board = getShareBoard();
+      const button = document.querySelector('[data-action="save-board-password"]');
+      if (!isTeacherMode || !board || !button || button.disabled) return;
+      if (!isBoardPasswordDirty()) {
+        setPasswordSettingMode('board', 'rest', true);
+        return;
+      }
+      const boardId = String(board.Board_ID);
+      const input = document.getElementById('editBoardPasswordInput');
+      const back = document.querySelector('#boardPasswordBox [data-action="password-back"]');
+      const clearing = document.getElementById('clearBoardPassword').checked;
+      const payload = { action: 'updateBoardPassword', boardId: boardId, clearPassword: clearing };
+      if (!clearing) payload.password = input.value.trim();
+      const setBusy = (busy) => {
+        setButtonBusy(button, busy, '저장 중');
+        input.disabled = busy;
+        back.disabled = busy;
+      };
+      setBusy(true);
+      let res = null;
+      try {
+        res = await sendGASRequest(payload);
+      } catch (e) {
+        res = null;
+      }
+      setBusy(false);
+      if (!res || !res.success) {
+        showToastNotification((res && res.message) || '입장 암호를 저장하지 못했어요. 잠시 뒤 다시 해 주세요.', 'error');
+        return;
+      }
+      const target = (Array.isArray(allBoards) ? allBoards : []).find(b => String(b.Board_ID) === boardId);
+      if (target) target.hasPassword = Boolean(res.hasPassword);
+      if (isShareModalShowingBoard(boardId)) {
+        resetPasswordSetting('board', Boolean(res.hasPassword));
+        focusDialogElement(document.querySelector('#boardPasswordBox [data-action="password-edit"]'));
+      }
+      if (currentBoardId === null) renderLobby();
+      showToastNotification(res.hasPassword ? '입장 암호를 저장했어요.' : '입장 암호를 없앴어요.', 'success');
+      syncState();
+    }
+
+    function openShareFromSettings() {
+      const boardId = document.getElementById('editBoardId').value;
+      const go = () => {
+        closeModal('editBoardModal');
+        openShareModal(boardId);
+      };
+      if (!isSettingsFormDirty('editBoardModal')) {
+        go();
+        return;
+      }
+      showConfirm('바꾼 설정을 버리고 공유 창을 열까요?', go, null, '저장하지 않았어요', 'info',
+        { okLabel: '버리고 열기', cancelLabel: '계속 고치기' });
+    }
+
+    function openJoinModeModal() {
+      if (!isTeacherMode) return;
+      pickJoinMode(getJoinMode());
+      document.getElementById('joinModeModal').style.display = 'flex';
+    }
+
+    function pickJoinMode(mode) {
+      const saveBtn = document.getElementById('joinModeSaveBtn');
+      if (!JOIN_MODES[mode] || saveBtn.getAttribute('aria-busy') === 'true') return;
+      joinModeDraft = mode;
+      document.querySelectorAll('#joinModeCards [data-mode]').forEach(card => {
+        card.setAttribute('aria-checked', String(card.dataset.mode === mode));
+      });
+      const now = getJoinMode();
+      let note = '';
+      if (mode !== now) {
+        if (mode === 'free') note = '저장하면 로그인하지 않은 사람도 이름만 적고 글을 쓸 수 있어요.';
+        else if (mode === 'self') note = '저장하면 주소를 아는 사람은 누구나 가입할 수 있어요.';
+        else if (now === 'self') note = '저장하면 새로 가입할 수 없어요. 이미 가입한 학생은 그대로 로그인할 수 있어요.';
+        else note = '저장하면 로그인한 학생만 글을 써요. [교사] → 학생 관리에서 학생을 먼저 등록해 주세요.';
+      }
+      document.getElementById('joinModeNote').textContent = note;
+    }
+
+    async function saveJoinMode() {
+      const mode = joinModeDraft;
+      if (!isTeacherMode) return;
+      if (mode === getJoinMode()) {
+        closeModal('joinModeModal');
+        return;
+      }
+      const saveBtn = document.getElementById('joinModeSaveBtn');
+      const settings = joinModeToSettings(mode);
+      setButtonBusy(saveBtn, true, '저장 중');
+      let res = null;
+      try {
+        res = await sendGASRequest({ action: 'updateSettings', settings: settings });
+      } catch (e) {
+        res = null;
+      }
+      setButtonBusy(saveBtn, false);
+      if (!res || !res.success) {
+        showToastNotification((res && res.message) || '참여 방식을 저장하지 못했어요. 잠시 뒤 다시 해 주세요.', 'error');
+        return;
+      }
+      Object.assign(appSettings, settings);
+      safeStorageSet(localStorage, 'moafolio_settings_cache', JSON.stringify(appSettings));
+      applyAppSettingsUI();
+      closeModal('joinModeModal');
+      const board = getShareBoard();
+      if (board && isShareModalShowingBoard(board.Board_ID)) {
+        renderShareAccess(board);
+        const free = mode === 'free';
+        const split = free && boardRequiresJoinKey(board);
+        const hint = document.getElementById('shareJoinHint');
+        hint.hidden = !free;
+        hint.style.display = free ? 'block' : 'none';
+        syncShareJoinSwitch(board.Board_ID, split);
+        applyShareJoinLayout(board.Board_ID, split);
+      }
+      showToastNotification("참여 방식을 '" + JOIN_MODES[mode].title + "'로 바꿨어요.", 'success');
+      syncState();
     }
 
     async function openShareModal(targetBoardId, returnFocusEl) {
@@ -17399,7 +17635,9 @@ var qrcode = function() {
         ? allBoards.find(b => String(b.Board_ID) === String(reqBoardId))
         : null;
       const requireJoinKey = Boolean(boardObj && (boardObj.requireJoinKey || (boardObj.policy && boardObj.policy.requireJoinKey)));
-      const showSplit = Boolean(isTeacherMode && requireJoinKey);
+      /* [v1.24.0] 학생이 로그인하는 참여 방식에서는 참여 링크가 뜻이 없어 링크 하나만 보여 준다. */
+      const showSplit = Boolean(isTeacherMode && requireJoinKey && (typeof getJoinMode !== 'function' || getJoinMode() === 'free'));
+      if (typeof openShareAccess === 'function') openShareAccess(boardObj);
       const boardNameEl = document.getElementById('shareModalBoardName');
       if (boardNameEl) {
         /* 로비에서 열면 어느 프로젝트의 공유 창인지 이름을 보여 준다. 보드 안에서는 머리글에 이름이 있어 숨긴다. */
@@ -17419,7 +17657,7 @@ var qrcode = function() {
       }
       if (joinHint) {
         /* [v1.8.2 UX-4] 교사에게는 켜져 있든 꺼져 있든 참여 링크 스위치를 보여 준다. */
-        const showHint = Boolean(isTeacherMode);
+        const showHint = Boolean(isTeacherMode && (typeof getJoinMode !== 'function' || getJoinMode() === 'free'));
         joinHint.hidden = !showHint;
         joinHint.style.display = showHint ? 'block' : 'none';
       }
@@ -18124,6 +18362,30 @@ var qrcode = function() {
       return safeSettings;
     }
 
+    /* [v1.24.0] 학생 로비 끄기: 학생·손님 화면에서 로비로 가는 단추와 로비 목록 도구를 감춘다. 목록 자체는 서버가 보내지 않는다. */
+    function isStudentLobbyClosed() {
+      return !isTeacherMode && String(appSettings.Student_Lobby || '').toUpperCase() === 'FALSE';
+    }
+
+    function syncStudentLobbyUI() {
+      const closed = isStudentLobbyClosed();
+      document.body.classList.toggle('student-lobby-closed', closed);
+      /* 로고는 그대로 보이되 눌러도 로비로 가지 않는다. 학생 이름과 로그아웃은 제목과 도구 모음 사이에 둔다. */
+      const logoBtn = document.getElementById('boardHeaderLogoBtn');
+      if (logoBtn) {
+        logoBtn.disabled = closed;
+        logoBtn.title = closed ? '' : '홈(로비)으로 이동';
+        logoBtn.setAttribute('aria-label', closed ? '모아폴리오' : 'Moafolio 로비로 이동');
+      }
+      const account = document.getElementById('boardStudentAccount');
+      if (account) {
+        account.hidden = !(closed && studentSession);
+        const nameEl = document.getElementById('boardStudentName');
+        nameEl.textContent = studentSession ? studentSession.userName : '';
+        nameEl.title = studentSession ? `${studentSession.userName} 학생으로 로그인했어요` : '';
+      }
+    }
+
     function applyAppSettingsUI() {
       const title = String(appSettings.App_Title || '').trim() || "모아폴리오";
       const subtitle = String(appSettings.App_Subtitle || '').trim();
@@ -18137,6 +18399,7 @@ var qrcode = function() {
       if (lobbySettingsBtn) lobbySettingsBtn.hidden = !isTeacherMode;
       document.title = title;
       syncLobbyToolbarUI();
+      syncStudentLobbyUI();
     }
 
     // [2026-11-30] Q3: 부제목은 '모아폴리오' 옆에 두고, 교사는 연필 버튼으로 그 자리에서 고친다.
@@ -18219,6 +18482,9 @@ var qrcode = function() {
         const select = document.getElementById(btn.dataset.setting);
         btn.setAttribute('aria-checked', String(Boolean(select) && select.value === btn.dataset.value));
       });
+      const joinValue = document.getElementById('settingAllowStudentSignup').value;
+      const joinMode = Object.values(JOIN_MODES).find(item => item.setting === joinValue);
+      if (joinMode) document.getElementById('settingSignupDesc').textContent = joinMode.desc;
     }
 
     function pickSettingsChoice(settingId, value) {
@@ -18239,10 +18505,11 @@ var qrcode = function() {
       const fieldValues = (settings) => ({
         settingAppTitle: settings.App_Title || '모아폴리오',
         settingAppSubtitle: settings.App_Subtitle || '',
-        settingAllowStudentSignup: String(settings.Allow_Student_Signup).toUpperCase() === 'TRUE' ? 'TRUE' : 'FALSE',
+        settingAllowStudentSignup: JOIN_MODES[getJoinMode()].setting,
         settingDefaultPermissionLevel: settings.Default_Permission_Level === 'Viewer' ? 'Viewer' : 'Editor',
         settingUploadProgressMode: settings.Upload_Progress_Mode || 'BOTTOM_RIGHT',
         settingMasonryLayoutMode: settings.Masonry_Layout_Mode || 'MASONRY',
+        settingStudentLobby: String(settings.Student_Lobby).toUpperCase() === 'FALSE' ? 'FALSE' : 'TRUE',
         settingGlobalFreeze: String(settings.Is_Global_Frozen).toUpperCase() === 'TRUE' ? 'TRUE' : 'FALSE'
       });
       const shown = fieldValues(appSettings);
@@ -18296,19 +18563,22 @@ var qrcode = function() {
       const newViewPw = document.getElementById('settingViewPw').value.trim();
       const clearViewPw = document.getElementById('clearViewPassword').checked;
       const newSignup = document.getElementById('settingAllowStudentSignup').value;
+      const joinSettings = joinModeToSettings(Object.keys(JOIN_MODES).find(key => JOIN_MODES[key].setting === newSignup) || 'free');
       const newDefaultPermissionLevel = document.getElementById('settingDefaultPermissionLevel').value;
       const newUploadProgressMode = document.getElementById('settingUploadProgressMode').value;
       const newMasonryLayoutMode = document.getElementById('settingMasonryLayoutMode').value;
       const newFreeze = document.getElementById('settingGlobalFreeze').value;
+      const newStudentLobby = document.getElementById('settingStudentLobby').value;
       
       const settings = {
         App_Title: newTitle,
         App_Subtitle: newSubtitle,
-        Allow_Student_Signup: newSignup,
+        ...joinSettings,
         Default_Permission_Level: newDefaultPermissionLevel,
         Upload_Progress_Mode: newUploadProgressMode,
         Masonry_Layout_Mode: newMasonryLayoutMode,
-        Is_Global_Frozen: newFreeze
+        Is_Global_Frozen: newFreeze,
+        Student_Lobby: newStudentLobby
       };
       if (newAdminPassword) settings.Admin_Password = newAdminPassword;
       if (newViewPw) settings.View_Password = newViewPw;
@@ -18332,7 +18602,8 @@ var qrcode = function() {
         appSettings.App_Title = newTitle;
         appSettings.App_Subtitle = newSubtitle;
         appSettings.Is_Global_Frozen = newFreeze;
-        appSettings.Allow_Student_Signup = newSignup;
+        appSettings.Student_Lobby = newStudentLobby;
+        Object.assign(appSettings, joinSettings);
         appSettings.Default_Permission_Level = newDefaultPermissionLevel;
         appSettings.Upload_Progress_Mode = newUploadProgressMode;
         appSettings.Masonry_Layout_Mode = newMasonryLayoutMode;
@@ -18483,7 +18754,8 @@ var qrcode = function() {
       updateTeacherAuthUI();
       renderStudentAuthBar();
       applyEffectiveTheme();
-      if (currentIdentity.kind === 'guest' && currentBoardId !== null) {
+      syncStudentLobbyUI();
+      if (currentIdentity.kind === 'guest' && currentBoardId !== null && !isStudentLobbyClosed()) {
         goToLobby();
       } else {
         renderLobby();
@@ -18572,7 +18844,7 @@ var qrcode = function() {
         const loginButton = document.createElement('button');
         loginButton.className = 'student-login-trigger-btn';
         loginButton.dataset.action = 'open-student-auth';
-        loginButton.textContent = '학생 로그인 / 가입';
+        loginButton.textContent = getJoinMode() === 'list' ? '학생 로그인' : '학생 로그인 / 가입';
         authBar.appendChild(loginButton);
       }
     }
@@ -18586,6 +18858,11 @@ var qrcode = function() {
       document.getElementById('regStudentName').value = '';
       document.getElementById('regStudentPw').value = '';
       switchAuthTab('login');
+      const listOnly = getJoinMode() === 'list';
+      document.querySelector('#studentAuthModal .auth-tabs').hidden = listOnly;
+      document.getElementById('authLoginHelp').textContent = listOnly
+        ? '선생님이 알려 준 이름과 비밀번호를 입력해 주세요.'
+        : '가입 시 입력했던 이름과 비밀번호를 입력해 주세요.';
       document.getElementById('studentAuthModal').style.display = 'flex';
     }
 

@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.23.0";
+const APP_VERSION = "1.24.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -78,6 +78,8 @@ const BOARD_THEME_COLUMNS = ["Board_Theme"];
 const ALLOWED_BOARD_THEMES = ["clean", "classic", "midnight", "pop"];
 const BOARD_COVER_COLUMNS = ["Board_Cover", "Board_Cover_File_IDs"];
 const BOARD_JOIN_COLUMNS = ["Join_Key_Required", "Join_Key"];
+// [v1.24.0] 공개 범위 '링크로만'(TRUE면 학생 로비 목록에서 빠지고 링크로는 열린다). 빈 칸 = 로비에 보임. 처음 저장할 때 끝에 만든다.
+const BOARD_SCOPE_COLUMNS = ["Link_Only"];
 // [v1.9.0 UX-10] 프로젝트별 처음 보이는 방식·정렬. 기존 사본에는 칸이 없으므로 처음 저장할 때 끝에 만든다(빈 칸 = 칸반·등록순).
 // [v1.16.0] Masonry_Layout: 프로젝트별 담벼락 배치(grid=줄맞춤, masonry=빈틈없이, 빈 칸=환경 설정의 기본값 따르기).
 const BOARD_VIEW_COLUMNS = ["Default_View", "Default_Sort", "Default_Card_Comments", "Masonry_Layout"];
@@ -1582,6 +1584,21 @@ function getEffectiveStudentPermission_(boardId, userId, settings) {
     return defaultLevel;
 }
 
+/**
+ * [v1.24.0] 참여 방식. Allow_Student_Signup이 TRUE면 로그인해야 글을 쓰고, Allow_Self_Register가 FALSE면 교사가 등록한 학생만 로그인한다.
+ * Allow_Self_Register 줄이 없으면(기존 사본) 전처럼 스스로 가입할 수 있다.
+ */
+function isSelfRegisterAllowed_(settings) {
+    return normalizeSheetText_(settings && settings.Allow_Self_Register).toUpperCase() !== "FALSE";
+}
+
+/**
+ * [v1.24.0] 학생 로비 끄기. Student_Lobby가 FALSE면 학생·손님에게 프로젝트 목록을 보내지 않는다(링크로는 열린다). 줄이 없으면 켜짐.
+ */
+function isStudentLobbyOff_(settings) {
+    return normalizeSheetText_(settings && settings.Student_Lobby).toUpperCase() === "FALSE";
+}
+
 function buildSafeSettingsFromRaw_(rawSettings) {
     const src = rawSettings || {};
     return {
@@ -1589,6 +1606,8 @@ function buildSafeSettingsFromRaw_(rawSettings) {
         App_Subtitle: normalizeLobbyHeaderText_(src.App_Subtitle),
         Is_Global_Frozen: src.Is_Global_Frozen || "FALSE",
         Allow_Student_Signup: src.Allow_Student_Signup || "FALSE",
+        Allow_Self_Register: isSelfRegisterAllowed_(src) ? "TRUE" : "FALSE",
+        Student_Lobby: isStudentLobbyOff_(src) ? "FALSE" : "TRUE",
         Default_Permission_Level: normalizePermissionLevel_(src.Default_Permission_Level, "Editor"),
         Is_View_Password_Set: normalizeSheetText_(src.View_Password) !== "" ? "TRUE" : "FALSE",
         Upload_Progress_Mode: src.Upload_Progress_Mode || "BOTTOM_RIGHT",
@@ -2497,6 +2516,10 @@ const BOARD_PUBLIC_ALLOWLIST_ = [
     "Board_Theme", "Join_Key_Required"
 ];
 
+function isBoardLinkOnly_(boardRow) {
+    return normalizeSheetText_(boardRow && boardRow.Link_Only).toUpperCase() === "TRUE";
+}
+
 function maskBoard_(boardRow) {
     const src = boardRow || {};
     const masked = {};
@@ -2513,6 +2536,7 @@ function maskBoard_(boardRow) {
     masked.cardComments = normalizeBoardDefaultCardComments_(src.Default_Card_Comments);
     masked.masonryLayout = normalizeBoardMasonryLayout_(src.Masonry_Layout);
     masked.requireJoinKey = normalizeSheetText_(src.Join_Key_Required).toUpperCase() === "TRUE";
+    masked.linkOnly = isBoardLinkOnly_(src);
     return masked;
 }
 
@@ -3423,9 +3447,12 @@ function handleGetLobbyData_(data) {
     perfLap_("version");
     const boardsMeta = readBoardsMeta_();
     perfLap_("boardsMeta");
+    const studentLobbyOff = isStudentLobbyOff_(authState.settings);
     const filteredBoards = boardsMeta.filter(function (b) {
         if (auth.isAdmin) return true;
-        return String(b.Is_Visible || "").trim().toUpperCase() !== "FALSE";
+        if (studentLobbyOff) return false;
+        // [v1.24.0] 링크로만 여는 프로젝트는 이름도 로비로 내보내지 않는다.
+        return String(b.Is_Visible || "").trim().toUpperCase() !== "FALSE" && !isBoardLinkOnly_(b);
     });
     const countsByBoard = readLobbyBoardCounts_(boardsMeta);
     perfLap_("counts");
@@ -3541,7 +3568,11 @@ function handleGetBoardData_(data) {
         comments: contentRaw.comments,
         reactionsByPost: contentRaw.reactionsByPost || {}
     }, auth.session);
-    if (boardResponse && typeof boardResponse === "object") boardResponse.versions = versionsAtRead;
+    if (boardResponse && typeof boardResponse === "object") {
+        boardResponse.versions = versionsAtRead;
+        // [v1.24.0] 링크로 바로 들어온 화면도 참여 방식·학생 로비 설정을 알아야 한다.
+        boardResponse.settings = buildSafeSettingsFromRaw_(getSettingsWithAuthState_().settings);
+    }
     perfLap_("build");
     return JSONResponse_(boardResponse);
 }
@@ -5118,6 +5149,7 @@ const ACTION_HANDLERS_ = {
     verifyAdmin: handleVerifyAdmin_,
     updateSettings: handleUpdateSettings_,
     toggleBoardVisibility: handleToggleBoardVisibility_,
+    updateBoardPassword: handleUpdateBoardPassword_,
     getLobbyData: handleGetLobbyData_,
     getBoardData: handleGetBoardData_,
     verifyBoardPassword: handleVerifyBoardPassword_,
@@ -7384,7 +7416,13 @@ function handleToggleBoardVisibility_(data) {
     }
 
     const targetId = String((data && data.boardId) || "").trim();
+    // [v1.24.0] scope: all(로비에 보임) / link(링크로만) / hide(숨김). 숨길 때는 '링크로만' 표시를 남겨 두어 다시 보이게 해도 로비에 갑자기 나오지 않는다.
+    const scope = data.scope === undefined ? "" : String(data.scope);
+    if (scope && ["all", "link", "hide"].indexOf(scope) === -1) {
+        return JSONResponse_({ success: false, code: "INVALID_INPUT", message: "공개 범위 값이 올바르지 않습니다." });
+    }
     let newIsVisible = null;
+    let newLinkOnly = false;
     const lockRes = withScriptLock_(function () {
         const sheet = getSheet_("Boards");
         const rowIndex = findActiveRowIndex_(sheet, "Board_ID", targetId);
@@ -7392,8 +7430,10 @@ function handleToggleBoardVisibility_(data) {
             return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
         }
 
+        if (scope === "link") ensureColumns_(sheet, BOARD_SCOPE_COLUMNS);
         const values = sheet.getDataRange().getValues();
         const headers = values[0];
+        const linkOnlyIndex = headers.indexOf("Link_Only") + 1;
         const visibleIndex = headers.indexOf("Is_Visible") + 1;
         if (visibleIndex === 0) {
             return JSONResponse_({ success: false, message: "Is_Visible 컬럼이 없습니다." });
@@ -7402,9 +7442,17 @@ function handleToggleBoardVisibility_(data) {
         const currentVal = String(values[rowIndex - 1][visibleIndex - 1]).trim().toUpperCase();
         // [v1.9.3 UX-24] 활동 마감하기는 isVisible(true/false)을 함께 보내 '숨기기'로만 정한다(오래된 화면에서 눌러도 다시 보이지 않게).
         // 값을 보내지 않으면 예전처럼 뒤집는다.
-        const newVal = typeof data.isVisible === "boolean"
+        const newVal = scope
+            ? (scope === "hide" ? "FALSE" : "TRUE")
+            : typeof data.isVisible === "boolean"
             ? (data.isVisible ? "TRUE" : "FALSE")
             : (currentVal === "FALSE" ? "TRUE" : "FALSE");
+        newLinkOnly = linkOnlyIndex > 0 && normalizeSheetText_(values[rowIndex - 1][linkOnlyIndex - 1]).toUpperCase() === "TRUE";
+        // 로비에서 빼는 표시를 먼저 쓰고 보이게 해, 중간에 멈춰도 로비에 잘못 나오지 않게 한다.
+        if ((scope === "all" || scope === "link") && linkOnlyIndex > 0) {
+            newLinkOnly = scope === "link";
+            sheet.getRange(rowIndex, linkOnlyIndex).setValue(newLinkOnly ? "TRUE" : "FALSE");
+        }
         sheet.getRange(rowIndex, visibleIndex).setValue(newVal);
         SpreadsheetApp.flush();
         invalidateBoardsMetaCache_();
@@ -7419,7 +7467,50 @@ function handleToggleBoardVisibility_(data) {
         return lockRes;
     }
 
-    return JSONResponse_({ success: true, isVisible: newIsVisible });
+    return JSONResponse_({ success: true, isVisible: newIsVisible, linkOnly: newLinkOnly });
+}
+
+/**
+ * [v1.24.0] 공유 창에서 입장 암호만 정하기·바꾸기·없애기(교사 전용). 이름·테마 등 다른 값은 건드리지 않는다.
+ */
+function handleUpdateBoardPassword_(data) {
+    const auth = requireAdminOrForbidden_(data && data.session);
+    if (!auth.ok) {
+        return JSONResponse_(auth.error);
+    }
+    const boardId = String((data && data.boardId) || "").trim();
+    const clearPassword = data.clearPassword === true;
+    const newPassword = clearPassword ? "" : normalizeSheetText_(data.password);
+    if (!clearPassword && !newPassword) {
+        return JSONResponse_({ success: false, code: "INVALID_INPUT", message: "새 암호를 적어 주세요." });
+    }
+    let changed = false;
+    const lockRes = withScriptLock_(function () {
+        const sheet = getSheet_("Boards");
+        const rowIndex = findActiveRowIndex_(sheet, "Board_ID", boardId);
+        if (rowIndex === -1) {
+            return JSONResponse_({ success: false, code: "NOT_FOUND", message: "프로젝트를 찾을 수 없습니다." });
+        }
+        const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+        const cell = sheet.getRange(rowIndex, headers.indexOf("Board_Password") + 1);
+        if (normalizeSheetText_(cell.getValue()) === newPassword) return null;
+        cell.setValue(newPassword === "" ? "" : "'" + newPassword);
+        SpreadsheetApp.flush();
+        changed = true;
+        runBestEffortCacheSteps_("updateBoardPassword 커밋 후 캐시·버전 무효화", [
+            function () { invalidateBoardsMetaCache_(); },
+            function () { clearCache_({ skipFlush: true }); },
+            function () { bumpLobbyVersion_(); },
+            function () { bumpBoardVersion_(boardId); }
+        ]);
+        return null;
+    });
+    if (lockRes) return lockRes;
+    if (changed) {
+        syncSecretGeneration_("BOARD_" + boardId, newPassword);
+        invalidateBoardGenCache_(boardId);
+    }
+    return JSONResponse_({ success: true, hasPassword: newPassword !== "" });
 }
 
 // 캔버스 입장 시 '마지막 접속 시간' 업데이트 (버전 변경 없음)
@@ -7729,6 +7820,8 @@ function handleUpdateSettings_(data) {
             "app_title": "App_Title",
             "app_subtitle": "App_Subtitle",
             "allow_student_signup": "Allow_Student_Signup",
+            "allow_self_register": "Allow_Self_Register",
+            "student_lobby": "Student_Lobby",
             "default_permission_level": "Default_Permission_Level",
             "trash_retention_days": "Trash_Retention_Days",
             "upload_progress_mode": "Upload_Progress_Mode",
@@ -8201,6 +8294,9 @@ function handleStudentRegister_(data) {
     const settings = getAppSettings_();
     if (String(settings.Allow_Student_Signup || "").toUpperCase() !== "TRUE") {
         return JSONResponse_({ success: false, code: "FORBIDDEN", message: "현재 학생 회원가입이 비활성화되어 있습니다." });
+    }
+    if (!isSelfRegisterAllowed_(settings)) {
+        return JSONResponse_({ success: false, code: "FORBIDDEN", message: "선생님이 등록한 학생만 로그인할 수 있어요. 이름과 비밀번호를 선생님께 받아 주세요." });
     }
 
     const userName = String((data && data.userName) || "").trim();
@@ -13212,6 +13308,7 @@ function handleCloneBoard_(data) {
                     "Created_At": nowIso,
                     "Last_Accessed": "",
                     "Is_Visible": srcIsVisible,
+                    "Link_Only": isBoardLinkOnly_(srcBoard) ? "TRUE" : "",
                     "Status": "Active",
                     "Deleted_At": "",
                     "Deleted_By": "",
@@ -14917,7 +15014,7 @@ function buildGuidedDeployHtml_(scriptId, existingUrl) {
  * 칸은 위치가 아니라 머리글 이름으로 찾는다(시트마다 칸 순서가 다르다). */
 const MIGRATION_DRIVE_CHECK_MS_ = 60 * 1000; // 첨부 파일 확인에 쓰는 최대 시간. 넘으면 확인한 만큼만 알린다.
 const MIGRATION_SHEETS_ = [
-    { name: "Boards", required: ["Board_ID", "Board_Name"], known: BOARDS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS, BOARD_POLICY_COLUMNS, BOARD_THEME_COLUMNS, BOARD_COVER_COLUMNS, BOARD_JOIN_COLUMNS, BOARD_VIEW_COLUMNS) },
+    { name: "Boards", required: ["Board_ID", "Board_Name"], known: BOARDS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS, BOARD_POLICY_COLUMNS, BOARD_THEME_COLUMNS, BOARD_COVER_COLUMNS, BOARD_JOIN_COLUMNS, BOARD_VIEW_COLUMNS, BOARD_SCOPE_COLUMNS) },
     { name: "Topics", required: ["Board_ID", "Topic_Name"], known: TOPICS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS, TOPIC_M4_COLUMNS) },
     { name: "Posts", required: ["Board_ID", "Post_ID", "Topic", "Content"], known: POSTS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS, POST_M4_COLUMNS, POST_M5_COLUMNS) },
     { name: "Comments", required: ["Post_ID", "Comment_Content"], known: COMMENTS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS) },

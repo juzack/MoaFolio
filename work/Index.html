@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="moafolio-file" content="MoaFolio-File: Index 1.23.0">
+  <meta name="moafolio-file" content="MoaFolio-File: Index 1.24.0">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Moafolio 대시보드</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -146,7 +146,7 @@
 
   <header class="top-header" style="display: none;">
     <div class="board-header-left">
-      <button type="button" class="board-header-logo-btn" data-action="go-lobby" title="홈(로비)으로 이동" aria-label="Moafolio 로비로 이동">
+      <button type="button" id="boardHeaderLogoBtn" class="board-header-logo-btn" data-action="go-lobby" title="홈(로비)으로 이동" aria-label="Moafolio 로비로 이동">
         <svg class="app-logo" role="img" aria-label="Moafolio 로고" focusable="false" viewBox="0 0 64 64">
           <use href="#moafolioLogoMark"></use>
         </svg>
@@ -170,6 +170,11 @@
         <span id="boardWriteChipTip" class="board-write-chip-tip" role="tooltip" hidden></span>
       </span>
       <span id="syncIndicator" class="sync-indicator" title="연결 상태" aria-label="연결 상태"></span>
+      <!-- [v1.24.0] 학생 로비를 껐을 때만: 로비에 있던 학생 이름과 로그아웃 -->
+      <div id="boardStudentAccount" class="board-student-account" hidden>
+        <span id="boardStudentName" class="board-student-name"></span>
+        <button type="button" class="board-student-logout" data-action="student-logout">로그아웃</button>
+      </div>
     </div>
 
     <div class="header-controls">
@@ -366,7 +371,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.23.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.24.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -627,38 +632,19 @@
   <div class="modal-overlay" id="shareModal" data-close-on-backdrop>
     <div class="modal-content dialog" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle" tabindex="-1" data-dialog="info">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="shareModal" aria-label="닫기">&times;</button>
-      <h2 id="shareModalTitle" class="display-font">프로젝트 공유하기</h2>
+      <h2 id="shareModalTitle" class="display-font">공유</h2>
       <p id="shareModalBoardName" class="share-modal-board-name" hidden></p>
       <p id="shareModalSubtitle">QR코드를 스캔하거나 링크를 복사하여 공유하세요.
       </p>
-      <div id="shareViewSection">
-        <p id="shareViewHeading" class="share-section-heading" hidden>일반 보기 링크 — 학부모·다른 반용, 볼 수만 있어요</p>
-        <div class="share-qr-frame">
-          <button type="button" id="viewQrZoomBtn" class="qr-zoom-trigger" data-action="zoom-view-qr" aria-label="QR 크게 보기">
-            <img id="qrCodeImage" src="" alt="프로젝트 공유 QR 코드" style="display: none;">
-            <div id="qrLoading"
-              style="display: flex;">
-              생성 중...</div>
-          </button>
+      <div class="share-layout">
+        <div id="shareLinks" class="share-links">
+        <div id="shareHiddenNote" class="share-hidden-note" hidden>
+          <b>지금은 숨김이에요</b>
+          <p>링크와 QR을 받아도 들어올 수 없어요. 나눠 주려면 공개 범위를 바꾸세요.</p>
         </div>
-        <div class="share-link-row">
-          <input type="text" id="shareUrlInput" readonly>
-          <button id="copyShareLinkBtn" data-action="copy-share-link" class="btn btn--primary share-copy-btn">주소 복사</button>
-        </div>
-        <!-- [v1.8.2 UX-4] 교사만: 공유 창에서 바로 참여 링크 켜고 끄기(프로젝트 설정의 '학생용 참여 링크 따로 만들기'와 같은 값) -->
-        <div id="shareJoinHint" class="share-join-toggle" hidden>
-          <label class="policy-switch share-join-switch" for="shareJoinSwitch">
-            <span class="share-join-switch-text">
-              <span class="share-join-switch-title">학생용 참여 링크 따로 만들기</span>
-              <span id="shareJoinSwitchDesc" class="share-join-switch-desc">켜면 위 링크는 보기 전용이 되고, 글을 쓸 수 있는 참여 링크가 따로 생겨요.</span>
-            </span>
-            <input type="checkbox" id="shareJoinSwitch" role="switch" aria-checked="false" aria-describedby="shareJoinSwitchDesc">
-          </label>
-        </div>
-      </div>
       <div id="shareJoinSection" hidden style="display: none;">
-        <p class="share-section-heading">손님 참여 링크 — 우리 반 학생용, 글·댓글을 올릴 수 있어요</p>
-        <p class="share-section-desc">이 링크를 받은 사람은 누구나 글을 쓸 수 있어요. 반 밖으로 퍼지면 새로 만들어 주세요.</p>
+        <p class="share-section-heading">참여 링크</p>
+        <p class="share-section-desc">우리 반 학생용. 글을 쓸 수 있어요. 반 밖으로 퍼지면 새로 만들어 주세요.</p>
         <div class="share-qr-frame">
           <button type="button" id="joinQrZoomBtn" class="qr-zoom-trigger" data-action="zoom-join-qr" aria-label="QR 크게 보기">
             <img id="joinQrCodeImage" src="" alt="손님 참여 QR 코드" style="display: none;">
@@ -672,6 +658,84 @@
           <button id="copyJoinLinkBtn" data-action="copy-join-link" class="btn btn--primary share-copy-btn">참여 링크 복사</button>
         </div>
         <button type="button" id="rotateJoinLinkBtn" data-action="rotate-join-link" class="btn btn--secondary share-rotate-btn">참여 링크 새로 만들기</button>
+      </div>
+      <div id="shareViewSection">
+        <p id="shareViewHeading" class="share-section-heading" hidden>보기 링크</p>
+        <p id="shareSingleDesc" class="share-single-desc" hidden></p>
+        <p id="shareViewDesc" class="share-single-desc" hidden>학부모·다른 반용. 볼 수만 있어요.</p>
+        <div class="share-qr-frame">
+          <button type="button" id="viewQrZoomBtn" class="qr-zoom-trigger" data-action="zoom-view-qr" aria-label="QR 크게 보기">
+            <img id="qrCodeImage" src="" alt="프로젝트 공유 QR 코드" style="display: none;">
+            <div id="qrLoading"
+              style="display: flex;">
+              생성 중...</div>
+          </button>
+        </div>
+        <div class="share-link-row">
+          <input type="text" id="shareUrlInput" readonly>
+          <button id="copyShareLinkBtn" data-action="copy-share-link" class="btn btn--primary share-copy-btn">주소 복사</button>
+        </div>
+      </div>
+        </div>
+        <!-- [v1.24.0] 교사만: 누가 보고 누가 쓰는지. 공개 범위와 암호는 이 프로젝트에만, 참여 방식은 모든 프로젝트에 적용된다. -->
+        <div id="shareAccess" class="share-access" hidden>
+          <h3 id="shareScopeTitle">누가 볼 수 있나요?</h3>
+          <div class="scope-cards" id="shareScopeCards" role="radiogroup" aria-labelledby="shareScopeTitle">
+            <button type="button" role="radio" class="scope-card" data-action="pick-share-scope" data-scope="all" aria-checked="false"><span class="ui-icon" data-icon="home" data-size="22"></span><span class="scope-card-text"><b>로비에 보임</b><span id="shareScopeAllDesc">로비에서 누구나 찾을 수 있어요.</span></span><span class="scope-card-dot" aria-hidden="true"></span></button>
+            <button type="button" role="radio" class="scope-card" data-action="pick-share-scope" data-scope="link" aria-checked="false"><span class="ui-icon" data-icon="link" data-size="22"></span><span class="scope-card-text"><b>링크로만</b><span>로비에는 안 보이고, 링크나 QR을 받은 사람만 들어와요.</span></span><span class="scope-card-dot" aria-hidden="true"></span></button>
+            <button type="button" role="radio" class="scope-card" data-action="pick-share-scope" data-scope="hide" aria-checked="false"><span class="ui-icon" data-icon="eye-off" data-size="22"></span><span class="scope-card-text"><b>숨김</b><span>선생님만 볼 수 있어요. 링크로도 못 들어와요.</span></span><span class="scope-card-dot" aria-hidden="true"></span></button>
+          </div>
+          <div id="sharePasswordBlock" class="share-password">
+            <label class="input-label" id="boardPasswordLabel" for="editBoardPasswordInput">입장 암호 (선택)</label>
+            <div class="pw-box" id="boardPasswordBox" role="group" aria-labelledby="boardPasswordLabel">
+              <span class="pw-box-state" id="editBoardPasswordStatus" role="status">확인하는 중</span>
+              <button type="button" class="pw-box-btn" data-action="password-edit" data-password="board" hidden>바꾸기</button>
+              <button type="button" class="pw-box-btn is-remove" data-action="password-clear" data-password="board" hidden>없애기</button>
+              <input type="password" id="editBoardPasswordInput" maxlength="100" autocomplete="new-password" placeholder="새 암호" aria-describedby="boardPasswordNote" hidden>
+              <button type="button" class="pw-eye-btn" data-action="toggle-password-eye" data-input="editBoardPasswordInput" aria-label="암호 보기" aria-pressed="false" hidden><span class="ui-icon" data-icon="eye" data-size="20"></span></button>
+              <button type="button" class="pw-box-btn" data-action="password-back" data-password="board" hidden>취소</button>
+              <button type="button" class="pw-box-btn" data-action="save-board-password" hidden>저장</button>
+            </div>
+            <p class="pw-note" id="boardPasswordNote" aria-live="polite"></p>
+            <input type="checkbox" id="clearBoardPassword" tabindex="-1" aria-hidden="true" hidden>
+          </div>
+          <h3 class="share-write-title">누가 글을 쓸 수 있나요?</h3>
+          <div class="join-mode-now">
+            <span class="ui-icon" id="joinModeNowIcon"></span>
+            <span class="scope-card-text"><b id="joinModeNowTitle"></b><span id="joinModeNowDesc"></span></span>
+            <button type="button" class="pw-box-btn" data-action="open-join-mode" aria-label="참여 방식 바꾸기">바꾸기</button>
+          </div>
+            <div id="shareJoinHint" class="share-join-toggle" hidden>
+              <label class="policy-switch share-join-switch" for="shareJoinSwitch">
+                <span class="share-join-switch-text">
+                  <span class="share-join-switch-title">보기 링크 따로 만들기</span>
+                  <span id="shareJoinSwitchDesc" class="share-join-switch-desc">학부모·다른 반에는 볼 수만 있는 링크를 줘요.</span>
+                </span>
+                <input type="checkbox" id="shareJoinSwitch" role="switch" aria-checked="false" aria-describedby="shareJoinSwitchDesc">
+              </label>
+            </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- [v1.24.0] 참여 방식 바꾸기: 공유 창 위에 뜬다. 환경 설정의 '참여 방식'과 같은 값 -->
+  <div class="modal-overlay" id="joinModeModal">
+    <div class="modal-content dialog" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="joinModeTitle">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="joinModeModal" aria-label="닫기">&times;</button>
+      <div class="modal-header-text">
+        <h2 id="joinModeTitle" class="display-font">참여 방식 바꾸기</h2>
+        <p><b>모든 프로젝트</b>에 함께 적용돼요.</p>
+      </div>
+      <div class="scope-cards" id="joinModeCards" role="radiogroup" aria-labelledby="joinModeTitle">
+        <button type="button" role="radio" class="scope-card" data-action="pick-join-mode" data-mode="free" aria-checked="false"><span class="ui-icon" data-icon="edit" data-size="22"></span><span class="scope-card-text"><b>가입 없이</b><span>이름만 적으면 누구나 글을 써요.</span></span><span class="scope-card-dot" aria-hidden="true"></span></button>
+        <button type="button" role="radio" class="scope-card" data-action="pick-join-mode" data-mode="list" aria-checked="false"><span class="ui-icon" data-icon="roster" data-size="22"></span><span class="scope-card-text"><b>등록한 학생만</b><span>선생님이 학생 관리에 등록한 학생만 로그인해서 글을 써요.</span></span><span class="scope-card-dot" aria-hidden="true"></span></button>
+        <button type="button" role="radio" class="scope-card" data-action="pick-join-mode" data-mode="self" aria-checked="false"><span class="ui-icon" data-icon="user-pen" data-size="22"></span><span class="scope-card-text"><b>직접 가입</b><span>학생이 스스로 가입하고 로그인해서 글을 써요.</span></span><span class="scope-card-dot" aria-hidden="true"></span></button>
+      </div>
+      <p id="joinModeNote" class="join-mode-note" role="status"></p>
+      <div class="modal-actions">
+        <button type="button" class="cancel-btn" data-action="close-modal" data-modal="joinModeModal">취소</button>
+        <button type="button" id="joinModeSaveBtn" class="btn btn--primary" data-action="save-join-mode">저장</button>
       </div>
     </div>
   </div>
@@ -714,6 +778,15 @@
         <input type="text" id="settingAppTitle" maxlength="40" autocomplete="off" placeholder="예) 모아폴리오">
         <label class="input-label" for="settingAppSubtitle">부제목 (선택)</label>
         <input type="text" id="settingAppSubtitle" maxlength="60" autocomplete="off" placeholder="예) 5학년 2반 작품 모음">
+      </section>
+      <section class="settings-group settings-choice" aria-labelledby="settingStudentLobbyLabel">
+        <h3 id="settingStudentLobbyLabel" class="settings-group-title">학생 로비</h3>
+        <p class="settings-group-desc">끄면 학생과 손님에게 프로젝트 목록이 보이지 않고, 링크나 QR을 받은 프로젝트만 볼 수 있습니다.</p>
+        <div class="board-default-options" role="radiogroup" aria-labelledby="settingStudentLobbyLabel">
+          <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingStudentLobby" data-value="TRUE" aria-checked="false">켜기</button>
+          <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingStudentLobby" data-value="FALSE" aria-checked="false">끄기</button>
+        </div>
+        <select id="settingStudentLobby" hidden aria-hidden="true" tabindex="-1"><option value="TRUE">켜기</option><option value="FALSE">끄기</option></select>
       </section>
       </div>
       <div class="modal-form-col">
@@ -759,13 +832,14 @@
         <h3 id="settingsStudentTitle" class="settings-group-title">학생 참여</h3>
         <div class="board-default-pair">
           <div class="board-default-pair-item settings-choice">
-            <p id="settingSignupLabel" class="board-default-sort-heading">학생 회원가입</p>
-            <p class="settings-choice-desc">쓰면 가입·로그인한 학생만, 안 쓰면 이름만 적고 참여합니다.</p>
-            <div class="board-default-options" role="radiogroup" aria-labelledby="settingSignupLabel">
+            <p id="settingSignupLabel" class="board-default-sort-heading">참여 방식</p>
+            <p class="settings-choice-desc" id="settingSignupDesc"></p>
+            <div class="board-default-options board-default-options--three" role="radiogroup" aria-labelledby="settingSignupLabel">
               <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingAllowStudentSignup" data-value="FALSE" aria-checked="false">가입 없이</button>
-              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingAllowStudentSignup" data-value="TRUE" aria-checked="false">회원가입 사용</button>
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingAllowStudentSignup" data-value="LIST" aria-checked="false">등록한 학생만</button>
+              <button type="button" role="radio" class="board-cover-option" data-action="pick-setting-choice" data-setting="settingAllowStudentSignup" data-value="TRUE" aria-checked="false">직접 가입</button>
             </div>
-            <select id="settingAllowStudentSignup" hidden aria-hidden="true" tabindex="-1"><option value="FALSE">가입 없이</option><option value="TRUE">회원가입 사용</option></select>
+            <select id="settingAllowStudentSignup" hidden aria-hidden="true" tabindex="-1"><option value="FALSE">가입 없이</option><option value="LIST">등록한 학생만</option><option value="TRUE">직접 가입</option></select>
           </div>
           <div class="board-default-pair-item settings-choice">
             <p id="settingPermissionLabel" class="board-default-sort-heading">학생 기본 권한</p>
@@ -825,7 +899,7 @@
       <div id="authAreaLogin">
         <div class="modal-header-text">
           <h3 class="display-font">참여 학생 로그인</h3>
-          <p>가입 시 입력했던 이름과 비밀번호를 입력해 주세요.</p>
+          <p id="authLoginHelp">가입 시 입력했던 이름과 비밀번호를 입력해 주세요.</p>
         </div>
         <label class="input-label">이름</label>
         <input type="text" id="loginStudentName" placeholder="예) 홍길동">
@@ -855,7 +929,7 @@
       <button type="button" class="modal-close" data-action="close-modal" data-modal="permissionModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
         <h2 id="permissionModalTitle" class="display-font">참여자 권한 설정</h2>
-        <p>이 프로젝트에서 학생별 읽기·쓰기 권한을 관리합니다. (가입 허용 모드에서 작동)</p>
+        <p>이 프로젝트에서 학생별 읽기·쓰기 권한을 관리합니다. (학생이 로그인하는 참여 방식에서 작동)</p>
       </div>
       <div class="permission-password-hint">
         <span class="permission-password-hint-text">학생이 비밀번호를 잊었으면 학생 관리에서 초기화할 수 있어요.</span>
@@ -901,7 +975,7 @@
       <button type="button" class="modal-close" data-action="close-modal" data-modal="editBoardModal" aria-label="닫기">&times;</button>
       <div class="modal-header-text">
         <h2 id="editBoardModalTitle" class="display-font">프로젝트 설정</h2>
-        <p>이름·입장 암호·테마·처음 보이는 방식 같은 프로젝트 설정을 바꿉니다.</p>
+        <p>이름·테마·처음 보이는 방식 같은 프로젝트 설정을 바꿉니다.</p>
       </div>
       <input type="hidden" id="editBoardId">
       
@@ -910,17 +984,8 @@
       <label class="input-label input-label--first">프로젝트 이름</label>
       <input type="text" id="editBoardNameInput" placeholder="예) 6학년 2반 디자인 전시회" required>
 
-      <label class="input-label" id="boardPasswordLabel" for="editBoardPasswordInput">입장 암호 (선택)</label>
-      <div class="pw-box" id="boardPasswordBox" role="group" aria-labelledby="boardPasswordLabel">
-        <span class="pw-box-state" id="editBoardPasswordStatus" role="status">확인하는 중</span>
-        <button type="button" class="pw-box-btn" data-action="password-edit" data-password="board" hidden>바꾸기</button>
-        <button type="button" class="pw-box-btn is-remove" data-action="password-clear" data-password="board" hidden>없애기</button>
-        <input type="password" id="editBoardPasswordInput" maxlength="100" autocomplete="new-password" placeholder="새 암호" aria-describedby="boardPasswordNote" hidden>
-        <button type="button" class="pw-eye-btn" data-action="toggle-password-eye" data-input="editBoardPasswordInput" aria-label="암호 보기" aria-pressed="false" hidden><span class="ui-icon" data-icon="eye" data-size="20"></span></button>
-        <button type="button" class="pw-box-btn" data-action="password-back" data-password="board" hidden>취소</button>
-      </div>
-      <p class="pw-note" id="boardPasswordNote" aria-live="polite"></p>
-      <input type="checkbox" id="clearBoardPassword" tabindex="-1" aria-hidden="true" hidden>
+      <p class="share-pointer"><span>공개 범위·입장 암호·링크는 공유 창에서 정해요.</span>
+        <button type="button" class="cancel-btn" data-action="open-share-from-settings">공유 창 열기</button></p>
 
       <section id="boardCoverSection" class="board-cover-section" aria-labelledby="boardCoverHeading">
         <h3 id="boardCoverHeading">대표 이미지</h3>
@@ -1040,11 +1105,6 @@
           <span>학생·손님 글 승인 후 게시</span>
           <input type="checkbox" id="policyRequireApproval" role="switch" disabled>
         </label>
-        <label class="policy-switch" for="policyRequireJoinKey">
-          <span>학생용 참여 링크 따로 만들기 (가입 없이 들어온 손님에게만 적용)</span>
-          <input type="checkbox" id="policyRequireJoinKey" role="switch" disabled>
-        </label>
-        <p class="policy-switch-note">켜면 지금까지 나눠 준 링크는 '보기 전용'이 됩니다. 학생 계정·활동 마감·승인 후 게시는 그대로 적용됩니다.</p>
         <!-- [v1.6.7] 첨부 파일 공개 범위 안내(교사용) -->
         <p class="attach-exposure-note attach-exposure-note--teacher" id="boardAttachExposureNote"><span class="ui-icon" data-icon="info" data-size="14" data-class="attach-exposure-icon" aria-hidden="true"></span><span>학생이 첨부한 사진·파일은 링크를 아는 사람이 볼 수 있어요. 개인정보가 담긴 자료는 올리지 않게 해 주세요. 글을 지우면 첨부 파일 링크도 닫히고, 휴지통에서 복구하면 다시 열려요.</span></p>
       </section>
