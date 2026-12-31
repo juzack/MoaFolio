@@ -251,6 +251,22 @@ class MockSheet {
     return new MockRange(this, row, col, numRows || 1, numCols || 1);
   }
 
+  /** 여러 범위에 같은 값을 쓰는 RangeList 중 setValue만. 'A2' 또는 'A2:A5'(한 열) 표기를 받는다. */
+  getRangeList(a1List) {
+    const ranges = a1List.map((a1) => {
+      const m = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(a1);
+      if (!m || (m[3] && m[3] !== m[1])) throw new Error("mock getRangeList: 지원하지 않는 범위 " + a1);
+      const col = m[1].split("").reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+      const last = Number(m[4] || m[2]);
+      return this.getRange(Number(m[2]), col, last - Number(m[2]) + 1, 1);
+    });
+    return {
+      setValue(value) {
+        ranges.forEach((range) => range.setValues(range.getValues().map(() => [value])));
+      }
+    };
+  }
+
   appendRow(rowValues) {
     if (typeof this._onBeforeWrite === "function") {
       this._onBeforeWrite({
@@ -682,7 +698,11 @@ function createMockGasEnv(options) {
           next() { yielded = true; return makeMockFolder("MoaFolio_Space", false); }
         };
       },
-      getFoldersByName() { return { hasNext() { return false; } }; },
+      // 내보내기 폴더만 만든 것을 기억한다(첨부 폴더 시험은 늘 새로 만드는 것을 전제로 한다).
+      getFoldersByName(name) {
+        let left = String(name) === "MoaFolio_Exports" && driveCreatedFolders.includes("MoaFolio_Exports");
+        return { hasNext() { return left; }, next() { left = false; return makeMockFolder(name, false); } };
+      },
       createFolder(subName) {
         driveCreatedFolders.push(String(subName));
         return makeMockFolder(subName, false);

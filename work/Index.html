@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="moafolio-file" content="MoaFolio-File: Index 1.22.1">
+  <meta name="moafolio-file" content="MoaFolio-File: Index 1.23.0">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Moafolio 대시보드</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -268,17 +268,22 @@
           <span class="ui-icon" data-icon="teacher"></span>
         </button>
         <div id="boardTeacherMenu" class="lobby-menu-panel board-teacher-menu-panel" role="menu" aria-label="교사 관리 메뉴" hidden>
-          <button type="button" role="menuitem" data-action="present-board" class="lobby-menu-item board-present-menu-item"><span class="ui-icon" data-icon="presentation"></span><span>발표</span></button>
-          <button type="button" role="menuitem" data-action="edit-board-header" class="lobby-menu-item"><span class="ui-icon" data-icon="edit"></span><span>프로젝트 설정</span></button>
-          <button type="button" role="menuitem" id="teacherPermissionControl" data-action="open-permissions" class="lobby-menu-item"><span class="ui-icon" data-icon="users"></span><span>참여자 권한</span></button>
-          <button type="button" role="menuitem" id="teacherActivityCloseControl" data-action="open-activity-close" class="lobby-menu-item"><span class="ui-icon" data-icon="lock"></span><span>활동 마감하기</span></button>
+          <div class="lobby-menu-group" role="group" aria-labelledby="boardMenuProjectLabel">
+            <div class="lobby-menu-heading" id="boardMenuProjectLabel">이 프로젝트</div>
+            <button type="button" role="menuitem" data-action="present-board" class="lobby-menu-item board-present-menu-item"><span class="ui-icon" data-icon="presentation"></span><span>발표</span></button>
+            <button type="button" role="menuitem" data-action="edit-board-header" class="lobby-menu-item"><span class="ui-icon" data-icon="edit"></span><span>프로젝트 설정</span></button>
+            <button type="button" role="menuitem" id="teacherPermissionControl" data-action="open-permissions" class="lobby-menu-item"><span class="ui-icon" data-icon="user-pen"></span><span>참여자 권한</span></button>
+            <button type="button" role="menuitem" id="teacherActivityCloseControl" data-action="open-activity-close" class="lobby-menu-item"><span class="ui-icon" data-icon="lock"></span><span>활동 마감하기</span></button>
+          </div>
           <div class="lobby-menu-spacer" aria-hidden="true"></div>
-          <button type="button" role="menuitem" data-action="open-student-manage" class="lobby-menu-item"><span class="ui-icon" data-icon="users"></span><span>학생 관리</span></button>
-          <button type="button" role="menuitem" data-action="open-bulk-register" class="lobby-menu-item"><span class="ui-icon" data-icon="user-plus"></span><span>학생 일괄 등록</span></button>
-          <button type="button" role="menuitem" data-action="open-portfolio-modal" class="lobby-menu-item"><span class="ui-icon" data-icon="book"></span><span>포트폴리오 PDF</span></button>
-          <button type="button" role="menuitem" id="teacherTrashControl" data-action="open-trash" class="lobby-menu-item"><span class="ui-icon" data-icon="trash"></span><span>휴지통</span></button>
+          <div class="lobby-menu-group" role="group" aria-labelledby="boardMenuAllLabel">
+            <div class="lobby-menu-heading" id="boardMenuAllLabel">모든 프로젝트</div>
+            <button type="button" role="menuitem" data-action="open-student-manage" class="lobby-menu-item"><span class="ui-icon" data-icon="roster"></span><span>학생 관리</span></button>
+            <button type="button" role="menuitem" data-action="open-portfolio-modal" class="lobby-menu-item"><span class="ui-icon" data-icon="book"></span><span>포트폴리오 PDF</span></button>
+            <button type="button" role="menuitem" id="teacherTrashControl" data-action="open-trash" class="lobby-menu-item"><span class="ui-icon" data-icon="trash"></span><span>휴지통</span></button>
+            <button type="button" role="menuitem" id="teacherSettingsControl" data-action="open-settings" class="lobby-menu-item"><span class="ui-icon" data-icon="sliders"></span><span>환경 설정</span></button>
+          </div>
           <div class="lobby-menu-spacer" aria-hidden="true"></div>
-          <button type="button" role="menuitem" id="teacherSettingsControl" data-action="open-settings" class="lobby-menu-item"><span class="ui-icon" data-icon="sliders"></span><span>환경 설정</span></button>
           <button type="button" role="menuitem" data-action="logout-teacher" class="lobby-menu-item menu-item-muted"><span class="ui-icon" data-icon="logout"></span><span>교사 모드 해제</span></button>
         </div>
       </div>
@@ -361,7 +366,7 @@
     <!-- 숨김 처리된 레거시 영역 홀더 -->
     <div id="teacherAuthArea" style="display: none;"></div>
 
-    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.22.1</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="site-footer">Moafolio (<span id="appVersion" class="site-footer-version">v1.23.0</span>) · <a href="https://github.com/juzack/MoaFolio" target="_blank" rel="noopener">GitHub</a></footer>
   </div>
 
   <div id="boardContainer" style="display: none;">
@@ -1081,12 +1086,42 @@
     </div>
   </div>
 
+  <!-- [v1.23.0] 학생 관리: 왼쪽 명단에서 고르면 오른쪽에 그 학생에게 할 수 있는 일. 이 창에서 여는 창들보다 앞에 둔다(겹칠 때 아래로 가게). -->
+  <div class="modal-overlay" id="studentManageModal" data-close-on-backdrop>
+    <div class="modal-content dialog modal-admin-wide student-manage-modal-content" data-dialog="info" role="dialog" aria-modal="true" aria-labelledby="studentManageModalTitle">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="studentManageModal"
+        aria-label="학생 관리 닫기">&times;</button>
+      <div class="modal-header-text">
+        <h2 id="studentManageModalTitle" class="display-font">학생 관리</h2>
+        <p>학생을 등록하고, 이름과 비밀번호를 고치고, 쓰지 않는 학생을 명단에서 뺍니다.</p>
+      </div>
+      <div class="student-manage-tabs" role="group" aria-label="명단 고르기">
+        <button type="button" class="student-manage-tab" data-action="student-manage-tab" data-tab="in" aria-pressed="true">지금 학생 <span id="studentManageCountIn"></span></button>
+        <button type="button" class="student-manage-tab" data-action="student-manage-tab" data-tab="out" aria-pressed="false">뺀 학생 <span id="studentManageCountOut"></span></button>
+      </div>
+      <div class="student-manage-tools" id="studentManageTools">
+        <input id="studentManageSearch" type="search" placeholder="이름으로 찾기" aria-label="학생 이름으로 찾기" autocomplete="off">
+        <button type="button" class="btn btn--secondary student-manage-tool" id="studentManageCopyBtn" data-action="copy-student-roster">명단 복사</button>
+        <button type="button" class="btn btn--primary student-manage-tool" id="studentManageAddBtn" data-action="open-bulk-register"><span class="ui-icon" data-icon="plus" data-size="18"></span>학생 등록</button>
+        <button type="button" class="btn btn--secondary student-manage-tool" id="studentManageRestoreAllBtn" data-action="restore-all-students" hidden>모두 다시 넣기</button>
+      </div>
+      <div class="student-manage-body" id="studentManageBody">
+        <div id="studentManageList" class="student-manage-list" aria-label="학생 명단"></div>
+        <div id="studentManageDetail" class="student-manage-detail" aria-live="polite"></div>
+      </div>
+      <div class="modal-actions student-manage-actions">
+        <button type="button" class="btn btn--ghost student-manage-year-btn" data-action="open-year-end">학년 마무리</button>
+        <button type="button" class="cancel-btn" data-action="close-modal" data-modal="studentManageModal">닫기</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-overlay" id="bulkRegisterModal">
     <div class="modal-content dialog modal-admin-wide bulk-register-modal-content" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="bulkRegisterModalTitle">
       <button type="button" class="modal-close" data-action="close-modal" data-modal="bulkRegisterModal"
-        aria-label="학생 일괄 등록 닫기">&times;</button>
+        aria-label="학생 등록 닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 id="bulkRegisterModalTitle" class="display-font">학생 일괄 등록</h2>
+        <h2 id="bulkRegisterModalTitle" class="display-font">학생 등록</h2>
         <p>한 줄에 한 명씩 입력하세요. 한 번에 최대 100명까지 등록할 수 있습니다.</p>
       </div>
       <div id="bulkRegisterForm" class="bulk-register-form">
@@ -1178,8 +1213,9 @@
       <p id="portfolioRosterStatus" class="m6-status" role="status" aria-live="polite">학생 목록을 불러오는 중입니다.</p>
       <div id="portfolioStudentList" class="portfolio-student-list" role="list"></div>
       <div class="portfolio-batch-actions">
-        <button type="button" class="submit-btn" data-action="export-all-portfolios">학급 전체 PDF 만들기</button>
-        <button type="button" class="cancel-btn" data-action="cancel-portfolio-export" hidden>중단</button>
+        <a id="portfolioFolderLink" class="cancel-btn portfolio-folder-link" target="_blank" rel="noopener noreferrer" title="만든 PDF가 모인 드라이브 폴더 열기" hidden><span class="ui-icon" data-icon="external-link" data-size="18"></span>폴더 열기</a>
+        <button type="button" class="submit-btn" data-action="export-all-portfolios">모든 학생 PDF 만들기</button>
+        <button type="button" class="cancel-btn stop-btn" data-action="cancel-portfolio-export" hidden><span class="ui-icon" data-icon="stop" data-size="16"></span>중단</button>
       </div>
       <p id="portfolioExportProgress" class="m6-status" role="status" aria-live="polite" hidden></p>
       <section id="portfolioResultsSection" class="portfolio-results-section" aria-labelledby="portfolioResultsHeading" hidden>
@@ -1212,7 +1248,7 @@
           <input id="activityClosePdf" type="checkbox" checked>
           <span class="activity-close-option-text">
             <span class="activity-close-option-title">포트폴리오 PDF 만들기</span>
-            <span class="activity-close-option-desc">마감한 뒤 포트폴리오 창이 열리고 학급 전체 PDF를 바로 만들어요. 학생마다 모든 프로젝트의 글을 한 파일로 묶어요.</span>
+            <span class="activity-close-option-desc">마감한 뒤 포트폴리오 창이 열리고 모든 학생 PDF를 바로 만들어요. 학생마다 모든 프로젝트의 글을 한 파일로 묶어요.</span>
           </span>
           <span class="activity-close-step" id="activityClosePdfStep" hidden></span>
         </label>
@@ -1234,29 +1270,53 @@
   </div>
 
   <!-- 교사용 학생 관리 모달 -->
-  <div class="modal-overlay" id="studentManageModal" data-close-on-backdrop>
-    <div class="modal-content dialog modal-admin-wide student-manage-modal-content" data-dialog="info" role="dialog" aria-modal="true" aria-labelledby="studentManageModalTitle">
-      <button type="button" class="modal-close" data-action="close-modal" data-modal="studentManageModal"
-        aria-label="학생 관리 닫기">&times;</button>
+  <!-- [v1.23.0] 학년 마무리: 전체 마감 → 포트폴리오 PDF → 학생 모두 빼기를 이 순서로 한 번에(활동 마감하기 창과 같은 모양) -->
+  <div class="modal-overlay" id="yearEndModal">
+    <div class="modal-content dialog activity-close-modal-content" data-dialog="form" role="dialog" aria-modal="true" aria-labelledby="yearEndModalTitle" aria-describedby="yearEndLead">
+      <button type="button" class="modal-close" data-action="close-modal" data-modal="yearEndModal" aria-label="학년 마무리 닫기">&times;</button>
       <div class="modal-header-text">
-        <h2 id="studentManageModalTitle" class="display-font">학생 관리</h2>
-        <p>등록된 학생의 활동 현황을 확인하고 비밀번호를 초기화할 수 있습니다.</p>
+        <h2 id="yearEndModalTitle" class="display-font">학년 마무리</h2>
+        <p id="yearEndLead"></p>
       </div>
-      <div id="studentResetResultBox" class="student-reset-result-box" role="status" aria-live="polite" hidden>
-        <div class="student-reset-result-main">
-          <span id="studentResetResultText"></span>
-          <code id="studentResetResultCode" class="student-reset-result-code"></code>
-          <button type="button" class="cancel-btn student-reset-copy-btn" data-action="copy-reset-password">복사</button>
+      <div class="activity-close-options">
+        <label class="m6-checkbox activity-close-option" for="yearEndFreeze">
+          <input id="yearEndFreeze" type="checkbox" checked>
+          <span class="activity-close-option-text">
+            <span class="activity-close-option-title">모든 프로젝트 마감</span>
+            <span class="activity-close-option-desc" id="yearEndFreezeDesc"></span>
+          </span>
+          <span class="activity-close-step" id="yearEndFreezeStep" hidden></span>
+        </label>
+        <label class="m6-checkbox activity-close-option" for="yearEndPdf">
+          <input id="yearEndPdf" type="checkbox" checked>
+          <span class="activity-close-option-text">
+            <span class="activity-close-option-title">포트폴리오 PDF 만들기</span>
+            <span class="activity-close-option-desc" id="yearEndPdfDesc">글을 올린 학생마다 그동안의 글을 PDF로 남겨요. 학생이 많으면 시간이 걸려요.</span>
+          </span>
+          <span class="activity-close-step" id="yearEndPdfStep" hidden></span>
+        </label>
+        <label class="m6-checkbox activity-close-option" for="yearEndOut">
+          <input id="yearEndOut" type="checkbox">
+          <span class="activity-close-option-text">
+            <span class="activity-close-option-title">학생 모두 명단에서 빼기</span>
+            <span class="activity-close-option-desc" id="yearEndOutDesc">학생이 더는 로그인할 수 없어요. 작품을 계속 보게 하려면 체크하지 마세요.</span>
+          </span>
+          <span class="activity-close-step" id="yearEndOutStep" hidden></span>
+        </label>
+      </div>
+      <p id="yearEndStatus" class="m6-status" role="status" aria-live="polite" hidden></p>
+      <div class="year-end-next">
+        <div>
+          <p class="year-end-next-title">새 학년은 새 사본으로 시작하세요</p>
+          <p>한 시트에 글이 많이 쌓이면 느려져요. 이 시트는 보관용으로 두면 돼요.</p>
         </div>
-        <p class="student-reset-result-note">임시 비밀번호는 교사 화면에만 표시되며, 창을 닫으면 다시 볼 수 없습니다.</p>
+        <a href="https://github.com/juzack/MoaFolio/blob/main/dist/docs/GUIDE.md#1-사본-만들기" target="_blank" rel="noopener noreferrer">새 사본 만드는 방법</a>
       </div>
-      <label class="input-label" for="studentManageSearch">학생 검색</label>
-      <input id="studentManageSearch" type="search" class="portfolio-student-search"
-        placeholder="이름으로 검색" autocomplete="off">
-      <p id="studentManageStatus" class="m6-status" role="status" aria-live="polite">학생 목록을 불러오는 중입니다.</p>
-      <div id="studentManageList" class="student-manage-list" role="list"></div>
       <div class="modal-actions">
-        <button type="button" class="cancel-btn" data-action="close-modal" data-modal="studentManageModal">닫기</button>
+        <button type="button" class="cancel-btn" id="yearEndPdfBtn" data-action="show-year-end-pdf" hidden>만든 PDF 보기</button>
+        <button type="button" class="cancel-btn stop-btn" id="yearEndStopBtn" data-action="stop-year-end" hidden><span class="ui-icon" data-icon="stop" data-size="16"></span>중단</button>
+        <button type="button" class="cancel-btn" id="yearEndCancelBtn" data-action="close-modal" data-modal="yearEndModal">취소</button>
+        <button type="button" class="submit-btn" id="yearEndSubmitBtn" data-action="submit-year-end">마무리하기</button>
       </div>
     </div>
   </div>

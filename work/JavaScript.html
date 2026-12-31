@@ -1,6 +1,6 @@
   <script>
     // 업데이트 점검용 표시. 지우지 마세요.
-    const MOAFOLIO_FILE_MARK = 'MoaFolio-File: JavaScript 1.22.1';
+    const MOAFOLIO_FILE_MARK = 'MoaFolio-File: JavaScript 1.23.0';
     if (typeof GAS_URL === 'undefined') var GAS_URL = '';
 
     // --- Global State Variables ---
@@ -372,8 +372,9 @@
       'settings': '<circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>',
       'teacher': '<path d="M9 3h12v11h-6"></path><circle cx="6" cy="8" r="2.5"></circle><path d="M2 21v-4a3 3 0 0 1 3-3h4l5-5"></path><path d="M10 14v7"></path>',
       'users': '<circle cx="9" cy="8" r="3"></circle><path d="M3 20v-1a6 6 0 0 1 12 0v1"></path><path d="M16 5a3 3 0 0 1 0 6"></path><path d="M21 20v-1a5 5 0 0 0-3.5-4.8"></path>',
-      'user-plus': '<circle cx="10" cy="8" r="3"></circle><path d="M3 20v-1a7 7 0 0 1 10.5-6"></path><path d="M19 14v6"></path><path d="M16 17h6"></path>',
       'user-check': '<circle cx="10" cy="8" r="3"></circle><path d="M3 20v-1a7 7 0 0 1 11-5.7"></path><path d="m15 18 2 2 4-4"></path>',
+      'user-pen': '<circle cx="9" cy="8" r="3"></circle><path d="M3 20v-1a6 6 0 0 1 7.5-5.8"></path><path d="M18.9 11.5a1.7 1.7 0 0 1 2.4 2.4L15.4 19.8l-3.2.8.8-3.2z"></path>',
+      'roster': '<rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8.5" cy="10" r="2"></circle><path d="M5.5 16a3 3 0 0 1 6 0"></path><path d="M15 9.5h3"></path><path d="M15 13.5h3"></path>',
       'book': '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"></path><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"></path>',
       'sliders': '<path d="M4 21v-7"></path><path d="M4 10V3"></path><path d="M12 21v-9"></path><path d="M12 8V3"></path><path d="M20 21v-5"></path><path d="M20 12V3"></path><path d="M1 14h6"></path><path d="M9 8h6"></path><path d="M17 16h6"></path>',
       'logout': '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="M16 17l5-5-5-5"></path><path d="M21 12H9"></path>',
@@ -382,6 +383,7 @@
       'image': '<rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline>',
       'eye': '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>',
       'maximize': '<path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M16 3h3a2 2 0 0 1 2 2v3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M21 16v3a2 2 0 0 1-2 2h-3"></path>',
+      'stop': '<rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor" stroke="none"></rect>',
       'x': '<path d="M18 6 6 18"></path><path d="m6 6 12 12"></path>',
       'chevron-left': '<polyline points="15 18 9 12 15 6"></polyline>',
       'chevron-right': '<polyline points="9 18 15 12 9 6"></polyline>',
@@ -2694,7 +2696,22 @@
               case 'open-permissions': openPermissionModal(); break;
               case 'open-settings': openSettingsModal(); break;
               case 'open-student-manage': openStudentManageModal(); break;
-              case 'copy-reset-password': copyStudentResetPassword(); break;
+              case 'copy-reset-password': copyStudentResetPassword(control.dataset.userId); break;
+              case 'student-manage-tab': setStudentManageTab(control.dataset.tab); break;
+              case 'select-student': selectManagedStudent(control.dataset.userId); break;
+              case 'student-manage-back': closeManagedStudentDetail(); break;
+              case 'reload-student-manage': loadStudentManageRoster(); break;
+              case 'copy-student-roster': copyStudentRoster(); break;
+              case 'edit-student-name': startStudentRename(); break;
+              case 'cancel-student-name': cancelStudentRename(); break;
+              case 'save-student-name': submitStudentRename(); break;
+              case 'remove-student': removeStudentFromRoster(control.dataset.userId); break;
+              case 'restore-student': restoreStudents([control.dataset.userId], control); break;
+              case 'restore-all-students': restoreAllStudents(control); break;
+              case 'open-year-end': openYearEndModal(); break;
+              case 'submit-year-end': submitYearEnd(); break;
+              case 'stop-year-end': stopYearEnd(); break;
+              case 'show-year-end-pdf': showYearEndPdf(); break;
               case 'relogin-primary': triggerReloginFromModal(); break;
               case 'open-trash': openTrash(); break;
               case 'open-bulk-register': openBulkRegistrationModal(); break;
@@ -2798,7 +2815,7 @@
               case 'submit-edit-board': submitEditBoard(); break;
               case 'save-settings': saveAdminSettings(); break;
               case 'save-board-permissions': saveBoardPermissions(); break;
-              case 'reset-student-password': resetStudentPassword(control.dataset.userId, control.dataset.userName); break;
+              case 'reset-student-password': resetStudentPassword(control.dataset.userId); break;
               case 'copy-share-link': copyShareLink(); break;
               case 'copy-join-link': copyJoinLink(); break;
               case 'rotate-join-link': rotateJoinKeyAction(); break;
@@ -5280,7 +5297,8 @@
       'touchBoard', 'restoreTrash', 'restoreTrashBatch', 'purgeTrash', 'emptyTrash',
       'toggleReaction', 'toggleCommentReaction', 'pinPost', 'setPostColor', 'approvePost', 'bulkPostAction',
       'setTopicHidden', 'updateBoardPolicy', 'saveBoardSettings',
-      'bulkRegisterStudents', 'cloneBoard', 'exportStudentPortfolio'
+      'bulkRegisterStudents', 'cloneBoard', 'exportStudentPortfolio',
+      'renameStudent', 'setStudentsActive'
     ]);
 
     /* [v1.22.1] 지난 기록을 보여 주는 동안에도 바로 보내는 쓰기. 글 번호와 누른 상태를 그대로 보내므로 오래된 목록과 상관없고,
@@ -7398,8 +7416,8 @@
     }
 
     // [v1.22.1] 마감하는 동안 고른 일마다 어디까지 됐는지 그 줄 오른쪽에 보여 준다. state: ''(숨김) | wait | busy | done | failed
-    function setActivityCloseStep(name, state, label) {
-      const step = document.getElementById('activityClose' + name + 'Step');
+    function setActivityCloseStep(name, state, label, prefix) {
+      const step = document.getElementById((prefix || 'activityClose') + name + 'Step');
       if (!step) return;
       step.hidden = !state;
       step.dataset.state = state || '';
@@ -13001,10 +13019,11 @@
         return;
       }
       if (modalId === 'activityCloseModal' && activityCloseInProgress) return;
+      if (modalId === 'yearEndModal' && yearEndInProgress) return;
       modal.style.display = 'none';
       if (modalId === 'postModal' && !(options && options.keepPostDraftId)) clearPostDraftRequestId();
       if (modalId === 'bulkRegisterModal') clearBulkRegistrationState();
-      if (modalId === 'studentManageModal') hideStudentResetResult();
+      if (modalId === 'studentManageModal') studentManagePasswords.clear();
       if (modalId === 'cloneBoardModal') resetCloneBoardModal();
       if (modalId === 'editBoardModal') clearBoardThemePreview();
       if (modalId === 'portfolioModal' && portfolioExportInProgress) cancelPortfolioExport();
@@ -17549,6 +17568,7 @@ var qrcode = function() {
         renderBulkRegistrationResults();
         document.getElementById('bulkRegisterForm').hidden = true;
         document.getElementById('bulkResultsPrintRegion').hidden = false;
+        if (isStudentManageOpen()) loadStudentManageRoster({ quiet: true });
       } finally {
         setButtonBusy(submitButton, false);
       }
@@ -17767,11 +17787,14 @@ var qrcode = function() {
       const batchButton = document.querySelector('[data-action="export-all-portfolios"]');
       const cancelButton = document.querySelector('[data-action="cancel-portfolio-export"]');
       const individualButtons = document.querySelectorAll('[data-action="export-one-portfolio"]');
-      if (batchButton) batchButton.disabled = isBusy;
+      if (batchButton) {
+        setButtonBusy(batchButton, isBusy && isBatch, '만드는 중');
+        batchButton.disabled = isBusy;
+      }
       individualButtons.forEach(button => { button.disabled = isBusy; });
       if (cancelButton) {
+        setButtonBusy(cancelButton, false);
         cancelButton.hidden = !isBusy || !isBatch;
-        cancelButton.disabled = false;
       }
     }
 
@@ -17817,6 +17840,21 @@ var qrcode = function() {
       });
     }
 
+    /* 만든 PDF가 모인 드라이브 폴더. 폴더가 아직 없으면 단추를 숨긴다. */
+    function setPortfolioFolderLink(url) {
+      const link = document.getElementById('portfolioFolderLink');
+      const safeUrl = safeExternalUrl(url);
+      if (!link || !safeUrl) return;
+      link.href = safeUrl;
+      link.hidden = false;
+    }
+
+    async function loadPortfolioFolderLink() {
+      if (document.getElementById('portfolioFolderLink')?.hidden !== true) return;
+      const result = await sendGASRequest({ action: 'getExportsFolderUrl' });
+      if (result && result.success) setPortfolioFolderLink(result.folderUrl);
+    }
+
     async function openPortfolioModal() {
       if (!isTeacherMode) {
         alert('관리자(교사) 권한이 필요합니다.');
@@ -17834,6 +17872,7 @@ var qrcode = function() {
       setM6Status('portfolioExportProgress', '');
       setM6Status('portfolioRosterStatus', '학생 목록을 불러오는 중입니다.');
       renderPortfolioStudentList();
+      loadPortfolioFolderLink().catch(() => {});
 
       const result = await sendGASRequest({ action: 'listStudents' });
       if (!result.success) {
@@ -17915,6 +17954,7 @@ var qrcode = function() {
         return false;
       }
       appendPortfolioResult(student, result, '');
+      setPortfolioFolderLink(result.folderUrl);
       return true;
     }
 
@@ -17925,6 +17965,7 @@ var qrcode = function() {
       portfolioExportInProgress = true;
       portfolioExportCancelled = false;
       updatePortfolioControls(true, false);
+      setButtonBusy(Array.from(document.querySelectorAll('[data-action="export-one-portfolio"]')).find(button => button.dataset.userId === student.userId), true, '만드는 중');
       setM6Status('portfolioExportProgress', `${student.userName} 학생 PDF를 만드는 중입니다.`);
       try {
         const success = await requestStudentPortfolio(student);
@@ -17954,7 +17995,8 @@ var qrcode = function() {
     function cancelPortfolioExport() {
       if (!portfolioExportInProgress) return;
       portfolioExportCancelled = true;
-      setM6Status('portfolioExportProgress', '현재 학생 처리가 끝난 뒤 중단합니다.');
+      setButtonBusy(document.querySelector('[data-action="cancel-portfolio-export"]'), true, '멈추는 중');
+      setM6Status('portfolioExportProgress', '지금 만드는 학생까지만 하고 멈춰요.');
       if (portfolioCooldownTimer) {
         clearTimeout(portfolioCooldownTimer);
         portfolioCooldownTimer = null;
@@ -17964,42 +18006,35 @@ var qrcode = function() {
       }
     }
 
-    async function exportAllPortfolios() {
-      if (!isTeacherMode || portfolioExportInProgress) return;
-      const students = studentRoster.slice();
-      if (students.length === 0) {
-        setM6Status('portfolioExportProgress', '내보낼 학생이 없습니다.', 'error');
-        return;
-      }
-
+    /* 학생을 한 명씩 PDF로 만든다(서버의 1분 10회 제한에 맞춰 사이를 띄운다). 모든 학생 PDF와 학년 마무리가 같이 쓴다.
+       onProgress(몇 번째, 전체, 학생): 한 명을 시작할 때마다 부른다. */
+    async function runPortfolioQueue(students, onProgress) {
+      const outcome = { succeeded: [], failed: [], stopped: false };
       portfolioExportInProgress = true;
       portfolioExportCancelled = false;
-      document.getElementById('portfolioExportResults').replaceChildren();
       updatePortfolioControls(true, true);
-      let successCount = 0;
-      let failureCount = 0;
-      let completedCount = 0;
-
       try {
         for (let index = 0; index < students.length; index += 1) {
           if (portfolioExportCancelled) break;
           const student = students[index];
+          if (onProgress) onProgress(index + 1, students.length, student);
           setM6Status('portfolioExportProgress', `${index + 1} / ${students.length}명 처리 중: ${student.userName}`);
           const succeeded = await requestStudentPortfolio(student);
-          completedCount += 1;
-          if (succeeded) successCount += 1;
-          else failureCount += 1;
+          (succeeded ? outcome.succeeded : outcome.failed).push(student);
 
           if (index + 1 < students.length && !portfolioExportCancelled) {
-            setM6Status('portfolioExportProgress', `${completedCount} / ${students.length}명 처리 완료. 다음 요청을 준비합니다.`);
+            setM6Status('portfolioExportProgress', `${index + 1} / ${students.length}명 처리 완료. 다음 요청을 준비합니다.`);
             await waitForPortfolioRateLimit();
           }
         }
-        const stopped = portfolioExportCancelled;
-        const message = stopped
-          ? `중단됨: ${completedCount} / ${students.length}명 처리, 성공 ${successCount}명, 실패 ${failureCount}명`
-          : `완료: 성공 ${successCount}명, 실패 ${failureCount}명`;
-        setM6Status('portfolioExportProgress', message, failureCount ? 'error' : 'success');
+        const completedCount = outcome.succeeded.length + outcome.failed.length;
+        outcome.stopped = portfolioExportCancelled && completedCount < students.length;
+        const counts = `성공 ${outcome.succeeded.length}명, 실패 ${outcome.failed.length}명`;
+        setM6Status(
+          'portfolioExportProgress',
+          outcome.stopped ? `중단됨: ${completedCount} / ${students.length}명 처리, ${counts}` : `완료: ${counts}`,
+          outcome.failed.length ? 'error' : 'success'
+        );
       } finally {
         if (portfolioCooldownTimer) clearTimeout(portfolioCooldownTimer);
         portfolioCooldownTimer = null;
@@ -18008,6 +18043,18 @@ var qrcode = function() {
         updatePortfolioControls(false, false);
         renderPortfolioStudentList();
       }
+      return outcome;
+    }
+
+    async function exportAllPortfolios() {
+      if (!isTeacherMode || portfolioExportInProgress) return;
+      const students = studentRoster.slice();
+      if (students.length === 0) {
+        setM6Status('portfolioExportProgress', '내보낼 학생이 없습니다.', 'error');
+        return;
+      }
+      document.getElementById('portfolioExportResults').replaceChildren();
+      await runPortfolioQueue(students);
     }
 
     // --- Teacher & Settings Control ---
@@ -18035,12 +18082,11 @@ var qrcode = function() {
               <div id="lobbyTeacherMenu" class="lobby-menu-panel" role="menu" hidden>
                 <button type="button" role="menuitem" data-action="open-board-modal" class="lobby-menu-item menu-item-primary">${renderIcon('plus')}<span>새 프로젝트 만들기</span></button>
                 <div class="lobby-menu-spacer" aria-hidden="true"></div>
-                <button type="button" role="menuitem" data-action="open-student-manage" class="lobby-menu-item">${renderIcon('users')}<span>학생 관리</span></button>
-                <button type="button" role="menuitem" data-action="open-bulk-register" class="lobby-menu-item">${renderIcon('user-plus')}<span>학생 일괄 등록</span></button>
+                <button type="button" role="menuitem" data-action="open-student-manage" class="lobby-menu-item">${renderIcon('roster')}<span>학생 관리</span></button>
                 <button type="button" role="menuitem" data-action="open-portfolio-modal" class="lobby-menu-item">${renderIcon('book')}<span>포트폴리오 PDF</span></button>
                 <button type="button" role="menuitem" data-action="open-trash" class="lobby-menu-item">${renderIcon('trash')}<span>휴지통</span></button>
-                <div class="lobby-menu-spacer" aria-hidden="true"></div>
                 <button type="button" role="menuitem" data-action="open-settings" class="lobby-menu-item">${renderIcon('sliders')}<span>환경 설정</span></button>
+                <div class="lobby-menu-spacer" aria-hidden="true"></div>
                 <button type="button" role="menuitem" data-action="logout-teacher" class="lobby-menu-item menu-item-muted">${renderIcon('logout')}<span>교사 모드 해제</span></button>
               </div>
             </div>
@@ -18758,13 +18804,9 @@ var qrcode = function() {
       }
     }
 
-    let studentManageRoster = [];
-    let studentManageSearchTerm = '';
-    let lastResetTempPassword = '';
-
     function formatStudentCreatedDate(rawDate) {
       const str = String(rawDate || '').trim();
-      if (!str) return '가입일 정보 없음';
+      if (!str) return '정보 없음';
       const parsed = new Date(str);
       if (Number.isNaN(parsed.getTime())) return str.slice(0, 10);
       const yyyy = parsed.getFullYear();
@@ -18773,90 +18815,187 @@ var qrcode = function() {
       return `${yyyy}-${mm}-${dd}`;
     }
 
-    function hideStudentResetResult() {
-      lastResetTempPassword = '';
-      const box = document.getElementById('studentResetResultBox');
-      const textEl = document.getElementById('studentResetResultText');
-      const codeEl = document.getElementById('studentResetResultCode');
-      if (box) box.hidden = true;
-      if (textEl) textEl.textContent = '';
-      if (codeEl) codeEl.textContent = '';
+    /* ===== [v1.23.0] 학생 관리: 왼쪽 명단에서 고르면 오른쪽에 이름·비밀번호·명단에서 빼기 ===== */
+    let studentManageRoster = [];
+    let studentManageRemoved = [];
+    let studentManageTab = 'in';
+    let studentManageSelectedId = '';
+    let studentManageSearchTerm = '';
+    let studentManageEditing = false;
+    let studentManageLoadState = 'loading';
+    let studentManageLoadMessage = '';
+    let studentManageRequestSeq = 0;
+    /* 새 비밀번호는 이 창이 열려 있는 동안만 기억한다(학생 번호 → 비밀번호). */
+    const studentManagePasswords = new Map();
+
+    function isStudentManageOpen() {
+      const modal = document.getElementById('studentManageModal');
+      return Boolean(modal && modal.style.display === 'flex');
     }
 
-    function showStudentResetResult(userName, tempPassword) {
-      lastResetTempPassword = String(tempPassword || '');
-      const box = document.getElementById('studentResetResultBox');
-      const textEl = document.getElementById('studentResetResultText');
-      const codeEl = document.getElementById('studentResetResultCode');
-      if (!box || !textEl || !codeEl) {
-        alert(`${userName} 학생의 임시 비밀번호: ${tempPassword}`);
-        return;
-      }
-      textEl.textContent = `${userName} 학생의 임시 비밀번호:`;
-      codeEl.textContent = lastResetTempPassword;
-      box.hidden = false;
+    function isStudentManageNarrow() {
+      return window.matchMedia('(max-width: 680px)').matches;
     }
 
-    function copyStudentResetPassword() {
-      if (!lastResetTempPassword) return;
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard.writeText(lastResetTempPassword).then(() => {
-          showToastNotification('임시 비밀번호를 복사했습니다.', 'success');
-        }).catch(() => {
-          showToastNotification('복사에 실패했습니다. 직접 선택해 복사해 주세요.', 'error');
-        });
-      }
+    function getStudentManageRows() {
+      const query = normalizeSearchText(studentManageSearchTerm);
+      const source = studentManageTab === 'in' ? studentManageRoster : studentManageRemoved;
+      return query ? source.filter(student => normalizeSearchText(student.userName).includes(query)) : source;
+    }
+
+    function getManagedStudent(userId) {
+      const id = String(userId || '');
+      return studentManageRoster.concat(studentManageRemoved).find(student => student.userId === id) || null;
+    }
+
+    function sortStudentsByName(students) {
+      return students.sort((a, b) => a.userName.localeCompare(b.userName, 'ko'));
+    }
+
+    /* 넓은 화면에서는 오른쪽이 비지 않게 첫 학생을 골라 둔다. 휴대폰은 명단부터 보여 준다. */
+    function keepManagedStudentSelected() {
+      const rows = getStudentManageRows();
+      if (rows.some(student => student.userId === studentManageSelectedId)) return;
+      studentManageEditing = false;
+      studentManageSelectedId = !isStudentManageNarrow() && rows.length ? rows[0].userId : '';
+    }
+
+    function renderStudentManage() {
+      const ready = studentManageLoadState === 'ready';
+      const inTab = studentManageTab === 'in';
+      document.getElementById('studentManageCountIn').textContent = ready ? studentManageRoster.length : '';
+      document.getElementById('studentManageCountOut').textContent = ready ? studentManageRemoved.length : '';
+      document.querySelectorAll('.student-manage-tab').forEach(tab => {
+        tab.setAttribute('aria-pressed', String(tab.dataset.tab === studentManageTab));
+      });
+      const copyButton = document.getElementById('studentManageCopyBtn');
+      copyButton.hidden = !inTab;
+      copyButton.disabled = !studentManageRoster.length;
+      document.getElementById('studentManageAddBtn').hidden = !inTab;
+      document.getElementById('studentManageRestoreAllBtn').hidden = inTab || studentManageRemoved.length < 2;
+      renderStudentManageList();
     }
 
     function renderStudentManageList() {
       const list = document.getElementById('studentManageList');
       if (!list) return;
-      list.replaceChildren();
-
-      const query = String(studentManageSearchTerm || '').trim().toLowerCase();
-      const filtered = query
-        ? studentManageRoster.filter(student => student.userName.toLowerCase().includes(query))
-        : studentManageRoster;
-
-      if (filtered.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'empty-state portfolio-empty-state';
-        empty.textContent = studentManageRoster.length === 0
-          ? '등록된 학생이 없습니다.'
-          : '검색 조건에 맞는 학생이 없습니다.';
-        list.appendChild(empty);
+      const noStudents = studentManageLoadState === 'ready' && studentManageTab === 'in' && !studentManageRoster.length;
+      document.getElementById('studentManageTools').hidden = noStudents;
+      document.getElementById('studentManageBody').classList.toggle('is-empty', noStudents);
+      if (noStudents) {
+        list.innerHTML = `<div class="student-manage-note"><span>지금 등록된 학생이 없어요. 이름만 넣으면 임시 비밀번호까지 한 번에 만들어요.</span><button type="button" class="btn btn--primary" data-action="open-bulk-register">${renderIcon('plus', { size: 18 })}학생 등록</button></div>`;
+        document.getElementById('studentManageDetail').replaceChildren();
+        document.getElementById('studentManageBody').classList.remove('is-detail-open');
         return;
       }
+      if (studentManageLoadState !== 'ready') {
+        const failed = studentManageLoadState === 'error';
+        list.innerHTML = failed
+          ? `<div class="student-manage-note" role="alert"><span>${escapeHtml(studentManageLoadMessage)}</span><button type="button" class="btn btn--secondary" data-action="reload-student-manage">다시 불러오기</button></div>`
+          : '<div class="student-manage-note" role="status"><span class="upload-spinner" aria-hidden="true"></span><span>학생 명단을 불러오는 중</span></div>';
+        document.getElementById('studentManageDetail').replaceChildren();
+        document.getElementById('studentManageBody').classList.remove('is-detail-open');
+        return;
+      }
+      keepManagedStudentSelected();
+      const rows = getStudentManageRows();
+      const emptyText = studentManageSearchTerm.trim() ? '찾는 이름이 없어요.'
+        : '명단에서 뺀 학생이 없어요.';
+      list.innerHTML = rows.length
+        ? rows.map(student => `<button type="button" class="student-manage-pick" data-action="select-student" data-user-id="${escapeHtml(student.userId)}" aria-current="${student.userId === studentManageSelectedId}"><span class="student-manage-pick-name">${escapeHtml(student.userName)}</span><span class="student-manage-pick-count">글 ${student.postCount}개</span></button>`).join('')
+        : `<div class="student-manage-note">${emptyText}</div>`;
+      const picked = list.querySelector('[aria-current="true"]');
+      if (picked) picked.scrollIntoView({ block: 'nearest' });
+      renderManagedStudentDetail();
+    }
 
-      filtered.forEach(student => {
-        const row = document.createElement('div');
-        row.className = 'student-manage-item';
-        row.setAttribute('role', 'listitem');
+    function renderManagedStudentDetail() {
+      const detail = document.getElementById('studentManageDetail');
+      if (!detail) return;
+      const student = getManagedStudent(studentManageSelectedId);
+      document.getElementById('studentManageBody').classList.toggle('is-detail-open', Boolean(student));
+      if (!student) {
+        detail.innerHTML = getStudentManageRows().length ? '<div class="student-manage-note">왼쪽에서 학생을 골라 주세요.</div>' : '';
+        return;
+      }
+      const id = escapeHtml(student.userId);
+      const removed = studentManageTab === 'out';
+      const head = `<button type="button" class="btn btn--ghost student-manage-back" data-action="student-manage-back">${renderIcon('chevron-left', { size: 18 })}명단으로</button>
+        <h3 class="student-manage-name">${escapeHtml(student.userName)}</h3>
+        <p class="student-manage-meta">글 ${student.postCount}개 · ${removed ? '명단에서 뺀 학생' : `등록한 날 ${formatStudentCreatedDate(student.createdAt)}`}</p>`;
+      if (removed) {
+        detail.innerHTML = `${head}
+        <section class="student-manage-section"><div class="student-manage-section-text"><h4>다시 넣기</h4><p>전에 쓰던 이름과 비밀번호로 다시 로그인할 수 있어요.</p></div>
+          <button type="button" class="btn btn--primary" data-action="restore-student" data-user-id="${id}">다시 넣기</button></section>`;
+        return;
+      }
+      const password = studentManagePasswords.get(student.userId);
+      const row = (title, desc, button) => `<section class="student-manage-section"><div class="student-manage-section-text"><h4>${title}</h4><p>${desc}</p></div>${button}</section>`;
+      const nameBlock = studentManageEditing
+        ? `<section class="student-manage-section is-open"><h4>이름</h4>
+          <div class="student-manage-rename">
+            <input id="studentRenameInput" type="text" maxlength="40" autocomplete="off" value="${escapeHtml(student.userName)}" aria-label="새 이름" aria-describedby="studentRenameNote">
+            <button type="button" class="btn btn--primary" data-action="save-student-name">저장</button>
+            <button type="button" class="btn btn--secondary" data-action="cancel-student-name">취소</button>
+          </div>
+          <p id="studentRenameNote" class="student-manage-rename-note" role="status">이미 올린 글과 댓글의 이름도 함께 바뀌어요. 다음부터 새 이름으로 로그인해요.</p></section>`
+        : row('이름', '잘못 적었거나 바뀐 이름을 고칩니다.', '<button type="button" class="btn btn--secondary" data-action="edit-student-name">이름 바꾸기</button>');
+      const passwordBlock = password
+        ? `<section class="student-manage-section is-open"><h4>비밀번호</h4>
+          <div class="student-manage-password"><span>새 비밀번호</span><code>${escapeHtml(password)}</code>
+            <button type="button" class="btn btn--secondary" data-action="copy-reset-password" data-user-id="${id}">복사</button>
+            <p>이 창을 닫으면 다시 볼 수 없어요. 학생에게 알려 주세요.</p></div></section>`
+        : row('비밀번호', '잊었으면 새 비밀번호를 만들어 알려 주세요.', `<button type="button" class="btn btn--secondary" data-action="reset-student-password" data-user-id="${id}">비밀번호 초기화</button>`);
+      detail.innerHTML = head + nameBlock + passwordBlock
+        + row('명단에서 빼기', '전학 간 학생처럼 더 쓰지 않을 때 씁니다. 올린 글은 그대로 남아요.', `<button type="button" class="btn btn--secondary student-manage-remove-btn" data-action="remove-student" data-user-id="${id}">명단에서 빼기</button>`);
+      const input = document.getElementById('studentRenameInput');
+      if (input) {
+        input.addEventListener('keydown', event => {
+          if (event.isComposing) return;
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            submitStudentRename();
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            cancelStudentRename();
+          }
+        });
+      }
+    }
 
-        const info = document.createElement('div');
-        info.className = 'student-manage-info';
+    function focusManagedStudentAction(action) {
+      const target = document.querySelector(`#studentManageDetail [data-action="${action}"]`);
+      if (target) target.focus();
+    }
 
-        const nameEl = document.createElement('span');
-        nameEl.className = 'student-manage-name';
-        nameEl.textContent = student.userName;
+    function setStudentManageTab(tab) {
+      studentManageTab = tab === 'out' ? 'out' : 'in';
+      studentManageSearchTerm = '';
+      document.getElementById('studentManageSearch').value = '';
+      studentManageSelectedId = '';
+      studentManageEditing = false;
+      renderStudentManage();
+    }
 
-        const metaEl = document.createElement('span');
-        metaEl.className = 'student-manage-meta';
-        metaEl.textContent = `글 ${Number(student.postCount) || 0}개 · 가입일 ${formatStudentCreatedDate(student.createdAt)}`;
-
-        info.append(nameEl, metaEl);
-
-        const resetBtn = document.createElement('button');
-        resetBtn.type = 'button';
-        resetBtn.className = 'reset-student-password-btn';
-        resetBtn.dataset.action = 'reset-student-password';
-        resetBtn.dataset.userId = student.userId;
-        resetBtn.dataset.userName = student.userName;
-        resetBtn.textContent = '비밀번호 초기화';
-
-        row.append(info, resetBtn);
-        list.appendChild(row);
+    function selectManagedStudent(userId) {
+      studentManageSelectedId = String(userId || '');
+      studentManageEditing = false;
+      document.querySelectorAll('.student-manage-pick').forEach(button => {
+        button.setAttribute('aria-current', String(button.dataset.userId === studentManageSelectedId));
       });
+      renderManagedStudentDetail();
+      document.getElementById('studentManageDetail').scrollTop = 0;
+      if (isStudentManageNarrow()) focusManagedStudentAction('student-manage-back');
+    }
+
+    function closeManagedStudentDetail() {
+      const lastId = studentManageSelectedId;
+      studentManageSelectedId = '';
+      studentManageEditing = false;
+      renderStudentManageList();
+      const back = Array.from(document.querySelectorAll('.student-manage-pick')).find(button => button.dataset.userId === lastId);
+      if (back) back.focus();
     }
 
     async function openStudentManageModal() {
@@ -18865,25 +19004,35 @@ var qrcode = function() {
         return;
       }
       studentManageRoster = [];
+      studentManageRemoved = [];
+      studentManagePasswords.clear();
+      studentManageTab = 'in';
       studentManageSearchTerm = '';
-      hideStudentResetResult();
-      const searchInput = document.getElementById('studentManageSearch');
-      if (searchInput) searchInput.value = '';
-      setM6Status('studentManageStatus', '학생 목록을 불러오는 중입니다.');
-      renderStudentManageList();
-      const modal = document.getElementById('studentManageModal');
-      if (modal) modal.style.display = 'flex';
+      studentManageSelectedId = '';
+      studentManageEditing = false;
+      document.getElementById('studentManageSearch').value = '';
+      document.getElementById('studentManageModal').style.display = 'flex';
+      await loadStudentManageRoster();
+    }
 
-      const result = await sendGASRequest({ action: 'listStudents' });
-      if (!result.success) {
-        setM6Status('studentManageStatus', result.message || '학생 목록을 불러오지 못했습니다.', 'error');
+    /* quiet: 이미 보고 있는 명단을 그대로 두고 뒤에서 새로 읽는다(학생을 등록하거나 학년을 마무리한 뒤). */
+    async function loadStudentManageRoster(options) {
+      const quiet = Boolean(options && options.quiet) && studentManageLoadState === 'ready';
+      const seq = ++studentManageRequestSeq;
+      if (!quiet) {
+        studentManageLoadState = 'loading';
+        renderStudentManage();
+      }
+      const result = await sendGASRequest({ action: 'listStudents', includeRemoved: true });
+      if (seq !== studentManageRequestSeq) return;
+      if (!result.success || !Array.isArray(result.students)) {
+        if (quiet) return;
+        studentManageLoadState = 'error';
+        studentManageLoadMessage = result.message || '학생 명단을 불러오지 못했어요.';
+        renderStudentManage();
         return;
       }
-      if (!Array.isArray(result.students)) {
-        setM6Status('studentManageStatus', '서버 응답 형식이 올바르지 않습니다.', 'error');
-        return;
-      }
-      studentManageRoster = result.students
+      const clean = rows => (Array.isArray(rows) ? rows : [])
         .filter(student => student && student.userId && student.userName)
         .map(student => ({
           userId: String(student.userId),
@@ -18891,32 +19040,414 @@ var qrcode = function() {
           createdAt: String(student.createdAt || ''),
           postCount: Number(student.postCount) || 0
         }));
-      setM6Status(
-        'studentManageStatus',
-        studentManageRoster.length ? `활성 학생 ${studentManageRoster.length}명` : '등록된 학생이 없습니다.',
-        studentManageRoster.length ? 'success' : 'info'
-      );
-      renderStudentManageList();
+      studentManageRoster = clean(result.students);
+      studentManageRemoved = clean(result.removed);
+      studentManageLoadState = 'ready';
+      if (quiet && studentManageEditing) return;
+      renderStudentManage();
     }
 
-    async function resetStudentPassword(userId, userName) {
-      if (!isTeacherMode) return;
-      showConfirm(`${userName} 학생의 비밀번호를 초기화하시겠습니까?`, async function() {
-        const result = await sendGASRequest({
-          action: 'resetStudentPassword',
-          userId: userId
-        });
-        if (result.success && result.tempPassword) {
-          const manageModal = document.getElementById('studentManageModal');
-          if (manageModal && manageModal.style.display === 'flex') {
-            showStudentResetResult(userName, result.tempPassword);
-          } else {
-            alert(`${userName} 학생의 임시 비밀번호: ${result.tempPassword}`);
-          }
-        } else {
-          alert(result.message || "비밀번호를 초기화하지 못했습니다.");
+    /* 명단이 바뀌면 학생별 보기의 명단과 지금 보고 있는 프로젝트도 새로 맞춘다. */
+    function refreshAfterRosterChange() {
+      studentViewRoster = null;
+      if (currentView === 'students') ensureStudentViewRoster(true);
+      if (currentBoardId) syncState();
+    }
+
+    async function copyPlainText(text) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          return true;
         }
-      }, null, "비밀번호 초기화", "info", { okLabel: '초기화' });
+      } catch (error) {}
+      const temporaryInput = document.createElement('textarea');
+      temporaryInput.value = text;
+      temporaryInput.setAttribute('readonly', '');
+      temporaryInput.style.position = 'fixed';
+      temporaryInput.style.opacity = '0';
+      document.body.appendChild(temporaryInput);
+      temporaryInput.select();
+      let copied = false;
+      try {
+        copied = document.execCommand('copy');
+      } catch (error) {}
+      temporaryInput.remove();
+      return copied;
+    }
+
+    async function copyStudentRoster() {
+      if (!studentManageRoster.length) return;
+      const tab = String.fromCharCode(9);
+      const newline = String.fromCharCode(10);
+      const lines = studentManageRoster.map(student => {
+        const safeName = /^[=+@-]/.test(student.userName) ? "'" + student.userName : student.userName;
+        return safeName + tab + student.postCount;
+      });
+      const copied = await copyPlainText(['이름' + tab + '글 수'].concat(lines).join(newline));
+      showToastNotification(
+        copied ? `학생 ${studentManageRoster.length}명의 이름과 글 수를 복사했어요. 시트에 붙여 넣으세요.` : '복사하지 못했어요. 다시 눌러 주세요.',
+        copied ? 'success' : 'error'
+      );
+    }
+
+    async function copyStudentResetPassword(userId) {
+      const password = studentManagePasswords.get(String(userId || ''));
+      if (!password) return;
+      const copied = await copyPlainText(password);
+      showToastNotification(copied ? '비밀번호를 복사했어요.' : '복사하지 못했어요. 직접 적어 주세요.', copied ? 'success' : 'error');
+    }
+
+    function startStudentRename() {
+      studentManageEditing = true;
+      renderManagedStudentDetail();
+      const input = document.getElementById('studentRenameInput');
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    }
+
+    function cancelStudentRename() {
+      studentManageEditing = false;
+      renderManagedStudentDetail();
+      focusManagedStudentAction('edit-student-name');
+    }
+
+    function setStudentRenameNote(message) {
+      const note = document.getElementById('studentRenameNote');
+      const input = document.getElementById('studentRenameInput');
+      if (!note || !input) return;
+      note.textContent = message;
+      note.classList.add('is-error');
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+    }
+
+    async function submitStudentRename() {
+      const student = getManagedStudent(studentManageSelectedId);
+      const input = document.getElementById('studentRenameInput');
+      const saveButton = document.querySelector('#studentManageDetail [data-action="save-student-name"]');
+      if (!isTeacherMode || !student || !input || !saveButton || saveButton.disabled) return;
+      const oldName = student.userName;
+      const newName = input.value.trim();
+      if (!newName) return setStudentRenameNote('이름을 적어 주세요.');
+      if (newName === oldName) return cancelStudentRename();
+      const cancelButton = document.querySelector('#studentManageDetail [data-action="cancel-student-name"]');
+      setButtonBusy(saveButton, true, '바꾸는 중');
+      input.disabled = true;
+      cancelButton.disabled = true;
+      const result = await sendGASRequest({ action: 'renameStudent', userId: student.userId, newName: newName });
+      /* 기다리는 동안 다른 학생을 골랐거나 창을 닫았으면 화면은 그대로 두고 알림으로만 알린다. */
+      const stillHere = input.isConnected;
+      if (!result.success) {
+        if (stillHere) {
+          setButtonBusy(saveButton, false);
+          input.disabled = false;
+          cancelButton.disabled = false;
+          setStudentRenameNote(result.message || '이름을 바꾸지 못했어요. 다시 해 주세요.');
+        } else {
+          showToastNotification(`${oldName}: ${result.message || '이름을 바꾸지 못했어요.'}`, 'error');
+        }
+        return;
+      }
+      const savedName = String(result.userName || newName);
+      const current = getManagedStudent(student.userId);
+      if (current) current.userName = savedName;
+      sortStudentsByName(studentManageRoster);
+      if (stillHere) studentManageEditing = false;
+      if (stillHere || !studentManageEditing) renderStudentManageList();
+      if (stillHere) focusManagedStudentAction('edit-student-name');
+      showToastNotification(`이름을 바꿨어요: ${oldName} → ${savedName}`, 'success');
+      refreshAfterRosterChange();
+    }
+
+    async function resetStudentPassword(userId) {
+      const student = getManagedStudent(userId);
+      if (!isTeacherMode || !student) return;
+      showConfirm(`${student.userName} 학생의 지금 비밀번호는 쓸 수 없게 되고, 새 비밀번호가 만들어져요.`, async function() {
+        const button = document.querySelector('#studentManageDetail [data-action="reset-student-password"]');
+        setButtonBusy(button, true, '만드는 중');
+        const result = await sendGASRequest({ action: 'resetStudentPassword', userId: student.userId });
+        if (!result.success || !result.tempPassword) {
+          if (button && button.isConnected) setButtonBusy(button, false);
+          alert(result.message || '비밀번호를 초기화하지 못했습니다.');
+          return;
+        }
+        if (!isStudentManageOpen()) {
+          alert(`${student.userName} 학생의 새 비밀번호: ${result.tempPassword}`);
+          return;
+        }
+        studentManagePasswords.set(student.userId, String(result.tempPassword));
+        if (studentManageSelectedId === student.userId && !studentManageEditing) {
+          renderManagedStudentDetail();
+          focusManagedStudentAction('copy-reset-password');
+        } else {
+          showToastNotification(`${student.userName} 학생의 새 비밀번호를 만들었어요. 명단에서 이름을 누르면 보여요.`, 'success');
+        }
+      }, null, '비밀번호 초기화', 'info', { okLabel: '초기화', okVariant: 'primary' });
+    }
+
+    /* 뺀 학생·다시 넣은 학생을 화면의 두 명단 사이에서 옮긴다. 실제로 바뀐 학생만 옮긴다. */
+    function moveStudentsBetweenRosters(changedIds, active) {
+      const ids = new Set(changedIds.map(String));
+      const from = active ? studentManageRemoved : studentManageRoster;
+      const moved = from.filter(student => ids.has(student.userId));
+      const rest = from.filter(student => !ids.has(student.userId));
+      const joined = sortStudentsByName((active ? studentManageRoster : studentManageRemoved).concat(moved));
+      studentManageRoster = active ? joined : rest;
+      studentManageRemoved = active ? rest : joined;
+      if (ids.has(studentManageSelectedId)) studentManageSelectedId = '';
+      renderStudentManage();
+      refreshAfterRosterChange();
+    }
+
+    function removeStudentFromRoster(userId) {
+      const student = getManagedStudent(userId);
+      if (!isTeacherMode || !student) return;
+      const message = `더는 로그인할 수 없어요. 올린 글 ${student.postCount}개와 댓글은 그대로 남아요.\n'뺀 학생'에서 언제든 다시 넣을 수 있어요.`;
+      showConfirm(message, async function() {
+        const button = document.querySelector('#studentManageDetail [data-action="remove-student"]');
+        setButtonBusy(button, true, '빼는 중');
+        const result = await sendGASRequest({ action: 'setStudentsActive', userIds: [student.userId], active: false });
+        if (button && button.isConnected) setButtonBusy(button, false);
+        if (!result.success) {
+          alert(result.message || '명단에서 빼지 못했습니다.');
+          return;
+        }
+        studentManagePasswords.delete(student.userId);
+        moveStudentsBetweenRosters(result.changed || [], false);
+        showToastNotification(`'${student.userName}' 학생을 명단에서 뺐어요.`, 'success', {
+          actionLabel: '되돌리기',
+          onAction: () => restoreStudents([student.userId])
+        });
+      }, null, `'${student.userName}' 학생을 명단에서 뺄까요?`, 'info', { okLabel: '명단에서 빼기' });
+    }
+
+    async function restoreStudents(userIds, button) {
+      if (!isTeacherMode || !userIds.length) return;
+      if (button) setButtonBusy(button, true, '넣는 중');
+      else showToastNotification('명단에 다시 넣는 중', 'info', { busy: true });
+      const names = new Map(studentManageRemoved.map(student => [student.userId, student.userName]));
+      const result = await sendGASRequest({ action: 'setStudentsActive', userIds: userIds, active: true });
+      if (button) setButtonBusy(button, false);
+      if (!result.success) {
+        showToastNotification(result.message || '다시 넣지 못했어요.', 'error');
+        return;
+      }
+      const changed = (result.changed || []).map(String);
+      const skipped = result.skipped || [];
+      moveStudentsBetweenRosters(changed, true);
+      if (skipped.length) {
+        const skippedNames = skipped.map(student => student.userName).join(', ');
+        alert(`${changed.length ? `${changed.length}명을 다시 넣었어요.\n` : ''}같은 이름의 학생이 있어 넣지 못했어요: ${skippedNames}\n'지금 학생'에서 그 학생의 이름을 먼저 바꿔 주세요.`);
+        return;
+      }
+      showToastNotification(changed.length === 1 ? `'${names.get(changed[0]) || ''}' 학생을 다시 넣었어요.` : `${changed.length}명을 다시 넣었어요.`, 'success');
+    }
+
+    function restoreAllStudents(button) {
+      const ids = studentManageRemoved.map(student => student.userId);
+      if (!ids.length) return;
+      showConfirm(`뺀 학생 ${ids.length}명이 전에 쓰던 이름과 비밀번호로 다시 로그인할 수 있어요.`, () => restoreStudents(ids, button), null,
+        '모두 다시 넣을까요?', 'info', { okLabel: '모두 다시 넣기', okVariant: 'primary' });
+    }
+
+    /* ===== [v1.23.0] 학년 마무리: 모든 프로젝트 마감 → 포트폴리오 PDF → 학생 모두 명단에서 빼기 =====
+       PDF는 명단에 있는 학생만 만들 수 있어서 빼기는 늘 맨 마지막이고, 앞의 일이 다 되지 않으면 하지 않는다.
+       다시 누르면 이미 된 일(만든 PDF 포함)은 건너뛰고 이어서 한다. */
+    let yearEndInProgress = false;
+    const yearEndPdfDoneIds = new Set();
+
+    function setYearEndStep(name, state, label) {
+      setActivityCloseStep(name, state, label, 'yearEnd');
+    }
+
+    function setYearEndBusy(busy) {
+      yearEndInProgress = busy;
+      ['Freeze', 'Pdf', 'Out'].forEach(name => {
+        const input = document.getElementById('yearEnd' + name);
+        input.disabled = busy || input.dataset.locked === 'true';
+      });
+      document.querySelector('#yearEndModal .modal-close').disabled = busy;
+      document.getElementById('yearEndCancelBtn').disabled = busy;
+      setButtonBusy(document.getElementById('yearEndSubmitBtn'), busy, '마무리하는 중');
+    }
+
+    function syncYearEndFreezeOption() {
+      const input = document.getElementById('yearEndFreeze');
+      const frozen = isTrueValue(appSettings.Is_Global_Frozen);
+      input.dataset.locked = String(frozen);
+      input.disabled = frozen;
+      if (frozen) input.checked = true;
+      document.getElementById('yearEndFreezeDesc').textContent = frozen
+        ? '이미 모두 마감되어 있어요. 환경 설정의 전체 마감에서 풀 수 있어요.'
+        : '학생은 작품을 볼 수만 있어요. 환경 설정의 전체 마감과 같아요.';
+    }
+
+    function openYearEndModal() {
+      if (!isTeacherMode) {
+        alert('관리자(교사) 권한이 필요합니다.');
+        return;
+      }
+      if (yearEndInProgress) return;
+      yearEndPdfDoneIds.clear();
+      document.getElementById('yearEndFreeze').checked = true;
+      document.getElementById('yearEndPdf').checked = true;
+      document.getElementById('yearEndOut').checked = false;
+      ['Freeze', 'Pdf', 'Out'].forEach(name => setYearEndStep(name, ''));
+      document.getElementById('yearEndLead').textContent = '할 일을 고르세요. 글은 지워지지 않고, 나중에 되돌릴 수 있어요.';
+      document.getElementById('yearEndPdfBtn').hidden = true;
+      document.getElementById('yearEndStopBtn').hidden = true;
+      document.getElementById('yearEndSubmitBtn').hidden = false;
+      document.getElementById('yearEndCancelBtn').textContent = '취소';
+      setM6Status('yearEndStatus', '');
+      setYearEndBusy(false);
+      syncYearEndFreezeOption();
+      document.getElementById('yearEndModal').style.display = 'flex';
+    }
+
+    async function runYearEndFreeze() {
+      if (isTrueValue(appSettings.Is_Global_Frozen)) return { ok: true };
+      const result = await sendGASRequest({ action: 'updateSettings', settings: { Is_Global_Frozen: 'TRUE' } });
+      if (!result.success) return { ok: false, message: result.message };
+      appSettings.Is_Global_Frozen = 'TRUE';
+      safeStorageSet(localStorage, 'moafolio_settings_cache', JSON.stringify(appSettings));
+      applyAppSettingsUI();
+      if (currentBoardId === null) {
+        renderLobby();
+      } else {
+        renderBoard();
+        updateBoardWriteNotice();
+      }
+      document.getElementById('yearEndFreeze').dataset.locked = 'true';
+      return { ok: true };
+    }
+
+    async function runYearEndPdf(roster) {
+      const targets = roster.filter(student => student.postCount > 0);
+      const total = targets.length;
+      const left = targets.filter(student => !yearEndPdfDoneIds.has(student.userId));
+      if (!total) return { ok: true, label: '올린 글이 없어요' };
+      if (!left.length) return { ok: true, label: `${total}명 완료` };
+      const alreadyDone = total - left.length;
+      studentRoster = roster.slice();
+      if (!alreadyDone) {
+        document.getElementById('portfolioExportResults').replaceChildren();
+        document.getElementById('portfolioIncludeComments').checked = false;
+      }
+      const stopButton = document.getElementById('yearEndStopBtn');
+      const cancelButton = document.getElementById('yearEndCancelBtn');
+      setButtonBusy(stopButton, false);
+      stopButton.hidden = false;
+      cancelButton.hidden = true;
+      const outcome = await runPortfolioQueue(left, (index, count, student) => {
+        setYearEndStep('Pdf', 'busy', `${alreadyDone + index} / ${total}명`);
+        if (!portfolioExportCancelled) setM6Status('yearEndStatus', `${student.userName} 학생의 PDF를 만드는 중이에요. 창을 닫지 말고 기다려 주세요.`);
+      });
+      setButtonBusy(stopButton, false);
+      stopButton.hidden = true;
+      cancelButton.hidden = false;
+      outcome.succeeded.forEach(student => yearEndPdfDoneIds.add(student.userId));
+      const doneLabel = `${yearEndPdfDoneIds.size} / ${total}명`;
+      if (outcome.stopped) return { ok: false, stopped: true, label: doneLabel };
+      if (outcome.failed.length) {
+        return { ok: false, label: doneLabel, message: `PDF를 만들지 못한 학생: ${outcome.failed.map(student => student.userName).join(', ')}.` };
+      }
+      return { ok: true, label: `${total}명 완료` };
+    }
+
+    async function submitYearEnd() {
+      if (!isTeacherMode || yearEndInProgress) return;
+      const wants = {
+        Freeze: document.getElementById('yearEndFreeze').checked,
+        Pdf: document.getElementById('yearEndPdf').checked,
+        Out: document.getElementById('yearEndOut').checked
+      };
+      const order = ['Freeze', 'Pdf', 'Out'].filter(name => wants[name]);
+      if (!order.length) {
+        setM6Status('yearEndStatus', '할 일을 하나 이상 골라 주세요.', 'error');
+        return;
+      }
+      if (portfolioExportInProgress) {
+        setM6Status('yearEndStatus', '지금 만들고 있는 포트폴리오 PDF가 끝난 뒤 다시 눌러 주세요.', 'error');
+        return;
+      }
+      setYearEndBusy(true);
+      setM6Status('yearEndStatus', '마무리하는 중이에요. 창을 닫지 말고 기다려 주세요.');
+      ['Freeze', 'Pdf', 'Out'].forEach(name => setYearEndStep(name, wants[name] ? 'wait' : '', '기다리는 중'));
+      let roster = null;
+      let failed = null;
+      try {
+        for (const name of order) {
+          setYearEndStep(name, 'busy', { Freeze: '마감하는 중', Pdf: '준비하는 중', Out: '빼는 중' }[name]);
+          let outcome;
+          if (name === 'Freeze') {
+            outcome = await runYearEndFreeze();
+          } else {
+            if (!roster) {
+              const listed = await sendGASRequest({ action: 'listStudents' });
+              if (listed.success && Array.isArray(listed.students)) roster = listed.students;
+              else outcome = { ok: false, message: listed.message || '학생 명단을 불러오지 못했어요.' };
+            }
+            if (roster && name === 'Pdf') {
+              outcome = await runYearEndPdf(roster);
+            } else if (roster) {
+              setM6Status('yearEndStatus', '학생을 명단에서 빼는 중이에요.');
+              const ids = roster.map(student => student.userId);
+              const result = ids.length ? await sendGASRequest({ action: 'setStudentsActive', userIds: ids, active: false }) : { success: true };
+              outcome = result.success ? { ok: true, label: `${ids.length}명 완료` } : { ok: false, message: result.message };
+            }
+          }
+          setYearEndStep(name, outcome.ok ? 'done' : 'failed', outcome.label || (outcome.ok ? '완료' : '안 됐어요'));
+          if (!outcome.ok) {
+            failed = outcome;
+            break;
+          }
+        }
+      } finally {
+        document.getElementById('yearEndStopBtn').hidden = true;
+        document.getElementById('yearEndCancelBtn').hidden = false;
+        setYearEndBusy(false);
+      }
+      document.getElementById('yearEndPdfBtn').hidden = yearEndPdfDoneIds.size === 0;
+      if (wants.Out && !failed) {
+        studentRoster = [];
+        refreshAfterRosterChange();
+      }
+      if (isStudentManageOpen()) loadStudentManageRoster({ quiet: true });
+      if (failed) {
+        order.forEach(name => {
+          const step = document.getElementById('yearEnd' + name + 'Step');
+          if (step.dataset.state === 'wait') setYearEndStep(name, '');
+        });
+        setM6Status('yearEndStatus', failed.stopped
+          ? '멈췄어요. [마무리하기]를 다시 누르면 남은 학생부터 이어서 해요.'
+          : `${failed.message || '다 하지 못했어요.'} [마무리하기]를 다시 누르면 안 된 일만 다시 해요.`, failed.stopped ? 'info' : 'error');
+        return;
+      }
+      document.getElementById('yearEndLead').textContent = '마무리했어요. 글과 사진은 이 시트에 그대로 남아 있어요.';
+      setM6Status('yearEndStatus', '');
+      ['Freeze', 'Pdf', 'Out'].forEach(name => { document.getElementById('yearEnd' + name).disabled = true; });
+      document.getElementById('yearEndSubmitBtn').hidden = true;
+      const closeButton = document.getElementById('yearEndCancelBtn');
+      closeButton.textContent = '닫기';
+      closeButton.focus();
+    }
+
+    function stopYearEnd() {
+      setButtonBusy(document.getElementById('yearEndStopBtn'), true, '멈추는 중');
+      cancelPortfolioExport();
+      setM6Status('yearEndStatus', '지금 만드는 학생까지만 하고 멈춰요.');
+    }
+
+    function showYearEndPdf() {
+      closeModal('yearEndModal');
+      closeModal('studentManageModal');
+      setM6Status('portfolioRosterStatus', studentRoster.length ? `활성 학생 ${studentRoster.length}명` : '지금 명단에 학생이 없어요.');
+      renderPortfolioStudentList();
+      document.getElementById('portfolioModal').style.display = 'flex';
+      document.getElementById('portfolioResultsSection').scrollIntoView({ block: 'nearest' });
     }
 
     /**

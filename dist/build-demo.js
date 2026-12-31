@@ -348,6 +348,8 @@ const TRIAL_BAR = `
 <style id="moa-trial-style">
   :root { --moa-trial-bar-h: 42px; }
   .top-header { top: var(--moa-trial-bar-h, 42px) !important; }
+  /* 체험판에는 드라이브가 없어 열 폴더도 없다 */
+  #portfolioFolderLink { display: none !important; }
   /* 칸반: 체험판 띠는 문서 흐름 안에 자리를 차지하므로 보드 위 여백은 앱 그대로(머리글 높이) 둔다 */
   /* 담벼락·타임라인·표·학생별에서는 앱이 보드 영역을 화면에 고정(top = 머리글 높이)하므로 체험판 띠 높이만큼 더 내린다 */
   html body #boardContainer:has(.masonry),

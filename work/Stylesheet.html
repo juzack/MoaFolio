@@ -1,6 +1,6 @@
   <style>
     /* 업데이트 점검용 표시. 지우지 마세요. */
-    .moafolio-file-mark { --moafolio-file: "MoaFolio-File: Stylesheet 1.22.1"; }
+    .moafolio-file-mark { --moafolio-file: "MoaFolio-File: Stylesheet 1.23.0"; }
 
     /* 말줄임표(…)만 아래쪽에 찍히는 글꼴로 그린다. 한글 글꼴은 가운데 높이에 찍어 '...'과 어긋난다.
        긴 제목이 잘릴 때 브라우저가 붙이는 말줄임표에도 적용된다. */
@@ -3906,89 +3906,334 @@
       font-weight: 600;
     }
 
-    .student-reset-result-box {
-      padding: 14px 16px;
-      margin: 0 0 14px;
-      border-radius: 12px;
-      border: 1.5px solid var(--warning-border);
-      background: var(--warning-container);
-      color: var(--on-warning-container);
+    /* [v1.23.0] 학생 관리 창: 왼쪽 명단 + 오른쪽 고른 학생. 창 높이는 고정하고 명단과 오른쪽만 따로 스크롤한다. */
+    .student-manage-tabs {
+      display: flex;
+      gap: var(--space-1);
+      border-bottom: 1px solid var(--outline-variant);
     }
 
-    .student-reset-result-box[hidden] {
+    .student-manage-tab {
+      margin: 0 0 -1px;
+      padding: 0 14px;
+      border: 0;
+      border-bottom: 3px solid transparent;
+      background: transparent;
+      color: var(--on-surface-variant);
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .student-manage-tab[aria-pressed="true"] {
+      border-bottom-color: var(--on-surface);
+      color: var(--on-surface);
+    }
+
+    .student-manage-tools {
+      display: flex;
+      flex: none;
+      gap: var(--space-2);
+      padding: var(--space-3) 0;
+    }
+
+    .student-manage-tools input[type="search"] {
+      flex: 1 1 160px;
+      width: auto;
+      min-width: 0;
+      margin: 0;
+    }
+
+    .student-manage-tool {
+      flex: none;
+      padding-inline: 16px;
+      white-space: nowrap;
+    }
+
+    .student-manage-tool[hidden] {
       display: none;
     }
 
-    .student-reset-result-main {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: var(--space-2);
-      font-size: 0.92rem;
-      font-weight: 700;
+    .student-manage-body {
+      display: grid;
+      grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+      flex: 1 1 auto;
+      min-height: 0;
+      border-top: 1px solid var(--outline-variant);
+      border-bottom: 1px solid var(--outline-variant);
     }
 
-    .student-reset-result-code {
-      padding: 4px 10px;
-      border-radius: 8px;
-      background: var(--surface-container-lowest);
-      color: var(--on-surface);
-      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-      font-size: 0.95rem;
-      font-weight: 800;
-      letter-spacing: 0.04em;
-    }
-
-    .student-reset-copy-btn {
-      padding: 6px 12px;
-      font-size: 0.82rem;
-      margin-left: auto;
-    }
-
-    .student-reset-result-note {
-      margin: 6px 0 0;
-      font-size: 0.8rem;
-      opacity: 0.9;
+    .student-manage-list,
+    .student-manage-detail {
+      min-width: 0;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
     }
 
     .student-manage-list {
-      display: grid;
-      gap: var(--space-2);
-      max-height: 44vh;
-      overflow-y: auto;
-      margin-top: 12px;
-      padding: 4px;
+      padding: var(--space-2) var(--space-2) var(--space-2) 0;
+      border-right: 1px solid var(--outline-variant);
     }
 
-    .student-manage-item {
+    .student-manage-pick {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 10px;
-      padding: 12px 14px;
-      border-radius: 0.9rem;
+      gap: var(--space-2);
+      width: 100%;
+      padding: 6px 12px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--on-surface);
+      font: inherit;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .student-manage-pick:hover {
       background: var(--surface-container-low);
     }
 
-    .student-manage-info {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
+    .student-manage-pick[aria-current="true"] {
+      background: var(--surface-container-high);
+      font-weight: 800;
+    }
+
+    .student-manage-pick-name {
       min-width: 0;
-      flex: 1 1 200px;
+      overflow-wrap: anywhere;
+    }
+
+    .student-manage-pick-count {
+      flex: none;
+      color: var(--on-surface-variant);
+      font-size: var(--text-sm);
+      font-weight: 500;
+    }
+
+    .student-manage-detail {
+      padding: var(--space-4) 4px var(--space-4) var(--space-5, 24px);
     }
 
     .student-manage-name {
-      font-weight: 800;
+      margin: 0;
       color: var(--on-surface);
-      font-size: 0.95rem;
-      word-break: break-word;
+      font-size: 1.3rem;
+      font-weight: 800;
+      overflow-wrap: anywhere;
     }
 
     .student-manage-meta {
-      font-size: 0.8rem;
+      margin: 2px 0 var(--space-4);
       color: var(--on-surface-variant);
+      font-size: var(--text-sm);
+    }
+
+    .student-manage-section {
+      display: flex;
+      align-items: center;
+      gap: var(--space-4);
+      padding: var(--space-4) 0;
+      border-top: 1px solid var(--outline-variant);
+    }
+
+    .student-manage-section.is-open {
+      display: block;
+    }
+
+    .student-manage-section.is-open h4 {
+      margin-bottom: var(--space-2);
+    }
+
+    .student-manage-section-text {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .student-manage-section > .btn {
+      flex: none;
+      padding-inline: 16px;
+    }
+
+    .student-manage-section h4 {
+      margin: 0 0 2px;
+      color: var(--on-surface);
+      font-size: var(--text-md);
+      font-weight: 800;
+    }
+
+    .student-manage-section p {
+      margin: 0;
+      color: var(--on-surface-variant);
+      font-size: var(--text-sm);
+      line-height: 1.5;
+    }
+
+    .student-manage-section .student-manage-remove-btn,
+    .student-manage-section .student-manage-remove-btn:hover:not(:disabled) {
+      color: var(--error);
+    }
+
+    .student-manage-rename {
+      display: flex;
+      gap: var(--space-2);
+    }
+
+    .student-manage-rename input[type="text"] {
+      flex: 1 1 auto;
+      width: auto;
+      min-width: 0;
+      margin: 0;
+    }
+
+    .student-manage-rename .btn {
+      flex: none;
+      padding-inline: 16px;
+    }
+
+    .student-manage-section p.student-manage-rename-note {
+      margin: var(--space-2) 0 0;
+    }
+
+    .student-manage-section p.student-manage-rename-note.is-error {
+      color: var(--error);
+      font-weight: 700;
+    }
+
+    .student-manage-password {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2) var(--space-3);
+      padding: var(--space-3);
+      border-radius: 12px;
+      background: var(--warning-container);
+      color: var(--on-warning-container);
+      font-size: var(--text-sm);
+      font-weight: 700;
+    }
+
+    .student-manage-password code {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 1.35rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+    }
+
+    .student-manage-password .btn {
+      margin-left: auto;
+    }
+
+    .student-manage-section .student-manage-password p {
+      flex-basis: 100%;
+      margin: 0;
+      color: inherit;
+      font-weight: 500;
+    }
+
+    .student-manage-note {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-3);
+      padding: 40px 16px;
+      color: var(--on-surface-variant);
+      text-align: center;
+    }
+
+    /* 학생이 아직 없을 때: 찾기 줄과 오른쪽 칸 없이 등록 단추만 가운데에 */
+    .student-manage-tools[hidden],
+    .student-manage-body.is-empty .student-manage-detail {
+      display: none;
+    }
+
+    .student-manage-body.is-empty {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .student-manage-body.is-empty .student-manage-list {
+      border-right: 0;
+    }
+
+    .btn.student-manage-back {
+      display: none;
+      margin: 0 0 var(--space-2) -12px;
+      padding-inline: 12px;
+    }
+
+    #studentManageModal .student-manage-actions {
+      flex: none;
+      justify-content: space-between;
+      margin-top: var(--space-3);
+    }
+
+    .btn.student-manage-year-btn {
+      margin-left: -12px;
+      padding-inline: 12px;
+    }
+
+    .modal-content.modal-admin-wide.student-manage-modal-content {
+      display: flex;
+      flex-direction: column;
+      width: min(960px, calc(100vw - 32px));
+      max-width: 960px;
+      height: min(760px, calc(100dvh - 64px));
+      overflow: hidden;
+    }
+
+    /* 세로가 낮은 화면(노트북)은 위아래 여백을 줄여 명단을 더 보여 준다 */
+    @media (max-height: 800px) {
+      .modal-content.modal-admin-wide.student-manage-modal-content {
+        padding-block: var(--space-5, 24px) var(--space-4);
+      }
+
+      #studentManageModal .modal-header-text {
+        margin-bottom: var(--space-2);
+      }
+    }
+
+    /* 학년 마무리 창(활동 마감하기 창의 모양을 같이 쓴다) */
+    #yearEndModal .activity-close-modal-content {
+      max-width: 620px;
+    }
+
+    .year-end-next {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      column-gap: var(--space-3);
+      margin-top: var(--space-3);
+      padding: var(--space-3);
+      border: 1px solid var(--outline-variant);
+      border-radius: 0.8rem;
+      font-size: var(--text-sm);
+    }
+
+    .year-end-next p {
+      margin: 0;
+      color: var(--on-surface-variant);
+      line-height: 1.5;
+    }
+
+    .year-end-next .year-end-next-title {
+      color: var(--on-surface);
+      font-size: var(--text-md);
+      font-weight: 800;
+    }
+
+    .year-end-next a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      color: var(--primary);
+      font-weight: 700;
+    }
+
+    #yearEndModal .modal-actions [hidden] {
+      display: none;
     }
 
     .relogin-modal-content {
@@ -4764,6 +5009,45 @@
     }
 
     @media (max-width: 680px) {
+      .student-manage-tools {
+        flex-wrap: wrap;
+      }
+
+      .student-manage-tools input[type="search"] {
+        flex-basis: 100%;
+      }
+
+      .student-manage-tool {
+        flex: 1 1 0;
+      }
+
+      .student-manage-body {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .student-manage-list {
+        padding-right: 0;
+        border-right: 0;
+      }
+
+      .student-manage-detail {
+        padding: var(--space-2) 0;
+      }
+
+      .student-manage-body:not(.is-detail-open) .student-manage-detail,
+      .student-manage-body.is-detail-open .student-manage-list {
+        display: none;
+      }
+
+      .btn.student-manage-back {
+        display: inline-flex;
+      }
+
+      /* 학생을 고르면 찾기 줄을 접어 그 학생 자리를 넓힌다 */
+      .student-manage-modal-content:has(.student-manage-body.is-detail-open) .student-manage-tools {
+        display: none;
+      }
+
       .board.masonry.layout-grid,
       .board.masonry.layout-masonry {
         grid-template-columns: minmax(0, 1fr);
@@ -5472,13 +5756,15 @@
       color: var(--error);
     }
 
-    #activityCloseModal .cancel-btn:disabled,
-    #activityCloseModal .modal-close:disabled {
+    #activityCloseModal .modal-close:disabled,
+    #yearEndModal .modal-close:disabled {
       opacity: 0.4;
       cursor: not-allowed;
     }
 
-    #activityCloseModal .submit-btn.btn-busy {
+    #activityCloseModal .submit-btn.btn-busy,
+    #portfolioModal .submit-btn.btn-busy,
+    #yearEndModal .submit-btn.btn-busy {
       background: var(--primary);
       color: var(--on-primary);
       cursor: progress;
@@ -5695,9 +5981,14 @@
     .portfolio-batch-actions {
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       justify-content: flex-end;
       gap: 10px;
-      margin-top: 16px;
+      margin-top: 26px;
+    }
+
+    .portfolio-batch-actions .submit-btn {
+      margin-top: 0;
     }
 
     .portfolio-results-section {
@@ -5938,7 +6229,8 @@
     .reaction-button:focus-visible,
     .comment-toggle-button:focus-visible,
     .filter-chip:focus-visible,
-    .student-manage-item button:focus-visible,
+    .student-manage-tab:focus-visible,
+    .student-manage-pick:focus-visible,
     .post-card-color-swatch:focus-visible {
       outline: none;
       box-shadow: var(--ring-focus-primary);
@@ -6314,6 +6606,18 @@
 
     .lobby-menu-item.menu-item-muted {
       color: var(--on-surface-variant);
+    }
+
+    .lobby-menu-group {
+      display: grid;
+      gap: 2px;
+    }
+
+    .lobby-menu-heading {
+      padding: 8px 12px 2px;
+      color: var(--on-surface-variant);
+      font-size: var(--text-sm);
+      font-weight: 700;
     }
 
     .lobby-menu-spacer {
@@ -6823,7 +7127,6 @@
 
     .board-search-clear,
     .link-preview-clear,
-    .student-reset-copy-btn,
     .portfolio-student-export {
       min-height: 44px;
       min-width: 44px;
@@ -8681,26 +8984,13 @@
       box-sizing: border-box;
     }
 
+    .student-manage-tab,
+    .student-manage-pick {
+      min-height: 44px;
+    }
+
     .modal-content select {
       width: auto;
-    }
-
-    .student-manage-item button {
-      min-height: 44px;
-      padding: 0 14px;
-      border: 0;
-      border-radius: 10px;
-      background: var(--surface-container-lowest);
-      color: var(--on-surface);
-      box-shadow: inset 0 0 0 2px var(--border-strong);
-      font-family: var(--font-sans);
-      font-size: 0.85rem;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .student-manage-item button:hover {
-      background: var(--surface-container-low);
     }
 
     .modal-content input[type="text"]:focus,
@@ -8715,8 +9005,7 @@
     }
 
     /* 경고 상자 (1111 등): #FFF4CC + 2px #F5B700, #4D3500 */
-    .settings-warning,
-    .student-reset-result-box {
+    .settings-warning {
       border: 0;
       border-radius: 12px;
       background: var(--warning-container);
@@ -10262,6 +10551,7 @@
 
     .trash-empty-button:disabled,
     .trash-purge-button:disabled,
+    .cancel-btn:disabled,
     .submit-btn:disabled {
       background: var(--surface-container-high);
       color: var(--on-surface-variant);
@@ -12496,11 +12786,6 @@
       }
     }
 
-    #studentManageModal .modal-actions {
-      margin-top: 18px;
-      justify-content: flex-end;
-    }
-
     /* 입력칸 */
     .modal-content .input-label.input-label--first {
       margin-top: 0;
@@ -13287,6 +13572,42 @@
 
     .btn-busy:disabled {
       opacity: 0.85;
+    }
+
+    /* 기다리는 흰 단추: 잠긴 회색이 아니라 테두리를 살려 일하는 중임을 보인다 */
+    .cancel-btn.btn-busy:disabled {
+      background: var(--surface-container-lowest);
+      color: var(--on-surface);
+      box-shadow: inset 0 0 0 2px var(--border-strong);
+      cursor: progress;
+      opacity: 1;
+    }
+
+    .portfolio-folder-link {
+      margin-right: auto;
+      text-decoration: none;
+    }
+
+    .portfolio-folder-link[hidden] {
+      display: none;
+    }
+
+    .portfolio-folder-link:not([hidden]),
+    .stop-btn:not([hidden]) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-2);
+    }
+
+    .stop-btn:not(:disabled) {
+      color: var(--error);
+      box-shadow: inset 0 0 0 2px var(--error);
+    }
+
+    .stop-btn:hover:not(:disabled) {
+      background: var(--error-container);
+      color: var(--on-error-container);
     }
 
     @media (prefers-reduced-motion: reduce) {

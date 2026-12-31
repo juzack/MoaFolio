@@ -9,7 +9,7 @@ const BOARD_CACHE_CHUNK_MANIFEST_PREFIX = "__CHUNKS__:";
 // 스키마(시트 구조, standardKeys)를 바꿀 때마다 이 값을 올릴 것.
 const SCHEMA_VERSION = "2026-12-24-join-link";
 // [2026-12-13] 앱 버전. package.json·CHANGELOG·Index.html 바닥글과 같아야 한다(publish.sh와 테스트가 확인).
-const APP_VERSION = "1.22.1";
+const APP_VERSION = "1.23.0";
 // [2026-12-13] 새 버전 알림: 안내 페이지(GitHub Pages)에 배포 때 자동으로 만들어지는 최신 버전 정보.
 const UPDATE_INFO_URL_ = "https://juzack.github.io/MoaFolio/latest.json";
 // [2026-12-13 v1.3.1] 확인 주기·중지는 latest.json의 "check"로 원격 조절한다. 아래는 기본값과 안전 범위.
@@ -2090,7 +2090,18 @@ function requireStudent_(sessionToken) {
 
     const users = getUsersCached_();
     const user = users.find(u => u.userId === sess.identity.userId);
-    if (!user || !sess.identity.pwFp || !user.pwFp || !constantTimeEquals_(user.pwFp, sess.identity.pwFp)) {
+    if (!user) {
+        deleteSession_(sessionToken);
+        return {
+            ok: false,
+            error: {
+                success: false,
+                code: "TOKEN_EXPIRED",
+                message: "학생 명단에 없어 로그인이 해제되었습니다. 선생님께 말씀해 주세요."
+            }
+        };
+    }
+    if (!sess.identity.pwFp || !user.pwFp || !constantTimeEquals_(user.pwFp, sess.identity.pwFp)) {
         deleteSession_(sessionToken);
         return {
             ok: false,
@@ -3392,6 +3403,8 @@ function handleGetLobbyData_(data) {
 
     const authState = getSettingsWithAuthState_();
     const identity = buildPublicIdentity_(auth.session.identity);
+    // [v1.23.0] 교사가 이름을 바꿨으면 로그인해 둔 학생 화면에도 새 이름을 보낸다.
+    if (identity && auth.student && auth.student.userName) identity.userName = auth.student.userName;
     const settings = buildSafeSettingsFromRaw_(authState.settings);
     perfLap_("settings");
 
@@ -5144,6 +5157,10 @@ const ACTION_HANDLERS_ = {
     // [2026-11-27] M6 수업 운영 편의 (학생 일괄 등록·학생 목록·보드 복제·포트폴리오 PDF·보드 CSV)
     bulkRegisterStudents: handleBulkRegisterStudents_,
     listStudents: handleListStudents_,
+    getExportsFolderUrl: handleGetExportsFolderUrl_,
+    // [v1.23.0] 학생 관리: 이름 바꾸기, 명단에서 빼기·다시 넣기
+    renameStudent: handleRenameStudent_,
+    setStudentsActive: handleSetStudentsActive_,
     cloneBoard: handleCloneBoard_,
     exportStudentPortfolio: handleExportStudentPortfolio_,
     exportBoardCsv: handleExportBoardCsv_,
@@ -8202,6 +8219,7 @@ function handleStudentRegister_(data) {
 
     let createdUserId = null;
     let duplicateFound = false;
+    let removedFound = false;
     let rotated = null;
 
     const lock = LockService.getScriptLock();
@@ -8215,16 +8233,18 @@ function handleStudentRegister_(data) {
         const nameIdx = headers.indexOf("User_Name");
         const statusIdx = headers.indexOf("Status");
 
-        // 활성 학생 중복 체크
+        // 활성 학생 중복 체크. [v1.23.0] 명단에서 뺀 학생이 같은 이름으로 스스로 다시 가입하는 것도 막는다(교사의 일괄 등록은 됨).
         for (let i = 1; i < values.length; i++) {
-            if (statusIdx !== -1 && isRowDeleted_(values[i][statusIdx])) continue;
-            if (normalizeSheetText_(values[i][nameIdx]) === userName) {
-                duplicateFound = true;
-                break;
+            if (normalizeSheetText_(values[i][nameIdx]) !== userName) continue;
+            if (statusIdx !== -1 && isRowDeleted_(values[i][statusIdx])) {
+                removedFound = true;
+                continue;
             }
+            duplicateFound = true;
+            break;
         }
 
-        if (!duplicateFound) {
+        if (!duplicateFound && !removedFound) {
             createdUserId = "user_" + Utilities.getUuid();
             const timestamp = new Date().toISOString();
             const headers = values[0];
@@ -8251,6 +8271,9 @@ function handleStudentRegister_(data) {
 
     if (duplicateFound) {
         return JSONResponse_({ success: false, message: "이미 가입된 이름입니다. 다른 이름을 사용해 주세요." });
+    }
+    if (removedFound) {
+        return JSONResponse_({ success: false, message: "이 이름으로는 가입할 수 없습니다. 선생님께 말씀해 주세요." });
     }
 
     return JSONResponse_({
@@ -8332,8 +8355,11 @@ function handleStudentLogin_(data) {
     const pwIdx = values[0].indexOf("Password");
     const idIdx = values[0].indexOf("User_ID");
     const roleIdx = values[0].indexOf("Role");
+    const statusIdx = values[0].indexOf("Status");
 
     for (let i = 1; i < values.length; i++) {
+        // [v1.23.0] 명단에서 뺀 학생은 로그인할 수 없다(같은 이름의 지금 학생이 있으면 그 학생으로).
+        if (statusIdx !== -1 && isRowDeleted_(values[i][statusIdx])) continue;
         if (normalizeSheetText_(values[i][nameIdx]) === userName) {
             const storedPw = normalizeSheetText_(values[i][pwIdx]);
             const userId = normalizeSheetText_(values[i][idIdx]);
@@ -8503,7 +8529,7 @@ function handleGetBoardPermissions_(data) {
     });
 
     const studentList = usersData
-        .filter(u => u.Role === "Participant")
+        .filter(u => u.Role === "Participant" && isRowActive_(u.Status))
         .map(u => {
             const uid = String(u.User_ID).trim();
             return {
@@ -12659,6 +12685,7 @@ function handleBulkRegisterStudents_(data) {
  * [2026-11-27] M6 학생 목록 조회 핸들러 (관리자 전용, listStudents).
  * 활성 학생 전체를 이름 순으로 반환하며, 허용 필드 4종(userId, userName, createdAt, postCount)만 포함한다.
  * postCount는 활성 보드의 활성 글 수(삭제 제외, 승인 대기 포함)로 exportStudentPortfolio와 일치한다.
+ * [v1.23.0] includeRemoved: true면 명단에서 뺀 학생도 removed 배열(같은 필드 4종)로 함께 돌려준다.
  */
 function handleListStudents_(data) {
     const auth = requireAdminOrForbidden_(data && data.session);
@@ -12688,14 +12715,14 @@ function handleListStudents_(data) {
 
     const users = getSheetDataAsObjects_(getSheet_("Users"));
     const students = [];
+    const removed = [];
     for (let i = 0; i < users.length; i++) {
         const u = users[i];
-        if (!isRowActive_(u.Status)) continue;
         const uid = normalizeSheetText_(u.User_ID);
         if (!uid) continue;
         const role = normalizeSheetText_(u.Role);
         if (role && role !== "Participant") continue;
-        students.push({
+        (isRowActive_(u.Status) ? students : removed).push({
             userId: uid,
             userName: normalizeSheetText_(u.User_Name),
             createdAt: normalizeSheetText_(u.Created_At),
@@ -12703,15 +12730,210 @@ function handleListStudents_(data) {
         });
     }
 
-    students.sort(function (a, b) {
+    const byName = function (a, b) {
         const cmp = a.userName.localeCompare(b.userName, "ko");
         if (cmp !== 0) return cmp;
         return a.userId.localeCompare(b.userId);
-    });
+    };
+    students.sort(byName);
 
-    return JSONResponse_({
-        success: true,
-        students: students
+    const out = { success: true, students: students };
+    if (data && data.includeRemoved === true) out.removed = removed.sort(byName);
+    return JSONResponse_(out);
+}
+
+/** 1부터 세는 열 번호를 시트 열 글자로 바꾼다. 예: 1 → A, 27 → AA */
+function columnLetter_(colNumber) {
+    let n = colNumber;
+    let out = "";
+    while (n > 0) {
+        const rest = (n - 1) % 26;
+        out = String.fromCharCode(65 + rest) + out;
+        n = (n - 1 - rest) / 26;
+    }
+    return out;
+}
+
+/** 한 열의 여러 줄(1부터 세는 줄 번호, 오름차순)에 같은 값을 한 번에 쓴다. */
+function setColumnValueInRows_(sheet, colNumber, rowNumbers, value) {
+    if (!rowNumbers.length) return;
+    const letter = columnLetter_(colNumber);
+    const ranges = [];
+    let start = rowNumbers[0];
+    let end = start;
+    for (let i = 1; i <= rowNumbers.length; i++) {
+        if (i < rowNumbers.length && rowNumbers[i] === end + 1) {
+            end = rowNumbers[i];
+            continue;
+        }
+        ranges.push(letter + start + ":" + letter + end);
+        start = end = rowNumbers[i];
+    }
+    sheet.getRangeList(ranges).setValue(value);
+}
+
+/**
+ * 글·댓글 탭에서 이 학생이 쓴 줄의 이름 칸을 새 이름으로 바꾼다(휴지통에 있는 줄도: 되살렸을 때 새 이름이 보이게).
+ * 바뀐 줄 수를 돌려주고, 바뀐 프로젝트 번호를 touchedBoards에 담는다.
+ */
+function renameAuthorInContent_(kind, nameColumn, userId, newName, touchedBoards) {
+    let count = 0;
+    allContentSheets_(kind).forEach(function (sheet) {
+        const lastRow = sheet.getLastRow();
+        if (lastRow < 2) return;
+        const headers = readHeaderRow_(sheet);
+        const authorIdx = headers.indexOf("Author_ID");
+        const nameIdx = headers.indexOf(nameColumn);
+        const boardIdx = headers.indexOf("Board_ID");
+        if (authorIdx === -1 || nameIdx === -1) return;
+        const readColumn = function (idx) {
+            return idx === -1 ? null : sheet.getRange(2, idx + 1, lastRow - 1, 1).getValues();
+        };
+        const authors = readColumn(authorIdx);
+        const names = readColumn(nameIdx);
+        const boards = readColumn(boardIdx);
+        const rows = [];
+        for (let i = 0; i < authors.length; i++) {
+            if (normalizeSheetText_(authors[i][0]) !== userId) continue;
+            if (normalizeSheetText_(names[i][0]) === newName) continue;
+            rows.push(i + 2);
+            const bid = boards ? String(boards[i][0] || "").trim() : "";
+            if (bid) touchedBoards[bid] = true;
+        }
+        setColumnValueInRows_(sheet, nameIdx + 1, rows, "'" + newName);
+        count += rows.length;
+    });
+    return count;
+}
+
+/**
+ * [v1.23.0] 학생 이름 바꾸기(교사 전용). 이미 올린 글과 댓글의 이름도 함께 바꾼다. 학생 번호(User_ID)와 비밀번호는 그대로.
+ * 글을 먼저 바꾸고 명단을 나중에 바꾼다: 중간에 멈춰도 같은 이름으로 다시 저장하면 남은 줄이 마저 바뀐다.
+ */
+function handleRenameStudent_(data) {
+    const auth = requireAdminOrForbidden_(data && data.session);
+    if (!auth.ok) {
+        return JSONResponse_(auth.error);
+    }
+    const userId = String((data && data.userId) || "").trim();
+    if (!userId) {
+        return JSONResponse_({ success: false, code: "NOT_FOUND", message: "학생을 찾을 수 없습니다." });
+    }
+    const check = validateStudentName_(data && data.newName);
+    if (!check.ok) {
+        return JSONResponse_({ success: false, code: "INVALID_INPUT", message: check.reason });
+    }
+
+    return withScriptAndCommentLock_(function () {
+        const sheet = getSheet_("Users");
+        const values = sheet ? sheet.getDataRange().getValues() : [[]];
+        const headers = values[0] || [];
+        const idIdx = headers.indexOf("User_ID");
+        const nameIdx = headers.indexOf("User_Name");
+        const statusIdx = headers.indexOf("Status");
+        let targetRow = -1;
+        let duplicate = false;
+        for (let i = 1; i < values.length; i++) {
+            if (statusIdx !== -1 && isRowDeleted_(values[i][statusIdx])) continue;
+            if (normalizeSheetText_(values[i][idIdx]) === userId) targetRow = i + 1;
+            else if (normalizeSheetText_(values[i][nameIdx]) === check.name) duplicate = true;
+        }
+        if (targetRow === -1) {
+            return JSONResponse_({ success: false, code: "NOT_FOUND", message: "명단에서 학생을 찾을 수 없습니다. 창을 닫고 다시 열어 주세요." });
+        }
+        if (duplicate) {
+            return JSONResponse_({
+                success: false,
+                code: "DUPLICATE_NAME",
+                message: "'" + check.name + "' 학생이 이미 있어요. '" + check.name + "2'처럼 구분해 주세요."
+            });
+        }
+
+        const touchedBoards = {};
+        const postCount = renameAuthorInContent_("Posts", "Author_Name", userId, check.name, touchedBoards);
+        const commentCount = renameAuthorInContent_("Comments", "Commenter_Name", userId, check.name, touchedBoards);
+        if (normalizeSheetText_(values[targetRow - 1][nameIdx]) !== check.name) {
+            sheet.getRange(targetRow, nameIdx + 1).setValue("'" + check.name);
+        }
+        SpreadsheetApp.flush();
+        invalidateUsersCache_();
+        Object.keys(touchedBoards).forEach(function (bid) {
+            invalidateContentWriteCaches_(bid, { postsMeta: true });
+        });
+        bumpLobbyVersion_();
+        return JSONResponse_({ success: true, userName: check.name, postCount: postCount, commentCount: commentCount });
+    });
+}
+
+/**
+ * [v1.23.0] 명단에서 빼기(active: false)·다시 넣기(active: true). 교사 전용, 여러 명을 한 번에.
+ * 줄을 지우지 않고 Users의 Status 칸만 바꾼다. 글·댓글·비밀번호는 그대로라서 언제든 되돌릴 수 있다.
+ * 다시 넣을 때 같은 이름의 지금 학생이 있으면 그 학생은 건너뛰고 skipped로 알린다(이름으로 로그인하므로 겹치면 안 됨).
+ */
+function handleSetStudentsActive_(data) {
+    const auth = requireAdminOrForbidden_(data && data.session);
+    if (!auth.ok) {
+        return JSONResponse_(auth.error);
+    }
+    const wanted = {};
+    (Array.isArray(data && data.userIds) ? data.userIds : []).forEach(function (raw) {
+        const id = String(raw || "").trim();
+        if (id) wanted[id] = true;
+    });
+    const wantedCount = Object.keys(wanted).length;
+    if (!wantedCount || wantedCount > 1000 || typeof data.active !== "boolean") {
+        return JSONResponse_({ success: false, code: "INVALID_INPUT", message: "학생을 골라 주세요." });
+    }
+    const active = data.active;
+
+    return withScriptLock_(function () {
+        const sheet = getSheet_("Users");
+        if (!sheet) {
+            return JSONResponse_({ success: false, message: "Users 시트를 찾을 수 없습니다." });
+        }
+        const headers = ensureColumns_(sheet, ["Status"]);
+        const idIdx = headers.indexOf("User_ID");
+        const nameIdx = headers.indexOf("User_Name");
+        const roleIdx = headers.indexOf("Role");
+        const statusIdx = headers.indexOf("Status");
+        if (idIdx === -1 || nameIdx === -1 || statusIdx === -1) {
+            return JSONResponse_({ success: false, message: "Users 시트 컬럼이 올바르지 않습니다." });
+        }
+        const values = sheet.getDataRange().getValues();
+        const activeNames = {};
+        for (let i = 1; i < values.length; i++) {
+            if (!isRowDeleted_(values[i][statusIdx])) activeNames[normalizeSheetText_(values[i][nameIdx])] = true;
+        }
+        const rows = [];
+        const changed = [];
+        const skipped = [];
+        for (let i = 1; i < values.length; i++) {
+            const uid = normalizeSheetText_(values[i][idIdx]);
+            if (!uid || !wanted[uid]) continue;
+            const role = roleIdx === -1 ? "" : normalizeSheetText_(values[i][roleIdx]);
+            if (role && role !== "Participant") continue;
+            if (isRowDeleted_(values[i][statusIdx]) !== active) {
+                changed.push(uid); // 이미 원하는 상태(다시 누른 경우)
+                continue;
+            }
+            const name = normalizeSheetText_(values[i][nameIdx]);
+            if (active) {
+                if (activeNames[name]) {
+                    skipped.push({ userId: uid, userName: name });
+                    continue;
+                }
+                activeNames[name] = true;
+            }
+            rows.push(i + 1);
+            changed.push(uid);
+        }
+        if (rows.length) {
+            setColumnValueInRows_(sheet, statusIdx + 1, rows, active ? "Active" : "Deleted");
+            SpreadsheetApp.flush();
+            invalidateUsersCache_();
+            bumpLobbyVersion_();
+        }
+        return JSONResponse_({ success: true, changed: changed, skipped: skipped });
     });
 }
 
@@ -13268,7 +13490,7 @@ function consumeExportRateLimit_() {
  * [2026-11-27] M6 교사 전용 내보내기 폴더(MoaFolio_Exports) 확보.
  * 첨부 폴더와 같은 부모 폴더에 생성하며 공유 설정은 변경하지 않는다(교사만 접근).
  */
-function getOrCreateExportsFolder_() {
+function getOrCreateExportsFolder_(findOnly) {
     const filesFolder = getMainFolder_();
     let containerFolder = filesFolder;
     try {
@@ -13281,10 +13503,27 @@ function getOrCreateExportsFolder_() {
     } catch (e) {}
 
     const iter = containerFolder.getFoldersByName("MoaFolio_Exports");
-    if (iter && iter.hasNext()) {
-        return iter.next();
+    while (iter && iter.hasNext()) {
+        const found = iter.next();
+        // 휴지통에 넣은 폴더에는 새 파일을 만들지 않는다.
+        if (typeof found.isTrashed !== "function" || !found.isTrashed()) return found;
     }
-    return containerFolder.createFolder("MoaFolio_Exports");
+    return findOnly ? null : containerFolder.createFolder("MoaFolio_Exports");
+}
+
+function exportsFolderUrl_(folder) {
+    return folder ? "https://drive.google.com/drive/folders/" + folder.getId() : "";
+}
+
+/**
+ * [v1.23.0] 포트폴리오 창의 [폴더 열기] 주소(교사 전용). 아직 폴더가 없으면 만들지 않고 빈 값을 준다.
+ */
+function handleGetExportsFolderUrl_(data) {
+    const auth = requireAdminOrForbidden_(data && data.session);
+    if (!auth.ok) {
+        return JSONResponse_(auth.error);
+    }
+    return JSONResponse_({ success: true, folderUrl: exportsFolderUrl_(getOrCreateExportsFolder_(true)) });
 }
 
 function formatExportTimestamp_(dateObj) {
@@ -13528,6 +13767,7 @@ function handleExportStudentPortfolio_(data) {
             success: true,
             fileId: pdfFile.getId(),
             fileName: pdfFileName,
+            folderUrl: exportsFolderUrl_(exportsFolder),
             url: typeof pdfFile.getUrl === "function" ? pdfFile.getUrl() : ("https://drive.google.com/file/d/" + pdfFile.getId() + "/view"),
             postCount: totalPostCount,
             imageCount: imageCount
@@ -14682,7 +14922,7 @@ const MIGRATION_SHEETS_ = [
     { name: "Posts", required: ["Board_ID", "Post_ID", "Topic", "Content"], known: POSTS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS, POST_M4_COLUMNS, POST_M5_COLUMNS) },
     { name: "Comments", required: ["Post_ID", "Comment_Content"], known: COMMENTS_BASE_HEADERS.concat(SOFT_DELETE_COLUMNS) },
     { name: "Reactions", optional: true, required: ["Post_ID", "User_ID"], known: REACTIONS_HEADERS },
-    { name: "Users", optional: true, required: ["User_ID", "User_Name"], known: USERS_BASE_HEADERS },
+    { name: "Users", optional: true, required: ["User_ID", "User_Name"], known: USERS_BASE_HEADERS.concat(["Status"]) },
     { name: "Board_Permissions", optional: true, required: ["Board_ID", "User_ID"], known: BOARD_PERMS_BASE_HEADERS }
 ];
 
